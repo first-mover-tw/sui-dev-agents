@@ -12,7 +12,7 @@ paths: "**/*.{ts,tsx,js,jsx}"
 
 1. **New projects MUST NOT use JSON-RPC directly.** Use gRPC or GraphQL instead.
 2. **Existing projects still using JSON-RPC** are broken: public endpoints no longer serve it and the 3.x SDK client throws — migrate to gRPC/GraphQL now (no JSON-RPC stopgap remains).
-3. **SDK users (`@mysten/sui`)** are largely unaffected — the SDK handles transport automatically.
+3. **SDK users (`@mysten/sui`)** must migrate too: JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
 4. **Direct `fetch()` calls** to JSON-RPC endpoints must be migrated to gRPC or SDK methods.
 5. **WebSocket subscriptions** (`subscribeEvent`) are replaced by gRPC streaming.
 

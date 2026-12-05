@@ -18,7 +18,7 @@ Analyze user requests, decompose into subtasks, route to appropriate category ag
 ## Platform Version
 
 - **SUI Protocol Version:** 144 (mainnet v1.85.2, December 2026)
-- **TypeScript SDK:** `@mysten/sui` v2+ (ESM-only), `SuiGrpcClient` (primary), `Transaction` class, `$extend()` for ecosystem SDKs
+- **TypeScript SDK:** `@mysten/sui` v3 (ESM-only), `SuiGrpcClient` (primary), `Transaction` class, `$extend()` for ecosystem SDKs
 - **dApp Kit:** `@mysten/dapp-kit-react` (React) / `@mysten/dapp-kit-core` (Vue/vanilla JS) — old `@mysten/dapp-kit` is deprecated
 - **Data Access:** gRPC (GA, backend/low-latency/streaming default), GraphQL RPC (GA, frontend/indexer/complex queries), JSON-RPC (**shut off on public fullnodes** — permanently deactivated 2026-07-31)
 - **Key Changes:** gRPC replaces JSON-RPC, Display V2 Registry (0xd), chainIdentifier full digest, MoveValue.asVector, `sui move test` uses Sui gas meter, address aliases on mainnet, TxContext flexible positioning, `$extend()` for ecosystem SDKs

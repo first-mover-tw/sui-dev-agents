@@ -329,7 +329,7 @@ React/Next.js/Vue frontend integration.
 
 **Includes:**
 - Wallet integration (@mysten/dapp-kit v2)
-- SDK setup (@mysten/sui v2)
+- SDK setup (@mysten/sui v3)
 - Transaction builders
 - Component templates
 
@@ -903,7 +903,7 @@ SUI provides three data access methods:
 | **GraphQL RPC** | GA | Frontend queries, complex object graphs, historical data (indexer) |
 | **JSON-RPC** | **Shut off on public fullnodes** (permanently deactivated 2026-07-31) | Removed (server code deleted at `mainnet-v1.85.2`) |
 
-- `@mysten/sui` SDK handles transport automatically
+- JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
 - The plugin's MCP server uses `SuiGrpcClient` for all operations
 - Custom RPC users must migrate to gRPC endpoints
 - `jsonrpc-warn` hook detects removed JSON-RPC patterns in your code

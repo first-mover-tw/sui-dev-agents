@@ -11,7 +11,7 @@ description: Use when implementing zkLogin on SUI — OAuth login (Google, Faceb
 
 Targets: `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
 
-**Compatibility notes:** The zklogin API lives at `@mysten/sui/zklogin`. The old `@mysten/zklogin` package is **deprecated and merged into `@mysten/sui`** — if you see `Cannot find module '@mysten/zklogin'`, install only `@mysten/sui@^2`. There is no `ZkLoginProvider` class; the API is functional.
+**Compatibility notes:** The zklogin API lives at `@mysten/sui/zklogin`. The old `@mysten/zklogin` package is **deprecated and merged into `@mysten/sui`** — if you see `Cannot find module '@mysten/zklogin'`, install only `@mysten/sui@^3`. There is no `ZkLoginProvider` class; the API is functional.
 
 ## Overview
 
@@ -229,7 +229,7 @@ public fun create_profile(name: String, ctx: &mut TxContext) {
 ## Common Mistakes
 
 **`import { ZkLoginProvider } from '@mysten/zklogin'` — both the symbol and the package are wrong.**
-- Install `@mysten/sui@^2`, import from `@mysten/sui/zklogin`, use the functional API above.
+- Install `@mysten/sui@^3`, import from `@mysten/sui/zklogin`, use the functional API above.
 
 **Skipping `extendedEphemeralPublicKey` when calling the prover.**
 - The prover requires the *extended* public key; pass `getExtendedEphemeralPublicKey(ephemeral.getPublicKey())`, not the raw key.

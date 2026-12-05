@@ -56,7 +56,7 @@
 
 → Choose framework (React/Next.js/Vue)
 → Wallet integration (@mysten/dapp-kit v2)
-→ SDK setup (@mysten/sui v2)
+→ SDK setup (@mysten/sui v3)
 → API wrappers generated
 ```
 

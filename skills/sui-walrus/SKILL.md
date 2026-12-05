@@ -39,7 +39,7 @@ There are two integration paths. Use the **JS SDK** for in-app uploads (browser/
 npm install @mysten/walrus @mysten/sui
 ```
 
-Setup — extend a sui 2.x client with the walrus plugin:
+Setup — extend a sui 3.x client with the walrus plugin:
 
 ```typescript
 import { SuiGrpcClient } from '@mysten/sui/grpc';

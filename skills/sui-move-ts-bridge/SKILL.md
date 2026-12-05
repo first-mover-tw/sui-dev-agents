@@ -9,7 +9,7 @@ description: Use when bridging Move contracts to TypeScript — generating TS ty
 
 Targets: `@mysten/sui` 3.1.1 (^3.1.1), `@mysten/kiosk` 2.0.4 (^2.0.4). Tested: 2026-12-05.
 
-**Compatibility notes:** As of `@mysten/kiosk@1.4.0`, `KioskCompatibleClient` is typed as `ClientWithCoreApi`, so the kiosk example below now uses `SuiGrpcClient` like the other examples in this skill. **Public fullnode JSON-RPC is shut off** (permanent deactivation landed 2026-07-31) — use `SuiGrpcClient` or `SuiGraphQLClient` (or your own full node's JSON-RPC).
+**Compatibility notes:** As of `@mysten/kiosk@1.4.0`, `KioskCompatibleClient` is typed as `ClientWithCoreApi`, so the kiosk example below now uses `SuiGrpcClient` like the other examples in this skill. **Public fullnode JSON-RPC is shut off** (permanent deactivation landed 2026-07-31) — JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
 
 **Seamlessly integrate Move smart contracts with frontend applications.**
 
