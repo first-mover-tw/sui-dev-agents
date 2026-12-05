@@ -15,8 +15,10 @@
 > `deepbook-predict-testnet` (unchanged from 2.6.4 to 3.1.2), but it is a deployment-branch commit
 > (not an ancestor of `v9.0.0`; merge-base `5f21dea8`) that predates delayed execution. Sections of
 > this file not re-read at `v9.0.0` (Object model, Oracles, Strikes, PLP) still cite lines at
-> `4d752fb8`; treat those line numbers as approximate. **The immediate trading flow
-> (`load_live_pricer` → `mint_exact_*` → `redeem_live`) is retired from package v4**: see "Trading:
+> `4d752fb8`, as do the "Market lifecycle" diagram, the flush section and "Errors" (e.g. at `v9.0.0` `finish_flush` is `plp.move:501`, `rebalance_expiry_cash` `:626`, `start_pool_valuation` `:282`, `cancel_supply_request` / `cancel_withdraw_request` `:880` / `:918`); treat unmarked line numbers there as approximate.
+>
+> **Version scales.** "v4 / v5" in this file means Predict's compiled `current_version!()` (`packages/predict/sources/constants.move:11` = 5 at `v9.0.0`; the SDK config records `predictCurrentVersion` 5n on both networks): delayed execution arrives at 4, `redeem_settled*` retire at 5. `Published.toml` upgrade counts are a different scale (mainnet 5, testnet 10); testnet's delayed-execution types were defined by testnet package v5, mainnet's by package v4 (shipped `PREDICT.md:762`). **The immediate trading flow
+> (`load_live_pricer` → `mint_exact_*` → `redeem_live`) is retired from code `current_version` 4**: see "Trading:
 > queued orders".
 >
 > **This replaced an earlier design wholesale.** If you have seen `Predict` (a single shared root),
@@ -31,15 +33,15 @@ you are in the wrong mental model.
 **Two deployments are recorded** in `@mysten/deepbook-v3@3.1.2`: `deepbook-predict-testnet` and
 `deepbook-predict-mainnet` (`dist/deployments/{testnet,mainnet}.mjs:3-8`); `getDeployment` /
 `getConfig` / `getUnits` resolve both and throw on any other network
-(`dist/deployments/index.mjs:14-18`). Both run the **delayed-execution line** (mainnet Predict v5 and
-`predict_orders` v2; testnet Predict v10 and `predict_orders` v5 — upstream repo record,
+(`dist/deployments/index.mjs:14-18`). Both run the **delayed-execution line** (`Published.toml` counts: mainnet Predict 5 and
+`predict_orders` 2; testnet Predict 10 and `predict_orders` 5; code `current_version` 5 on both — upstream repo record,
 `packages/predict/Published.toml` and `packages/predict_orders/Published.toml` @ `main` `3230fcd3`,
 which match the SDK's `packages.predict` / `predictOrders` ids below). Mainnet was initially deployed
 from a different commit (`7b169bde`, `dist/deployments/mainnet.mjs:7`) than testnet. Whether mainnet
 trading is open right now is **unverified** (its `ProtocolConfig` read `trading_paused: true` on
 2026-09-30; not re-read).
 
-**SDK 2.x does not work against these deployments.** Predict v4 sets the cutover watermark and
+**SDK 2.x does not work against these deployments.** Code version 4 sets the cutover watermark and
 "retires every older Predict version" (`delayed-execution.md`, "The cutover and what retired"
 @ `v9.0.0`; `chk_version` aborts `EPackageVersionDisabled` below the watermark,
 `config/protocol_config.move:900-903`). SDK 2.6.4 still targets the pre-queue ids (testnet
@@ -219,9 +221,9 @@ practice means a keeper cannot compose a trade into its own snapshot PTB. `rebal
 `ProtocolConfig` setter, `sponsor_fee_incentives`, and `cancel_supply_request` /
 `cancel_withdraw_request` (`plp.move:639 / :783 / :821`).
 
-## Trading: queued orders (delayed execution, Predict v4+)
+## Trading: queued orders (delayed execution, code `current_version` ≥ 4)
 
-From package v4 mints and early sells are **queued**, not executed in the trader's transaction
+From code `current_version` 4 mints and early sells are **queued**, not executed in the trader's transaction
 (`packages/predict/docs/concepts/delayed-execution.md`, "The cutover and what retired" @ `v9.0.0`).
 An order is placed with its limits and its money; it waits in its market's `MarketQueue` until Pyth
 Lazer publishes its signed price for the order's price time τ (800 ms after placement at launch,
@@ -246,9 +248,9 @@ Open ──enqueue_redeem_open──► (sell) ... or ──settle_step / pay_op
 | Place a mint | `enqueue_exact_quantity` (`queue.move:275`), `enqueue_exact_amount` (`:328`), `enqueue_exact_cost` (`:382`) | `read.planMint` → `tx.enqueuePlan`, or `tx.enqueueMint` / `enqueueMintAmount` / `enqueueMintCost` |
 | Early sell of an Open record | `enqueue_redeem_open` (`:444`) | `read.planSell` → `tx.enqueuePlan`, or `tx.enqueueSell` (takes the **record id**, not the position's order id) |
 | Record id | `OrderEnqueued` event | `decode.enqueue(result)` — persist it |
-| Wait for the result | — | `read.waitForOutcome(m, recordId)` → `'filled' \| 'refunded' \| 'closed' \| 'gone' \| 'timeout'` |
+| Wait for the result | — | `read.waitForOutcome(m, recordId)` → `{ outcome: 'filled' \| 'refunded' \| 'closed' \| 'gone' \| 'timeout', order: QueuedOrderView \| null }` (`client.d.mts:527-531`) |
 | Fill / refund (keeper side) | `commit` (`:566`), `resolve` (`:606`), `refund` (`:674`) | `tx.fill` (open filler: verified Lazer payloads → commit → resolve), `tx.refund` (orders past their deadline) |
-| Settlement | `settle_step` (`:776`), `pay_open` (`:832`), `claim_parked` (`:853`) | `tx.payOpen`, `tx.claimParked`; `read.settlement` + `cost.settledPayout` to show a result |
+| Settlement | `settle_step` (`:776`), `pay_open` (`:832`), `claim_parked` (`:853`) | `tx.payOpen`, `tx.claimParked`; `read.settlement` + `cost.settledPayout` to show a result. **Not** `tx.claimSettled` (aborts, see Pitfall 1) |
 | Which path is live | — | `read.executionMode()` → `'immediate' \| 'awaiting-cutover' \| 'delayed' \| 'unsupported' \| 'retired'` |
 
 ```typescript
@@ -275,7 +277,7 @@ if (!plan.accepting) throw new Error(`refused: ${String(plan.refusal)}`);
 const { transaction, preview } = await client.predict.tx.enqueuePlan(owner, desc, plan);
 // sign + execute `transaction` with events included, then:
 //   const { recordId } = client.predict.decode.enqueue(result);   // persist it
-//   const outcome = await client.predict.read.waitForOutcome(desc, recordId);
+//   const { outcome } = await client.predict.read.waitForOutcome(desc, recordId);
 void transaction;
 void preview.totalDebit; // budget + order fee, debited at enqueue
 ```
@@ -310,7 +312,7 @@ Source lines are `packages/<pkg>/sources/…` at `v9.0.0` unless marked.
 |---|---|---|---|
 | `mint_exact_quantity`, `mint_exact_amount`, `mint_exact_cost` | **retired — `abort EDelayedExecutionRequired` (13) on Predict package v4+** | signatures kept; `@deprecated` SDK builders `tx.mint` / `mintAmount` / `mintCost` | `expiry_market.move:697-751`, const `:89` |
 | `redeem_live` | **retired — aborts `EDelayedExecutionRequired` on v4+** | early exit is `enqueue_redeem_open` | `expiry_market.move:756-770` |
-| `redeem_settled`, `redeem_settled_permissionless` | **v4 still paid pre-cutover account positions; v5 aborts `EDelayedExecutionRequired`** | a queued fill never enters the account; settlement pays its Open record via `settle_step` / `pay_open` | `expiry_market.move:773-803`; `docs/concepts/delayed-execution.md` "cutover" bullets |
+| `redeem_settled`, `redeem_settled_permissionless` | **v4 still paid pre-cutover account positions; v5 aborts `EDelayedExecutionRequired`** — so SDK `tx.claimSettled` (which builds `redeem_settled`) aborts too (3.1.2 docstring says otherwise: stale) | a queued fill never enters the account; settlement pays its Open record via `settle_step` / `pay_open` | `expiry_market.move:773-803`; `docs/concepts/delayed-execution.md` "cutover" bullets |
 | `enqueue_exact_quantity` | `(queue, market, wrapper, auth, desk, config, propbook_registry, pyth, bs_values, bs_svi, lower_tick, higher_tick, quantity, max_cost, max_probability, root, clock, ctx) → u64` record id | `quantity % 10_000 == 0`; ticks on the admission grid | `predict_orders/queue.move:275` |
 | `enqueue_exact_amount` / `enqueue_exact_cost` | same shape, sized at τ under `max_premium` / `max_cost`, with `min_quantity` | `max_cost` must be finite | `queue.move:328` / `:382` |
 | `enqueue_redeem_open` | `(…, record_id, close_quantity, min_probability, min_proceeds, …) → u64` | the record must be Open and the caller's (`ERecordNotOpen`, `ENotRecordOwner`); a partial sell must leave ≥ the policy minimum (`EBelowMinSell`) | `queue.move:444` |
@@ -416,7 +418,7 @@ snapshot stage → value_expiry×N → finish_flush   → mints/burns PLP at the
    registry, `dist/predict/config/generated.d.mts`). Shared objects fill themselves in;
    owner-authorized calls take an `Auth` from `generateAuth(cfg)` and priced calls a `Pricer` from
    `loadLivePricer`.
-   The bindings also inject `0x6` (Clock) and `0xacc` (`AccumulatorRoot`) themselves
+   The bindings also inject `0x6` (Clock), `0xacc` (`AccumulatorRoot`) and `0x403` (`DenyList`) themselves
    (`dist/contracts/utils/index.mjs:42,54-55`). This is how you reach:
    - **queued-order calls the facade does not wrap** — everything on `queueMoveCalls` (the
      `deepbook_predict_orders::queue` module: `enqueue_exact_quantity`, `enqueue_exact_amount`,
@@ -444,7 +446,7 @@ snapshot stage → value_expiry×N → finish_flush   → mints/burns PLP at the
    hand-roll those mappings — getting `predictPackageIdV1` wrong is exactly pitfall 11.
 
    A raw `tx.moveCall` you write yourself gets none of that: pass the shared
-   `0x2::accumulator::AccumulatorRoot` (`0xacc`) explicitly.
+   `0x2::accumulator::AccumulatorRoot` (`0xacc`) explicitly, and `0x2::deny_list::DenyList` (`0x403`) for the queue calls that send USDC (`resolve`, `refund`, `settle_step`, `pay_open`, `claim_parked`; the bindings inject it, `dist/contracts/utils/index.mjs:50-52`).
 
 Account API paths take the shared **Account wrapper id**, not the owner address —
 `client.predict.wrapperIdFor(owner)` derives it deterministically, no chain read.
@@ -491,8 +493,8 @@ tick alignment).
      **mark**, not fill sizes: a flush quoting less cancels and refunds (at the default one attempt)
      rather than filling smaller.
    - The immediate builders `tx.mint`, `tx.mintAmount`, `tx.mintCost`, `tx.redeem` are
-     `@deprecated` in 3.1.2 and abort `EDelayedExecutionRequired` against Predict v4+
-     (`dist/predict/client.d.mts:603-627`).
+     `@deprecated` in 3.1.2 and abort `EDelayedExecutionRequired` against code `current_version` ≥ 4
+     (`dist/predict/client.d.mts:603-627`). **`tx.claimSettled` (and `decode.claim`) is also dead against v5**: it builds `redeem_settled` (`dist/predict/client.mjs:136-142`), which is an unconditional `abort EDelayedExecutionRequired` at `v9.0.0` and `main` `3230fcd3` (`expiry_market.move:773-787`); the SDK is configured for code `current_version` 5. The 3.1.2 docstrings that call it "unchanged by delayed execution" (`client.d.mts:~630`, `:625`, shipped `PREDICT.md:318`) are stale on this point. Settled queued fills are paid by the queue (`settle_step`, then `tx.payOpen` / `tx.claimParked` for skipped or parked records), not by `claimSettled`.
 2. **A submitted PLP request is not a fill.** You get a queue index; the flush decides.
 3. **Refresh oracles and trade in separate transactions.** Writing an observation and then pricing
    off it in the same tx aborts with `EOracleWrittenInThisTransaction` — it compares the
@@ -553,4 +555,4 @@ in 2.5.0 (`a928bd2d` → `4d752fb8`, every id moved, same name) and its packages
 module is `usdc::usdc::USDC` (was `dusdc::dusdc::DUSDC`; the testnet coin still *displays* as
 DUSDC) and the PLP floor argument is `min_usdc_out` (was `min_dusdc_out`) — CHANGELOG 2.2.0; the
 flush no longer locks trading and is gated by a `PoolValuationCap`; a pre-expiry no-trade window
-exists; and the package has since been upgraded to the delayed-execution line (mainnet v5 / testnet v10 per the upstream repo record) — in that line mints and early sells are **queued**, not immediate (see "Trading: queued orders").
+exists; and the package has since been upgraded to the delayed-execution line (`Published.toml` counts mainnet 5 / testnet 10, code `current_version` 5 on both, per the upstream repo record) — in that line mints and early sells are **queued**, not immediate (see "Trading: queued orders").
