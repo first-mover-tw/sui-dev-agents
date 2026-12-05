@@ -49,7 +49,7 @@ All methods are under the `.core` namespace:
 - `coinWithBalance({ balance, type? })` - Create coin with exact balance (auto-splits from gas or specified type)
 - `$extend(name, fn)` - Add custom methods to Transaction instance
 
-## @mysten/dapp-kit-react Hooks (v2)
+## @mysten/dapp-kit-react Hooks (3.x)
 
 > **Note:** `@mysten/dapp-kit` is **deprecated**. Use `@mysten/dapp-kit-react` (React) or `@mysten/dapp-kit-core` (non-React).
 
