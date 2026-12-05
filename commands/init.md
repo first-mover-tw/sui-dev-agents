@@ -45,7 +45,7 @@ When invoked, follow these steps:
    ```
 
 7. **Verify setup**:
-   - Run `sui move build --skip-fetch-latest-git-deps`
+   - Run `sui move build`
    - Confirm successful compilation
 
 8. **Output summary**:

@@ -14,7 +14,7 @@ When invoked, follow these steps:
 
 2. **Run build**:
    ```bash
-   sui move build --skip-fetch-latest-git-deps
+   sui move build
    ```
 
 3. **Parse output**:

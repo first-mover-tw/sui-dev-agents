@@ -20,7 +20,7 @@ When invoked, follow these steps:
 
 3. **Run tests**:
    ```bash
-   sui move test --skip-fetch-latest-git-deps [<pattern>]
+   sui move test [<pattern>]
    ```
 
 4. **Parse results**:

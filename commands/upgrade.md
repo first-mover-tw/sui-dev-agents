@@ -14,7 +14,7 @@ When invoked, follow these steps:
    - Cross-check the original package ID from the cap itself (P135+): `sui::package::original_package_id(&cap)` via dev-inspect — aborts if an upgrade ticket is still outstanding, so it doubles as an "upgrade in progress" check
 
 2. **Compatibility analysis**:
-   - Run `sui move build --skip-fetch-latest-git-deps`
+   - Run `sui move build`
    - Compare with deployed package:
      - New public functions: OK
      - Modified function signatures: BREAKING
@@ -27,7 +27,7 @@ When invoked, follow these steps:
    - Validate changes against policy
 
 4. **Pre-upgrade checks**:
-   - Run tests: `sui move test --skip-fetch-latest-git-deps`
+   - Run tests: `sui move test`
    - Run security audit: `/sui-dev-agents:audit`
    - Build successful
    - No critical issues
@@ -49,8 +49,7 @@ When invoked, follow these steps:
    ```bash
    sui client upgrade \
      --upgrade-capability <upgrade-cap-id> \
-     --gas-budget <amount> \
-     --skip-fetch-latest-git-deps
+     --gas-budget <amount>
    ```
 
 7. **Parse upgrade result**:

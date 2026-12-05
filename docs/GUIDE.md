@@ -91,7 +91,7 @@ Build Move contracts with syntax verification.
 ```
 
 **Actions:**
-- Runs `sui move build --skip-fetch-latest-git-deps`
+- Runs `sui move build`
 - Shows compilation errors with line numbers
 - Verifies syntax correctness
 - Reports build time

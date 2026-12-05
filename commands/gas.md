@@ -9,7 +9,7 @@ When invoked, follow these steps:
 
 1. **Run tests with gas metering**:
    ```bash
-   sui move test --skip-fetch-latest-git-deps
+   sui move test
    ```
    - Extract gas usage from test output
    - Group by test function
