@@ -11,7 +11,7 @@ description: Use when storing or retrieving files using Walrus — SUI's decentr
 
 Targets: `@mysten/walrus` 2.0.4 (^2.0.4), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
 
-**Compatibility notes:** `@mysten/walrus@2.x` declares `@mysten/sui` as a peer dependency (`^3.1.1` at walrus 2.0.4). Do not install on top of a sui 1.x project — npm will pull a second sui copy and you will get dual-`SuiClient` type errors. The walrus JS SDK only works against `SuiGrpcClient` / `SuiJsonRpcClient` from sui 2.x. Run `npm ls @mysten/sui` first — if 1.x is present, decide before installing: upgrade the project to sui 2.x, or stay on legacy walrus tooling (CLI only).
+**Compatibility notes:** `@mysten/walrus@2.x` declares `@mysten/sui` as a peer dependency (`^3.1.1` at walrus 2.0.4). Do not install on top of a sui 1.x project — npm will pull a second sui copy and you will get dual-`SuiClient` type errors. The walrus JS SDK takes any `ClientWithCoreApi` (`suiClient`, `@mysten/walrus@2.0.4` `dist/types.d.mts:8,67`) — use `SuiGrpcClient` or `SuiGraphQLClient` from sui 3.x; `SuiJsonRpcClient` is not usable (JSON-RPC was removed in sui 3.0 and its constructor throws). Run `npm ls @mysten/sui` first — if 1.x is present, decide before installing: upgrade the project to sui 3.x, or stay on legacy walrus tooling (CLI only). `client.walrus.readBlobAttributes({ blobObjectId })` returns `null` (instead of throwing) when the blob has no attributes or the metadata was removed (`dist/client.mjs:834-846`, `dist/client.d.mts:478-482`). On the Rust side, Walrus `testnet-v1.59.0` removed its own JSON-RPC fallback and no longer reads `WALRUS_GRPC_MIGRATION_LEVEL` (the CLI and daemons always use Sui gRPC; release notes / upstream docs, `testnet-v1.61.0`).
 
 ## Overview
 

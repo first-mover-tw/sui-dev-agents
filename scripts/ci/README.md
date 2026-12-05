@@ -4,7 +4,7 @@ Every push / PR to `main` runs `.github/workflows/validate.yml`, which has five 
 
 | Job | Script | What it enforces |
 |-----|--------|------------------|
-| `validate` | `validate-plugin.sh` + `check-skill-consistency.sh` | Plugin structure is well-formed; no banned/stale `@mysten/*` imports across skills |
+| `validate` | `validate-plugin.sh` + `check-skill-consistency.sh` (+ its self-test) | Plugin structure is well-formed; no banned/stale `@mysten/*` imports across `skills/` and `rules/`; no `@mysten/sui/jsonRpc` specifier on any line (sui 3.x ships it as a throwing stub whose types are `any`, so it type-checks and then fails at runtime; only a structural doc line or `❌` / `removed` / `throws` on the same line exempts it, `@check:skip` does not) |
 | `type-check-snippets` | `check-snippets.sh` + `snippets/check-skip-imports.mjs` | Every fenced ` ```ts ` block in a skill type-checks against the pinned SDKs; `@check:skip` blocks can't hide hallucinated `@mysten/*` imports |
 | `check-compat-matrix` | `check-compat-matrix.sh` | The SDK version banner ↔ compat matrix ↔ `snippets/package.json` stay in sync (3-way drift detection) |
 | `check-move-symbols` | `check-move-symbols.sh` | Every fenced ` ```move ` block only names Move framework modules/members that exist in the pinned `sui`/`std`/`sui_system` release |
@@ -13,6 +13,8 @@ Every push / PR to `main` runs `.github/workflows/validate.yml`, which has five 
 Run any of them locally before pushing:
 
 ```bash
+bash scripts/ci/check-skill-consistency.sh   # SKILL_CONSISTENCY_ROOT=<dir> scans <dir>/skills + <dir>/rules
+node --test scripts/ci/tests/check-skill-consistency.test.mjs
 bash scripts/ci/check-snippets.sh
 node --test scripts/ci/tests/check-skip-imports.test.mjs
 bash scripts/ci/check-compat-matrix.sh

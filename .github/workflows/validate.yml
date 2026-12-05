@@ -18,6 +18,9 @@ jobs:
       - name: Check skill SDK import consistency
         run: ./scripts/ci/check-skill-consistency.sh
 
+      - name: Run skill-consistency gate self-tests
+        run: node --test scripts/ci/tests/check-skill-consistency.test.mjs
+
   type-check-snippets:
     runs-on: ubuntu-latest
     steps:

@@ -6,12 +6,12 @@ paths: "**/*.{ts,tsx,js,jsx}"
 
 ## JSON-RPC Deprecation
 
-**JSON-RPC is shut off on public fullnodes (permanent deactivation landed 2026-07-31; public endpoints return "Method not found" — only your own full node can still serve JSON-RPC).**
+**JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).** History: public fullnodes permanently deactivated JSON-RPC on 2026-07-31 (public endpoints returned "Method not found").
 
 ### Rules
 
 1. **New projects MUST NOT use JSON-RPC directly.** Use gRPC or GraphQL instead.
-2. **Existing projects still using JSON-RPC** are broken against public endpoints — migrate to gRPC/GraphQL now (or point at your own full node as a stopgap).
+2. **Existing projects still using JSON-RPC** are broken: public endpoints no longer serve it and the 3.x SDK client throws — migrate to gRPC/GraphQL now (no JSON-RPC stopgap remains).
 3. **SDK users (`@mysten/sui`)** are largely unaffected — the SDK handles transport automatically.
 4. **Direct `fetch()` calls** to JSON-RPC endpoints must be migrated to gRPC or SDK methods.
 5. **WebSocket subscriptions** (`subscribeEvent`) are replaced by gRPC streaming.
@@ -31,11 +31,11 @@ paths: "**/*.{ts,tsx,js,jsx}"
 ### Code Patterns
 
 ```typescript
-// BAD: Direct JSON-RPC call (deprecated)
+// BAD: Direct JSON-RPC call (removed)
 const response = await fetch(rpcUrl, {
   method: 'POST',
   body: JSON.stringify({
-    jsonrpc: '2.0',
+    jsonrpc: '2.0', // removed
     method: 'sui_getObject',
     params: [objectId],
   }),
@@ -54,7 +54,7 @@ const object = await client.core.getObject({ objectId });
 
 In SDK v2:
 - `SuiClient` and `getFullnodeUrl` from `@mysten/sui/client` are **removed**
-- Use `SuiGrpcClient` from `@mysten/sui/grpc` (recommended) or `SuiJsonRpcClient` from `@mysten/sui/jsonRpc` (JSON-RPC fallback)
+- Use `SuiGrpcClient` from `@mysten/sui/grpc` (recommended) or `SuiGraphQLClient` from `@mysten/sui/graphql`; there is no JSON-RPC fallback (removed in 3.0)
 - Core methods move to `client.core.*` namespace
 - ESM-only: requires `"type": "module"` in `package.json`
 - `network` parameter is required on all client constructors
@@ -62,7 +62,7 @@ In SDK v2:
 
 ```typescript
 // v1.x (deprecated)
-import { SuiClient, getFullnodeUrl } from '@mysten/sui/client';
+import { SuiClient, getFullnodeUrl } from '@mysten/sui/client'; // removed in v2
 const client = new SuiClient({ url: getFullnodeUrl('testnet') });
 
 // v2.x (gRPC — recommended)
@@ -72,17 +72,13 @@ const client = new SuiGrpcClient({
   baseUrl: 'https://fullnode.testnet.sui.io:443',
 });
 
-// v2.x (JSON-RPC — fallback for environments without gRPC)
-import { SuiJsonRpcClient, getJsonRpcFullnodeUrl } from '@mysten/sui/jsonRpc';
-const client = new SuiJsonRpcClient({
-  url: getJsonRpcFullnodeUrl('testnet'),
-  network: 'testnet', // required in v2
-});
+// ❌ v2.x JSON-RPC client: removed in 3.0, the constructor throws — there is no JSON-RPC fallback
+// import { SuiJsonRpcClient } from '@mysten/sui/jsonRpc';
 ```
 
 ### Key Method Renames (v1 to v2)
 
-| v1 JSON-RPC | v2 Core API |
+| v1 JSON-RPC (removed in 3.0) | v2 Core API |
 |-------------|-------------|
 | `client.getObject()` | `client.core.getObject()` |
 | `client.getOwnedObjects()` | `client.core.listOwnedObjects()` |
@@ -108,10 +104,10 @@ const client = new SuiJsonRpcClient({
 ### Detection
 
 If code contains any of these patterns, flag for migration:
-- `"jsonrpc": "2.0"` in fetch calls
+- `"jsonrpc": "2.0"` in fetch calls (JSON-RPC is removed)
 - Direct `curl` calls with `sui_*` or `suix_*` methods
 - WebSocket connections to SUI RPC for event subscriptions
-- `SUI_RPC_URL` environment variables pointing to JSON-RPC endpoints
+- `SUI_RPC_URL` environment variables pointing to JSON-RPC endpoints (removed)
 - `import { SuiClient } from '@mysten/sui/client'`
 - `import { ... } from '@mysten/dapp-kit'` (deprecated package)
 - `getFullnodeUrl()` calls

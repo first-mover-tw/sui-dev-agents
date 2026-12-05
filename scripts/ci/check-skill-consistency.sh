@@ -6,18 +6,29 @@ set -euo pipefail
 # diff/bullet examples, table rows, and lines that explicitly say the API was
 # removed / not supported.
 #
+# The `@mysten/sui/jsonRpc` pattern is stricter: sui 3.x ships that subpath only
+# as a stub whose constructor throws (types are `any`, so it type-checks and then
+# breaks at runtime). It is flagged on ANY line carrying the specifier — import,
+# import type, export ... from, dynamic import(), single or double quotes — and
+# a `// @check:skip` marker does not exempt it. Only structural doc lines (comment,
+# bullet, blockquote, table row) or a deliberate marker word on the line
+# (JSONRPC_NEGATIVE_CONTEXT) skip it.
+#
 # Usage: ./scripts/ci/check-skill-consistency.sh [--fix-suggest]
+# Env:   SKILL_CONSISTENCY_ROOT overrides the repo root (scans <root>/skills and <root>/rules).
 
-PLUGIN_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SKILLS_DIR="$PLUGIN_ROOT/skills"
+PLUGIN_ROOT="${SKILL_CONSISTENCY_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+SCAN_DIRS=("$PLUGIN_ROOT/skills" "$PLUGIN_ROOT/rules")
 ERRORS=0
 
 # Pattern format: regex<TAB>reason<TAB>suggested_fix
 PATTERNS=(
-  "@mysten/sui/client'	sui 2.x removed this subpath	use '@mysten/sui/grpc' (SuiGrpcClient) or '@mysten/sui/jsonRpc' (SuiJsonRpcClient)"
+  "@mysten/sui/client'	sui 2.x removed this subpath	use '@mysten/sui/grpc' (SuiGrpcClient) or '@mysten/sui/graphql' (SuiGraphQLClient)"
   "\\{[^}]*\\b(ConnectButton|WalletProvider|SuiClientProvider|ConnectModal|AccountModal)\\b[^}]*\\}\\s+from\\s+'@mysten/dapp-kit-react'	dapp-kit-react 2.x moved UI components to /ui subpath	import from '@mysten/dapp-kit-react/ui'"
   "from '@mysten/sui\\.js	package renamed to @mysten/sui in 2025	use '@mysten/sui/...' subpath imports"
+  "@mysten/sui/jsonRpc['\"]	sui 3.x: stub whose constructor throws	use '@mysten/sui/grpc' (SuiGrpcClient) or '@mysten/sui/graphql' (SuiGraphQLClient)"
 )
+JSONRPC_PATTERN_MARK="@mysten/sui/jsonRpc"
 
 # Lines that look like import statements but are actually documentation:
 #   //          — commented out
@@ -28,14 +39,18 @@ PATTERNS=(
 # Also skip if the line itself contains negative context words.
 NEGATIVE_CONTEXT='removed|Removed|REMOVED|not supported|NOT supported|deprecated|Deprecated|legacy|migrate from|Old:|❌'
 
+JSONRPC_NEGATIVE_CONTEXT='❌|removed|Removed|REMOVED|throws'
+
+# is_doc_line <line> [word-regex]  (word-regex defaults to NEGATIVE_CONTEXT)
 is_doc_line() {
   local line="$1"
+  local words="${2:-$NEGATIVE_CONTEXT}"
   # Strip leading whitespace
   local trimmed="${line#"${line%%[![:space:]]*}"}"
   case "$trimmed" in
     //*|'- '*|'+ '*|'>'*|'|'*|'*'*) return 0 ;;
   esac
-  if echo "$line" | grep -qE "$NEGATIVE_CONTEXT"; then
+  if echo "$line" | grep -qE "$words"; then
     return 0
   fi
   return 1
@@ -55,16 +70,23 @@ for entry in "${PATTERNS[@]}"; do
     lineno="${rest%%:*}"
     content="${rest#*:}"
 
-    if is_doc_line "$content"; then
-      continue
-    fi
-
-    # Only flag lines that contain an actual `import` keyword or `from '...'`
-    # at non-comment position
-    if ! echo "$content" | grep -qE "(^|[^/])import[[:space:]]|require\\(['\"]@mysten"; then
-      # Allow `from '@mysten/...'` standalone too (re-export)
-      if ! echo "$content" | grep -qE "^[[:space:]]*from[[:space:]]+'@mysten"; then
+    if [[ "$pattern" == "$JSONRPC_PATTERN_MARK"* ]]; then
+      # Strict mode: no `import` keyword requirement (see header).
+      if is_doc_line "$content" "$JSONRPC_NEGATIVE_CONTEXT"; then
         continue
+      fi
+    else
+      if is_doc_line "$content"; then
+        continue
+      fi
+
+      # Only flag lines that contain an actual `import` keyword or `from '...'`
+      # at non-comment position
+      if ! echo "$content" | grep -qE "(^|[^/])import[[:space:]]|require\\(['\"]@mysten"; then
+        # Allow `from '@mysten/...'` standalone too (re-export)
+        if ! echo "$content" | grep -qE "^[[:space:]]*from[[:space:]]+'@mysten"; then
+          continue
+        fi
       fi
     fi
 
@@ -78,7 +100,7 @@ for entry in "${PATTERNS[@]}"; do
     echo "    └─ fix: $fix"
     echo ""
     ERRORS=$((ERRORS + 1))
-  done < <(grep -rnE "$pattern" "$SKILLS_DIR" 2>/dev/null || true)
+  done < <(grep -rnE "$pattern" "${SCAN_DIRS[@]}" 2>/dev/null || true)
 done
 
 if [[ $ERRORS -eq 0 ]]; then
@@ -90,5 +112,7 @@ else
   echo "If a hit is intentional (e.g. demonstrating an old API), rewrite the line"
   echo "as a comment, table row, blockquote, or include 'removed' / 'deprecated'"
   echo "in the same line so the linter knows it's documentation."
+  echo "For @mysten/sui/jsonRpc only ❌ / removed / throws on the line (or a comment/bullet/"
+  echo "quote/table line) counts; // @check:skip does not."
   exit 1
 fi

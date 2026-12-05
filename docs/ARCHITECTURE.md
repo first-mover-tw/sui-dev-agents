@@ -235,7 +235,7 @@ UserPromptSubmit (1)
 
 PostToolUse (2)
 ├── move-lint            → Auto-verify Move syntax after .move edits
-└── jsonrpc-warn         → Warn about deprecated JSON-RPC patterns
+└── jsonrpc-warn         → Warn about removed JSON-RPC patterns
 
 SessionStart (1)
 └── active-env           → Display active SUI network
@@ -282,7 +282,7 @@ sui-move/
 
 common/
 ├── code-quality.md   → General quality standards
-└── api-migration.md  → JSON-RPC → gRPC migration guide
+└── api-migration.md  → JSON-RPC (removed in sui 3.0) → gRPC migration guide
 ```
 
 **Application:**

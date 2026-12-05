@@ -52,7 +52,7 @@ import { Transaction } from '@mysten/sui'; // wrong: no root export — import f
 
 ## 2. Client Setup
 
-The SDK provides three client types. **Use `SuiGrpcClient` for new code** — it is the recommended client with the best performance. The JSON-RPC API is dead on public fullnodes (permanent deactivation landed 2026-07-31). Since sui 2.20.4 every JSON-RPC client/transport API and JSON-RPC-specific type is marked `@deprecated` in the SDK — expect strikethrough in editors and deprecation lint warnings.
+The SDK provides two client types: `SuiGrpcClient` (**use this for new code**, best performance) and `SuiGraphQLClient`. JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
 
 ```typescript
 // Recommended — gRPC client (best performance, type-safe protobuf)
@@ -64,7 +64,7 @@ const client = new SuiGrpcClient({
 });
 ```
 
-For legacy JSON-RPC, GraphQL clients, and gRPC service clients, see [references/advanced-patterns.md](references/advanced-patterns.md).
+For GraphQL clients and gRPC service clients, see [references/advanced-patterns.md](references/advanced-patterns.md).
 
 ### Network URLs
 
@@ -582,7 +582,7 @@ const events = await client.core.listEvents({ /* ListEventsOptions */ });
 ```
 
 **2.23.x notes** (verified vs 2.23.2 `.d.mts` unless marked changelog-only):
-- `core.listTransactions` / `core.listEvents` exist on all three client backends (gRPC / JSON-RPC types / GraphQL); gRPC also ships a streaming `SubscriptionService` (`subscribeCheckpoints` / `subscribeTransactions` / `subscribeEvents`).
+- `core.listTransactions` / `core.listEvents` exist on both client backends (gRPC / GraphQL); gRPC also ships a streaming `SubscriptionService` (`subscribeCheckpoints` / `subscribeTransactions` / `subscribeEvents`).
 - `TransactionEffects.gasObject` is typed `ChangedObject | null` (2.23.2) — reader code must handle `null` (e.g. failed sponsor path). The raw gRPC proto layer instead marks it optional (`?:`), not `| null`.
 - `simulateTransaction` on a transaction with an explicit empty gas payment performs real backend gas selection (changelog-only; the options type has no `gasPayment` field — gas payment lives on the transaction itself).
 
@@ -619,30 +619,73 @@ try {
 }
 ```
 
+**sui 3.x transport changes** (`sui@3.1.1`):
+
+- **Binary is the default wire format.** The SDK's `GrpcWebFetchTransport` now does `format: options.format ?? "binary"` (`dist/grpc/transport.mjs:98`; it was text before 3.0). Pass `format: 'text'` only if a proxy in front of the node cannot carry binary gRPC-web.
+- **`baseUrl` is validated.** It must be an absolute `http(s)` URL or a path starting with `/`, otherwise the constructor throws (`dist/grpc/transport.mjs:95`, `dist/client/utils.mjs:500-504`). `SuiGraphQLClient` applies the same check to `url` and `subscriptionUrl` (`dist/graphql/client.mjs:46-47`).
+- **Network failures are `UNAVAILABLE`**, not `INTERNAL`: a fetch `TypeError` is mapped by `toNetworkRpcError` (`dist/grpc/network-error.mjs:7-11`). Retry logic keyed on `INTERNAL` must also handle `UNAVAILABLE`.
+
+```typescript
+import { SuiGrpcClient } from '@mysten/sui/grpc';
+
+const client = new SuiGrpcClient({
+  network: 'testnet',
+  baseUrl: 'https://fullnode.testnet.sui.io:443', // absolute http(s) or "/path"
+  format: 'text', // opt out of the binary default (only for text-only proxies)
+});
+```
+
 ### gRPC service clients (lower-level)
 
 For the lower-level service clients (`ledgerService`, `transactionExecutionService`,
 `movePackageService`, etc.), see
 [references/advanced-patterns.md](references/advanced-patterns.md#grpc-service-clients).
 
-### Verifying signatures (`@mysten/sui/verify`, boolean forms sui ≥2.19)
+### Verifying signatures (`@mysten/sui/verify`, sui 3.x options)
+
+Since sui 3.0 the `options` argument of `verifyTransactionSignature`, `isValidTransactionSignature`, `verifyPersonalMessageSignature` and `isValidPersonalMessageSignature` is **required** and is a `VerifyOptions` union: `{ client, address?, checkAddressAliases? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; signer must be `address` itself, zkLogin signatures throw). `{ address }` alone no longer type-checks (`sui@3.1.1` `dist/verify/verify.d.mts:15-31,48,55,72,79`; without either option the helpers fall back to offline and log a warning, `:11`). Use `address`, not `publicKey.toSuiAddress()`, as the account identity: the returned key may belong to an alias.
 
 ```typescript
-// @check:skip — txBytes/signature/senderAddress come from your app context
-import { verifyTransactionSignature, isValidTransactionSignature } from '@mysten/sui/verify';
+import { SuiGrpcClient } from '@mysten/sui/grpc';
+import {
+  isValidPersonalMessageSignature,
+  isValidSignature,
+  verifyTransactionSignature,
+} from '@mysten/sui/verify';
 
-// Throwing form: returns the PublicKey, throws on invalid signature
-const pubkey = await verifyTransactionSignature(txBytes, signature, { address: senderAddress });
+// placeholders: take these from your app (signed bytes, base64 signature, claimed sender)
+const txBytes = new Uint8Array();
+const signature = '<base64 signature>';
+const senderAddress = '0x...';
 
-// Boolean form (sui ≥2.19): false for malformed/invalid/mismatched-address signatures.
-// Environmental failures (e.g. zkLogin JWK/epoch lookup) still throw — a network blip
-// is never reported as "invalid signature".
-const ok = await isValidTransactionSignature(txBytes, signature, { address: senderAddress });
+const client = new SuiGrpcClient({
+  network: 'testnet',
+  baseUrl: 'https://fullnode.testnet.sui.io:443',
+});
+
+// Node-backed (also checks address aliases): throws on invalid, returns the PublicKey
+const pubkey = await verifyTransactionSignature(txBytes, signature, {
+  client,
+  address: senderAddress,
+});
+
+// Offline: no network, no alias check, no zkLogin
+const publicKey = await verifyTransactionSignature(txBytes, signature, {
+  offline: true,
+  address: senderAddress,
+});
+
+// Boolean form: false for invalid / not authorized for `address`; network errors still throw
+const ok = await isValidPersonalMessageSignature('hello', signature, {
+  client,
+  address: senderAddress,
+});
+
+// Local-only sibling keeps the old shape (no client option)
+const okLocal = await isValidSignature(txBytes, signature, { address: senderAddress });
 ```
 
-Siblings: `isValidSignature(bytes, sig, { address? })` (no `client` option) and
-`isValidPersonalMessageSignature(message, sig, { client?, address? })`. The `verify*`
-functions now delegate to these internally.
+`client.verifySignature({ signature, address, personalMessage | transaction })` returns `{ valid, reason? }` without throwing on a bad signature (`dist/client/types.d.mts:958-969`, `dist/client/core.d.mts:58`).
 
 ---
 

@@ -174,7 +174,7 @@ Plugin includes 8 automatic hooks across 5 event types:
 
 - **PreToolUse (3):** Gas budget guard, red-team reminder before deploy, tx-approval guard
 - **UserPromptSubmit (1):** Mainnet operation warning
-- **PostToolUse (2):** Auto-verify Move syntax, JSON-RPC deprecation warning
+- **PostToolUse (2):** Auto-verify Move syntax, JSON-RPC (removed in sui 3.0) warning
 - **SessionStart (1):** Show active SUI network
 - **Stop (1):** Remind to run tests if .move files were modified
 

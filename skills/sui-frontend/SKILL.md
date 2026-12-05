@@ -9,7 +9,7 @@ description: Sui frontend dApp development with @mysten/dapp-kit-react (React) a
 
 Targets: `@mysten/sui` 3.1.1 (^3.1.1), `@mysten/dapp-kit-react` 3.0.4 (^3.0.4), `@mysten/dapp-kit-core` 2.0.4 (^2.0.4). Tested: 2026-12-05.
 
-**Compatibility notes:** Before installing, run `npm ls @mysten/sui` — if you already have `@mysten/sui@1.x` from `seal`, `walrus`, or legacy `@mysten/dapp-kit`, do not add a 2.x package on top. Remediation: either upgrade those peers to versions compatible with sui 2.x, or stay fully on the 1.x line — don't mix. UI components moved to `@mysten/dapp-kit-react/ui` in 2.x — importing `ConnectButton` from the package root will fail with "is not exported".
+**Compatibility notes:** Before installing, run `npm ls @mysten/sui` — if you already have `@mysten/sui@1.x` from `seal`, `walrus`, or legacy `@mysten/dapp-kit`, do not add a 3.x package on top. Remediation: either upgrade those peers to versions compatible with sui 3.x, or stay fully on the 1.x line — don't mix. UI components moved to `@mysten/dapp-kit-react/ui` in 2.x — importing `ConnectButton` from the package root will fail with "is not exported".
 
 ---
 
@@ -22,7 +22,7 @@ Both packages expose the same `createDAppKit` factory and identical action APIs 
 
 For PTB construction details (splitCoins, moveCall, coinWithBalance, etc.), apply the **sui-ts-sdk** skill alongside this one — the `Transaction` API is identical in browser and Node contexts.
 
-> **Note**: The older `@mysten/dapp-kit` package is deprecated (JSON-RPC only, no gRPC/GraphQL support). New projects must use `@mysten/dapp-kit-react` or `@mysten/dapp-kit-core`.
+> **Note**: The older `@mysten/dapp-kit` package is deprecated (JSON-RPC only, no gRPC/GraphQL support — and JSON-RPC was removed in sui 3.0). New projects must use `@mysten/dapp-kit-react` or `@mysten/dapp-kit-core`.
 
 ---
 
@@ -115,12 +115,12 @@ The `declare module` augmentation is what makes `useDAppKit()` and other hooks r
 | `createClient` | Called once per network — return a `SuiGrpcClient` for that network |
 | `autoConnect` | Default `true` — restores the last connected wallet on reload |
 
-**Use `SuiGrpcClient` here** — unlike the deprecated `@mysten/dapp-kit`, the new package is built for gRPC. Do not pass `SuiJsonRpcClient` to `createClient`.
+**Use `SuiGrpcClient` here** — unlike the deprecated `@mysten/dapp-kit`, the new package is built for gRPC. Do not pass `SuiJsonRpcClient` to `createClient`: JSON-RPC was removed in sui 3.0 and that class's constructor throws.
 
 ```tsx
 // @check:skip — illustrative wrong/correct contrast, not a runnable snippet
-// wrong client type — belongs to the deprecated @mysten/dapp-kit era
-import { SuiJsonRpcClient } from '@mysten/sui/jsonRpc';
+// ❌ wrong client type — belongs to the deprecated @mysten/dapp-kit era; removed in sui 3.0, throws
+import { SuiJsonRpcClient } from '@mysten/sui/jsonRpc'; // ❌ throws
 createClient: (network) => new SuiJsonRpcClient({ ... })
 
 // correct
@@ -268,7 +268,7 @@ function SomeComponent() {
 
 Do not instantiate `new SuiGrpcClient(...)` inside components — use `useCurrentClient` so it stays in sync with the active network.
 
-> **Parser-breaking (v1.70+):** `0x1::type_name::TypeName` values in structured outputs (JSON-RPC, gRPC, GraphQL) are now serialized as a plain string (e.g. `"0x2::sui::SUI"`) instead of `{ "name": "0x2::sui::SUI" }`. If your frontend parses these fields, expect a string at that position.
+> **Parser-breaking (v1.70+):** `0x1::type_name::TypeName` values in structured outputs (gRPC, GraphQL; JSON-RPC removed in sui 3.0) are now serialized as a plain string (e.g. `"0x2::sui::SUI"`) instead of `{ "name": "0x2::sui::SUI" }`. If your frontend parses these fields, expect a string at that position.
 
 ---
 

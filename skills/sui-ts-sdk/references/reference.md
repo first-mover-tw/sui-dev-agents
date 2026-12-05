@@ -2,7 +2,7 @@
 
 ## Client Method Mapping
 
-| v1 (JSON-RPC) | v2 (Core API) |
+| v1 (JSON-RPC, removed in 3.0) | v2 (Core API) |
 |---|---|
 | `client.getObject()` | `client.core.getObject()` |
 | `client.getOwnedObjects()` | `client.core.listOwnedObjects()` |
@@ -29,8 +29,8 @@
 
 | v1 | v2 |
 |---|---|
-| `SuiClient` from `@mysten/sui/client` | Removed. Use `SuiGrpcClient` from `@mysten/sui/grpc` or `SuiJsonRpcClient` from `@mysten/sui/jsonRpc` |
-| `getFullnodeUrl` from `@mysten/sui/client` | Removed. Use `getJsonRpcFullnodeUrl` from `@mysten/sui/jsonRpc` or `network` param for gRPC |
+| `SuiClient` from `@mysten/sui/client` | Removed. Use `SuiGrpcClient` from `@mysten/sui/grpc` or `SuiGraphQLClient` from `@mysten/sui/graphql` (the `@mysten/sui/jsonRpc` replacement is itself removed in 3.0 and throws) |
+| `getFullnodeUrl` from `@mysten/sui/client` | Removed. Pass `network` and an explicit `baseUrl` to `SuiGrpcClient` (`getJsonRpcFullnodeUrl` is removed in 3.0 and throws) |
 | `Commands` | `TransactionCommands` |
 | `graphql` from `@mysten/sui/graphql/schemas/latest` | `graphql` from `@mysten/sui/graphql/schema` |
 | `TransactionBlock` from `@mysten/sui/transactions` | `Transaction` from `@mysten/sui/transactions` |
@@ -121,5 +121,7 @@ await client.suins.getName('0xAddress');
 | `@mysten/zksend` | `import { zksend } from '@mysten/zksend'` | `.$extend(zksend())` |
 
 Note: `@mysten/seal` does **not** ship a client extension. Construct `new SealClient({ suiClient, serverConfigs })` directly — see the `sui-seal` skill.
+
+`@mysten/zksend` 2.x (since 1.3.0): claiming or reclaiming a link now **deposits the link's coins into the recipient's address balance** via `0x2::coin::send_funds`; only non-coin assets (NFTs) still arrive as owned objects. Read the recipient's balance with `client.core.getBalance` / `listBalances`, not by scanning owned `Coin` objects (`@mysten/zksend@2.0.4` `dist/links/claim.mjs:90-95`, `dist/links/utils.mjs:17`).
 
 Each extension adds its own namespace of methods to the client instance, keeping concerns separated while sharing the same underlying transport.

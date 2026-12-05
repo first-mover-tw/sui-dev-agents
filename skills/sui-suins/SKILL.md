@@ -123,7 +123,7 @@ async function resolveName(name: string): Promise<string | null> {
 }
 
 // Alternative (sui ≥2.24.0): transport-agnostic Core API resolution, no
-// SuinsClient needed — works the same on gRPC / GraphQL / JSON-RPC clients.
+// SuinsClient needed — works the same on gRPC / GraphQL clients (JSON-RPC was removed in sui 3.0).
 async function resolveNameViaCore(name: string): Promise<string | null> {
   const res = await client.core.resolveNameServiceAddress({ name });
   return res.address; // flat { address: string | null } — unlike defaultNameServiceName's { data: { name } }

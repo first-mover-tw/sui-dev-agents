@@ -11,13 +11,13 @@ description: Use when adding social login (Google/Twitch/Facebook OAuth) or gasl
 
 Targets: `@mysten/enoki` 2.0.4 (^2.0.4), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
 
-**Compatibility notes:** `@mysten/sui` is a peer dependency of `@mysten/enoki` (`workspace:^` → use your app's v2.x `@mysten/sui`). The React entry (`@mysten/enoki/react`) needs `react >= 17` as a peer; the core `EnokiClient`/`EnokiFlow` work without React. Do not mix `@mysten/sui@1.x` and `@2.x` — run `npm ls @mysten/sui` before adding. Enoki is NOT a `$extend()` client plugin; instantiate `new EnokiClient({ apiKey })` or use `registerEnokiWallets(...)` directly. Requires an Enoki API key + app config from the [Enoki Portal](https://portal.enoki.mystenlabs.com).
+**Compatibility notes:** `@mysten/sui` is a peer dependency of `@mysten/enoki` (`workspace:^` → use your app's v3.x `@mysten/sui`, `^3.1.1` at enoki 2.0.4). The React entry (`@mysten/enoki/react`) needs `react >= 17` as a peer; the core `EnokiClient`/`EnokiFlow` work without React. Do not mix `@mysten/sui@1.x`, `@2.x` and `@3.x` — run `npm ls @mysten/sui` before adding. Enoki is NOT a `$extend()` client plugin; instantiate `new EnokiClient({ apiKey })` or use `registerEnokiWallets(...)` directly. Requires an Enoki API key + app config from the [Enoki Portal](https://portal.enoki.mystenlabs.com).
 
 ## What Enoki Does
 
 1. **zkLogin** — users authenticate with an OAuth provider (Google, Twitch, Facebook, …); Enoki runs the proving service and derives a deterministic Sui address. No seed phrase, no key management for the user.
 2. **Sponsored transactions** — your app (or backend) pays gas; users transact without holding SUI.
-3. **dApp Kit wallet integration** — Enoki wallets register as standard wallets, so existing dApp-Kit `ConnectButton` / `useSignAndExecuteTransaction` flows just work.
+3. **dApp Kit wallet integration** — Enoki wallets register as standard wallets, so existing dApp-Kit flows just work — `ConnectButton` from `@mysten/dapp-kit-react/ui` and `useDAppKit().signAndExecuteTransaction(...)` (`@mysten/dapp-kit-react@3.0.4` exports no `useSignAndExecuteTransaction` hook; the method lives on the `DAppKit` instance, `@mysten/dapp-kit-core@2.0.4` `dist/index.d.mts:20`).
 4. **Subname management** — create/delete SuiNS subnames under a domain you own.
 
 ## Two credentials, two surfaces
@@ -27,7 +27,9 @@ Targets: `@mysten/enoki` 2.0.4 (^2.0.4), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2
 | **Public API key** | Frontend (browser) | zkLogin auth + wallet registration (`registerEnokiWallets`) |
 | **Private API key** | Backend only — never ship to the client | Sponsored-transaction creation/execution, server-driven flows |
 
-**Gas sponsorship is a backend operation.** `createSponsoredTransaction` / `executeSponsoredTransaction` should run on your server with the **private** key; the browser only builds the transaction *kind* and forwards it (plus the user's signature) to your backend. Don't put the private key — or the sponsorship call — in the browser. (The JWT travels in the `zklogin-jwt` header, the API key in `Authorization: Bearer` — distinct credentials.)
+**Gas sponsorship is a backend operation.** `createSponsoredTransaction` / `executeSponsoredTransaction` should run on your server with the **private** key; the browser only builds the transaction *kind* and forwards it (plus the user's signature) to your backend. Don't put the private key — or the sponsorship call — in the browser.
+
+**Public-key helpers (enoki ≥1.5; `@mysten/enoki@2.0.4` `dist/EnokiClient/index.d.mts:54-70`):** `EnokiClient.getSponsorAddress({ network })` and `prepareSponsoredTransaction({ transaction, network })` (sets Enoki's sponsor as gas owner with an empty gas payment, no build) work with a **public** API key, so the browser can prepare the transaction. The one-request `sponsorAndExecuteTransaction` (also available as `client.enoki.*` through `enoki()` from `@mysten/enoki`, `dist/extension.d.mts:56-100`) needs the **private** key — backend only. If a sponsorship fails because the sponsor address or gas price changed, `isStaleTransactionError(err)` / `err.requiresRebuild` say to rebuild, re-sign and retry. (The JWT travels in the `zklogin-jwt` header, the API key in `Authorization: Bearer` — distinct credentials.)
 
 ## Path A — dApp Kit wallet registration (recommended for React apps)
 
@@ -53,7 +55,7 @@ const { unregister } = registerEnokiWallets({
 });
 ```
 
-After registration the Enoki wallets appear in dApp Kit's wallet list — use the normal `ConnectButton` and transaction hooks from `@mysten/dapp-kit-react`. See [sui-frontend](../sui-frontend/SKILL.md) for the provider/hooks setup.
+After registration the Enoki wallets appear in dApp Kit's wallet list — use the normal `ConnectButton` (`@mysten/dapp-kit-react/ui`) and the `useDAppKit()` instance methods from `@mysten/dapp-kit-react`. See [sui-frontend](../sui-frontend/SKILL.md) for the provider/hooks setup.
 
 > ⚠️ The package README shows `providers: ['google']` (an array) and `useEnokiFlow().login('google')`. Both are **illustrative and out of date** — the real `providers` type is an object (`Record<AuthProvider, { clientId, ... }>`) and `useEnokiFlow()` returns the `EnokiFlow` instance (which has **no** `login` method). Use the object form above.
 

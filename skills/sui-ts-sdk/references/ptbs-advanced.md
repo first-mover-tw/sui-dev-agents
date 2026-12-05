@@ -78,4 +78,4 @@ Pick the data API by walking this decision tree in order; stop at the first matc
 
 - gRPC → `SuiGrpcClient` (`@mysten/sui/grpc`)
 - GraphQL → `SuiGraphQLClient` (`@mysten/sui/graphql`)
-- JSON-RPC (legacy) → `SuiJsonRpcClient` (`@mysten/sui/jsonRpc`)
+- JSON-RPC: no client — it was removed in sui 3.0 (the `@mysten/sui/jsonRpc` stub throws)

@@ -273,7 +273,7 @@ function WalletGuard({ children }: { children: React.ReactNode }) {
 | Mistake | Correct approach |
 |---------|-----------------|
 | Using `@mysten/dapp-kit` in new projects | That package is deprecated; use `@mysten/dapp-kit-react` (React) or `@mysten/dapp-kit-core` (Vue, vanilla JS, other frameworks) |
-| Using `SuiJsonRpcClient` in `createClient` | The new dApp Kit uses `SuiGrpcClient` — pass it to `createDAppKit`'s `createClient` |
+| Using `SuiJsonRpcClient` in `createClient` | JSON-RPC was removed in sui 3.0 (that constructor throws). The new dApp Kit uses `SuiGrpcClient` — pass it to `createDAppKit`'s `createClient` |
 | Three-provider setup (`QueryClientProvider` + `SuiClientProvider` + `WalletProvider`) | Use `createDAppKit` + `DAppKitProvider` — the old provider pattern is gone |
 | Omitting the `declare module` augmentation | Without it, `useDAppKit()` and hooks lose TypeScript type inference |
 | `useSignAndExecuteTransaction`, `useConnectWallet`, `useDisconnectWallet` | These mutation hooks no longer exist; use `useDAppKit()` instance methods instead |

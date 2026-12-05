@@ -17,15 +17,12 @@
 
 ## Legacy & Alternative Clients
 
-```typescript
-// Legacy — JSON-RPC client (shut off on public fullnodes since 2026-07-31, works only
-// against your own full node; since sui 2.20.4 all JSON-RPC APIs carry @deprecated markers)
-import { SuiJsonRpcClient, getJsonRpcFullnodeUrl } from '@mysten/sui/jsonRpc';
+JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
 
-const client = new SuiJsonRpcClient({
-  url: getJsonRpcFullnodeUrl('testnet'),
-  network: 'testnet',
-});
+```typescript
+// @check:skip — counter-example, do not copy
+import { SuiJsonRpcClient } from '@mysten/sui/jsonRpc'; // ❌ removed in 3.0: the constructor throws
+const client = new SuiJsonRpcClient({ url: '...', network: 'testnet' }); // ❌ throws at runtime
 ```
 
 ```typescript
@@ -40,11 +37,13 @@ const gqlClient = new SuiGraphQLClient({
 
 ### Network URLs (all clients)
 
-| Network | gRPC | GraphQL | JSON-RPC |
-|---------|------|---------|----------|
-| Mainnet | `https://fullnode.mainnet.sui.io:443` | `https://graphql.mainnet.sui.io/graphql` | `getJsonRpcFullnodeUrl('mainnet')` |
-| Testnet | `https://fullnode.testnet.sui.io:443` | `https://graphql.testnet.sui.io/graphql` | `getJsonRpcFullnodeUrl('testnet')` |
-| Devnet | `https://fullnode.devnet.sui.io:443` | `https://graphql.devnet.sui.io/graphql` | `getJsonRpcFullnodeUrl('devnet')` |
+| Network | gRPC | GraphQL |
+|---------|------|---------|
+| Mainnet | `https://fullnode.mainnet.sui.io:443` | `https://graphql.mainnet.sui.io/graphql` |
+| Testnet | `https://fullnode.testnet.sui.io:443` | `https://graphql.testnet.sui.io/graphql` |
+| Devnet | `https://fullnode.devnet.sui.io:443` | `https://graphql.devnet.sui.io/graphql` |
+
+Both `baseUrl` (gRPC) and `url` (GraphQL) must be an absolute `http(s)` URL or a path starting with `/` on sui 3.x (`sui@3.1.1` `dist/client/utils.mjs:500-504`).
 
 ---
 
@@ -301,21 +300,11 @@ All `@mysten/*` packages are now ESM only. Add `"type": "module"` to `package.js
 + });
 ```
 
-If JSON-RPC is still needed:
-
-```diff
-- import { SuiClient, getFullnodeUrl } from '@mysten/sui/client';
-+ import { SuiJsonRpcClient, getJsonRpcFullnodeUrl } from '@mysten/sui/jsonRpc';
-- const client = new SuiClient({ url: getFullnodeUrl('mainnet') });
-+ const client = new SuiJsonRpcClient({
-+   url: getJsonRpcFullnodeUrl('mainnet'),
-+   network: 'mainnet', // required in v2
-+ });
-```
+There is no JSON-RPC fallback: it was removed in sui 3.0 (see "Legacy & Alternative Clients" above). For GraphQL use `SuiGraphQLClient` from `@mysten/sui/graphql`.
 
 ### `network` parameter required on all clients
 
-All client constructors (`SuiGrpcClient`, `SuiJsonRpcClient`, `SuiGraphQLClient`) now require an explicit `network` parameter.
+Both client constructors (`SuiGrpcClient`, `SuiGraphQLClient`) require an explicit `network` parameter.
 
 ### Core API — `client.core.*` replaces direct methods
 
@@ -345,9 +334,9 @@ All client constructors (`SuiGrpcClient`, `SuiJsonRpcClient`, `SuiGraphQLClient`
 + const success = tx.effects.status.success;
 ```
 
-### Key method renames (JSON-RPC to Core API)
+### Key method renames (v1 JSON-RPC client to Core API; JSON-RPC itself was removed in 3.0)
 
-| v1 JSON-RPC | v2 Core API |
+| v1 JSON-RPC (removed in 3.0) | v2 Core API |
 |-------------|-------------|
 | `client.getObject()` | `client.core.getObject()` |
 | `client.getOwnedObjects()` | `client.core.listOwnedObjects()` |
@@ -396,7 +385,7 @@ For comprehensive migration details (including dApp Kit, BCS schema changes, zkL
 ---
 
 **Problem**: `TypeError: Cannot read properties of undefined` when reading query results
-**Fix**: Add `include: { content: true }` (gRPC) or `options: { showContent: true }` (JSON-RPC) to your query.
+**Fix**: Add `include: { content: true }` to your query (the v1 JSON-RPC `options: { showContent: true }` form is removed).
 
 ---
 

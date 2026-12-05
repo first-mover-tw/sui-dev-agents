@@ -107,7 +107,7 @@ service NameService {
 
 **Replaces:** `suix_resolveNameServiceAddress` (`LookupName`), `suix_resolveNameServiceNames` (`ReverseLookupName`)
 
-SDK layer: `@mysten/sui` ≥2.24.0 exposes `client.core.resolveNameServiceAddress(...)` as a transport-agnostic Core API method (gRPC/GraphQL/JSON-RPC clients all implement it), instead of hand-calling `NameService.LookupName` directly.
+SDK layer: `@mysten/sui` ≥2.24.0 exposes `client.core.resolveNameServiceAddress(...)` as a transport-agnostic Core API method (gRPC and GraphQL clients implement it; JSON-RPC was removed in sui 3.0), instead of hand-calling `NameService.LookupName` directly.
 
 ## Connection
 
@@ -173,9 +173,11 @@ chain-id: 4btiuiMPvEENsttpZC7CZ53DruC3MAgfGZsMSMz6GRbi
 
 ## Migration: JSON-RPC → gRPC
 
+JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
+
 ### Quick Reference
 
-| JSON-RPC Method | gRPC Service.Method |
+| JSON-RPC Method (removed in 3.0) | gRPC Service.Method |
 |----------------|-------------------|
 | `sui_getObject` | `LedgerService.GetObject` |
 | `sui_multiGetObjects` | `LedgerService.BatchGetObjects` |
@@ -195,7 +197,7 @@ chain-id: 4btiuiMPvEENsttpZC7CZ53DruC3MAgfGZsMSMz6GRbi
 ### Key Differences
 
 1. **gRPC streams replace WebSocket:** WS subscriptions are gone. Use `SubscribeEvents` / `SubscribeTransactions` (filtered, stable since P130), or stream whole checkpoints (`SubscribeCheckpoints`) and filter client-side.
-2. **Binary encoding:** gRPC uses protobuf (smaller, faster) vs JSON-RPC's JSON encoding.
+2. **Binary encoding:** gRPC uses protobuf (smaller, faster) vs the removed JSON-RPC's JSON encoding.
 3. **Multiplexing:** Multiple gRPC calls share one HTTP/2 connection.
 4. **Type safety:** Protobuf definitions provide strong typing.
 

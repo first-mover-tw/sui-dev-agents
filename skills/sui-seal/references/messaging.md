@@ -9,12 +9,12 @@ top level. Expect churn while it is `0.x`.
 > ⚠️ **Version-incompatibility landmine (read before you copy the Setup).** messaging@0.3.0 composes
 > SEAL via `SealClient.asClientExtension(...)` (the `.$extend` factory) — that factory exists **only in
 > `@mysten/seal` 0.9.x** and was **removed in seal 1.x**. This skill's main SEAL guidance
-> (`sui-seal/SKILL.md`) documents seal **1.x**, where `SealClient` is instantiated directly with
+> (`sui-seal/SKILL.md`) documents seal **2.x** (`@mysten/seal` 2.0.4), where `SealClient` is instantiated directly with
 > `new SealClient({ … })` and there is **no `asClientExtension` / no `$extend` factory**. **Consequence:
-> messaging@0.3.0's documented composition pattern cannot be satisfied with the seal 1.x you use
+> messaging@0.3.0's documented composition pattern cannot be satisfied with the seal 2.x you use
 > elsewhere** — it currently only works against seal 0.9.x. Do **NOT** silently downgrade your project to
 > seal 0.9.x just to make the snippet compile: that reverts to an older, less-audited seal in an
-> encryption-critical path. Treat this reference as a **preview** until messaging updates to seal 1.x.
+> encryption-critical path. Treat this reference as a **preview** until messaging updates to seal 2.x.
 
 > **Note:** these examples are import-resolution-checked by this repo's snippet gate but **NOT executed**
 > — every fence is `// @check:skip`. Import-resolution only proves `@mysten/messaging` and its named

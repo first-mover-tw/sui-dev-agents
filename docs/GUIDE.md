@@ -576,7 +576,7 @@ Automatic verification hooks in `hooks/hooks.json`.
 | Hook | Trigger | Purpose |
 |------|---------|---------|
 | `move-lint` | `Edit`/`Write` on `.move` files | Auto-verify Move syntax |
-| `jsonrpc-warn` | `Edit`/`Write` on `.ts`/`.js` files | Warn about deprecated JSON-RPC patterns |
+| `jsonrpc-warn` | `Edit`/`Write` on `.ts`/`.js` files | Warn about removed JSON-RPC patterns |
 
 ### SessionStart Hook (1)
 
@@ -906,7 +906,7 @@ SUI provides three data access methods:
 - `@mysten/sui` SDK handles transport automatically
 - The plugin's MCP server uses `SuiGrpcClient` for all operations
 - Custom RPC users must migrate to gRPC endpoints
-- `jsonrpc-warn` hook detects deprecated patterns in your code
+- `jsonrpc-warn` hook detects removed JSON-RPC patterns in your code
 - See `skills/sui-frontend/references/grpc-reference.md` for details
 
 **Built for Protocol 124, Move 2024 Edition, SUI SDK v3, dApp Kit v3**
