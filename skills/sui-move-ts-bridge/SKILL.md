@@ -100,10 +100,10 @@ project/
     └── dev.sh
 ```
 
-## SDK v2 Notes
+## SDK v3 Notes
 
-- SDK v2 uses `client.core.*` namespace for core RPC methods
-- ESM-only: SDK v2 requires ESM (`"type": "module"` in `package.json` or `.mts` files)
+- SDK v3 (`@mysten/sui` 3.x) uses `client.core.*` namespace for core RPC methods (unchanged since SDK v2)
+- ESM-only: `@mysten/sui` 3.x ships ESM only (`"type": "module"`, `exports` have `import`/`default` only), so your project needs ESM (`"type": "module"` in `package.json` or `.mts` files)
 - Use `coinWithBalance` for non-SUI coin transfers (not just SUI)
 - Extend client capabilities with `$extend()` for ecosystem integration:
 

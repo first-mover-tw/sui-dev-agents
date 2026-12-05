@@ -205,7 +205,7 @@ JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only a
 
 ### SDK Users
 
-If you use `@mysten/sui` SDK v2:
+If you use `@mysten/sui` SDK v3 (3.x):
 
 - **Import changed:** `SuiGrpcClient` from `@mysten/sui/grpc` (not `SuiClient` from `@mysten/sui/client`)
 - **Methods under `.core`:** `client.core.getObject(...)` instead of `client.getObject(...)`

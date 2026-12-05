@@ -1,6 +1,6 @@
 # SUI Frontend - Reference Guide
 
-Complete SDK API reference and advanced patterns for dApp Kit v2.
+Complete SDK API reference and advanced patterns for dApp Kit v3 (`@mysten/dapp-kit-react` 3.x, `@mysten/dapp-kit-core` 2.x).
 
 ## @mysten/sui SDK Reference
 
