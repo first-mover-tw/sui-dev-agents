@@ -68,7 +68,7 @@ Initialize new SUI Move project with proper structure.
 
 **Creates:**
 - Project structure via `sui move new`
-- Enhanced `Move.toml` with Protocol 124
+- Enhanced `Move.toml` (edition set, no explicit framework dependency — implicit)
 - Test directories and scaffolds
 - Git repository with initial commit
 - Documentation files

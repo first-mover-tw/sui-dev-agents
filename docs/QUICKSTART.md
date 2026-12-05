@@ -150,7 +150,7 @@ Fast, focused operations for common tasks:
 # Quick project setup
 /sui-dev-agents:init
 → Creates project structure
-→ Configures Move.toml (Protocol 124)
+→ Configures Move.toml (edition, empty `[dependencies]` — framework dependencies are implicit)
 → Generates template files
 → Initializes git
 

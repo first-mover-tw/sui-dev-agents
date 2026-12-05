@@ -21,7 +21,7 @@ When invoked, follow these steps:
 3. **Enhance Move.toml**:
    - Add description if provided
    - Set edition = "2024.beta"
-   - Add common dependencies (Sui framework at Protocol 124)
+   - Leave `[dependencies]` free of `Sui` / `MoveStdlib` (implicit framework dependencies; `sui move new` on 1.85.2 generates an empty `[dependencies]`)
    - Configure addresses section
 
 4. **Create additional structure**:
