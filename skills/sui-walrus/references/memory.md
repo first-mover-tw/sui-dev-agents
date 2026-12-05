@@ -1,8 +1,12 @@
 # Walrus Memory (MemWal) — portable agent memory
 
-**Beta.** `@mysten-incubation/memwal@0.1.8` (npm `latest`; the `dev` dist-tag is `0.1.8-dev.7`). Peer
-deps are ranges, not pins. The relayer ships a runtime compatibility contract
-(`MEMWAL_TYPESCRIPT_COMPATIBILITY_VERSION`).
+**Beta.** `@mysten-incubation/memwal@0.1.15` (npm `latest`; `dev` is `0.1.15-dev.1`, `rc` `0.1.9-rc.1`). Peer
+deps are ranges, not pins. The relayer reports a runtime compatibility contract on `/health`
+(`minSupportedSdk`, below).
+
+**Checked 2026-12-05 against relayer build `45d16ba83061f18d8ed89668c4712f6d5e21e222`** (what
+`https://relayer.memory.walrus.xyz/health` returned that day; it equals upstream `MystenLabs/MemWal`
+`main` HEAD). Server-side claims below were read from source at that commit unless a bullet says otherwise.
 
 **This file does not replace upstream's own docs.** MemWal ships canonical, agent-facing material of its
 own, and it is more complete than anything this repo can keep current by hand. Read *this* file for the
@@ -18,28 +22,29 @@ doc states; and (3) **TypeScript detail verified against the published `.d.ts`**
 | <https://docs.wal.app/walrus-memory/llms.txt> | Machine-readable docs index (`llms-full.txt` for the expanded corpus) |
 | <https://memory.walrus.xyz> | Docs site and account dashboard |
 
-**Maturity (checked 2026-09-30).** The relayer reports `apiVersion 1.0.0`, a `minSupportedSdk` floor
+**Maturity (checked 2026-12-05).** The relayer reports `apiVersion 1.0.0`, a `minSupportedSdk` floor
 (ts `0.0.4` / py `0.1.0` / mcp `0.0.1`), runtime `featureFlags`, and a `deprecations[]` list carrying
 `removalApiVersion` plus migration guidance — the **HTTP surface has a stated compatibility contract**,
 even while the TypeScript SDK stays `0.1.x` and incubation-scoped. Sibling packages:
-`@mysten-incubation/memwal-mcp` 0.0.14, `memwal` 0.1.11 on PyPI (upstream's source dir is
+`@mysten-incubation/memwal-mcp` 0.2.1, `memwal` 0.2.4 on PyPI (upstream's source dir is
 `packages/python-sdk-memwal`; there is no `memwal-python` package to install),
-`@mysten-incubation/oc-memwal` (OpenClaw) 0.0.6. The npm names are scoped — unscoped `memwal-mcp` /
+`@mysten-incubation/oc-memwal` (OpenClaw) 0.0.10. The npm names are scoped — unscoped `memwal-mcp` /
 `oc-memwal` do not exist on npm.
 
 ## Errata — where upstream's own docs disagree with source or the live relayer
 
-The two errata this section used to carry — upstream `SKILL.md` claiming namespaces have "no length cap",
-and its restore field table omitting `truncated` — are **fixed upstream** (`SKILL.md` blob `5d628ed8` on
-`dev`: "Namespace Semantics → Validation" and "Restore Semantics" now match the source, including
-`failed` and the 1–100 `limit` clamp). Read upstream for both. One open erratum remains, against the live
-relayer rather than the source: upstream `dev`'s `docs/relayer/api-reference.md` still describes a
-mainnet `AccountRegistry` scan for requests without `x-account-id`; the live relayer does not scan (see
-the auth bullet under Gotchas).
+**No open erratum as of 2026-12-05.** The earlier ones are fixed upstream: `SKILL.md` now states the
+namespace length cap and documents `truncated`, `failed` and `source_capped` in "Restore Semantics", and
+`docs/relayer/api-reference.md` now says a cold key without `x-account-id` gets 401 and the relayer does not
+search `AccountRegistry`. Upstream docs on `main` and `dev` matched the deployed build for the files this
+repo tracks (`SKILL.md`, `.claude-plugin/marketplace.json`; plugin `memwal` now `0.2.1`). Read upstream
+first; the bullets below add only what it omits.
 
 > **Note:** these examples are NOT type-checked by this repo's snippet gate (the package is not installed
 > in the CI snippet env, so the fences are `// @check:skip`). Symbols below were verified by hand against
-> the published `0.1.8` `.d.ts`. Re-verify against the then-current `.d.ts` before relying on them.
+> the published `0.1.8` `.d.ts`; current `latest` is `0.1.15`, whose `.d.ts` was not re-diffed (spot-checks
+> against `packages/sdk/src/types.ts` at `45d16ba8` are noted per bullet). Re-verify against the installed
+> `.d.ts` before relying on them.
 
 ## What it is — and when to reach for it
 
@@ -61,7 +66,7 @@ file storage — that is raw Walrus.
 | Mode | Import | Who stores (SEAL + Walrus) | Needs `@mysten/sui` + `@mysten/seal` at runtime |
 | --- | --- | --- | --- |
 | **Relayer** (default, simplest) | `@mysten-incubation/memwal` | Server-side TEE | **Yes** — dynamically imported to build the SEAL session (see below) |
-| **Manual** (client-side encrypt) | `@mysten-incubation/memwal/manual` (`MemWalManual`) | Client embeds + SEAL-encrypts; relayer relays the Walrus upload | Yes — as your own deps; configured via `suiPrivateKey` *or* a dapp-kit-style `walletSigner`, plus `packageId`; no delegate-key session |
+| **Manual** (client-side encrypt) | `@mysten-incubation/memwal/manual` (`MemWalManual`) | Client embeds + SEAL-encrypts; relayer relays the Walrus upload (never pass client-side ciphertext to default `remember(text)` — the relayer embeds `text`, so recall silently breaks; upstream `SKILL.md`) | Yes — as your own deps; configured via `suiPrivateKey` *or* a dapp-kit-style `walletSigner`, plus `packageId`; no delegate-key session |
 | **Account** (account mgmt) | `@mysten-incubation/memwal/account` | n/a | Yes (`@mysten/sui`) |
 | **AI middleware** (≥0.1.x) | `@mysten-incubation/memwal/ai` (`withMemWal`) | Server-side TEE (wraps Relayer mode) | Yes — same as Relayer, plus the `ai` peer dep |
 
@@ -108,7 +113,9 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
 - **`remember` returns a job, not a memory.** It resolves with `{ job_id }` (202 Accepted). Await
   `waitForRememberJob(job_id)` for the terminal state, or use `rememberAndWait(text)`. Drive your own
   polling/UI with `getRememberStatus(jobId)` (`pending|running|uploaded|done|failed|not_found`).
-- **Use the object form of `recall`.** `recall({ query, limit?, namespace?, maxDistance?, topK?, maxTokens?, truncationStrategy?, countTokens?, scoringWeights?, sort? })`.
+  Whitespace-only `text` is rejected `400 Text cannot be empty` (remember and analyze; previously accepted
+  and left to time out).
+- **Use the object form of `recall`.** `recall({ query, limit?, namespace?, maxDistance?, topK?, maxTokens?, truncationStrategy?, countTokens?, scoringWeights?, sort?, onDropped? })`.
   The positional `recall(query, limit, namespace)` is `@deprecated` (easy to misread as
   `recall(query, namespace)`). `topK` and `limit` are aliases; `topK` wins if both are set.
 - **`recall` query is capped at 16,384 bytes (relayer-side).** The relayer's embedder rejects any
@@ -124,8 +131,12 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   `meta: { tokenEstimate, truncated }` (assert `meta.tokenEstimate <= maxTokens`). `memwal.countTokens(text)`
   exposes the same estimator; `estimateTokens` / `truncateToTokenBudget` / `applyTokenBudget` are exported
   pure helpers.
-- **`RecallResult.dropped_count?` (≥0.1.5):** number of hits the relayer skipped because the blob could not
-  be downloaded/decrypted — non-zero means the answer is silently incomplete.
+- **`RecallResult.dropped_count?` (≥0.1.5) and `degraded?`:** `dropped_count` is the number of hits the
+  relayer skipped because the blob could not be downloaded/decrypted — non-zero means the answer is
+  incomplete. The relayer also sets `degraded: true` whenever `dropped_count > 0` (omitted when healthy;
+  `src/types.rs` `RecallResponse`), and an all-dropped recall returns `results: []`, `total: 0`,
+  `degraded: true`. `onDropped` (`"ignore"` default | `"throw"`, `types.ts` at `45d16ba8`) chooses between
+  returning that degraded result and throwing; check `degraded` before treating `[]` as "no memories".
 - **`serverUrl` is built-in.** Default `https://relayer.memory.walrus.xyz` (changed from
   `relayer.memwal.ai` in 0.1.3) — only set it for a self-hosted relayer. (The GitHub repo README's `your-relayer-url.com` is a placeholder, not a required value.)
 - **Peer deps are version ranges:** `@mysten/sui >=2.5.0`, `@mysten/seal >=1.1.0`,
@@ -148,11 +159,11 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   to 1–100),
   `embed(text)`, `health()` (`HealthResult.write_ready?: boolean` since 0.1.5 — `false` = relayer not
   accepting writes, absent = not reported), `compatibility()`.
-- **`namespace` is relayer-validated on every path, reads included** (live relayer build 79f241ec,
-  2026-09-30). The rules — empty, over 255 **bytes**, or containing NUL (`\0`) → HTTP 400; `\t` / `\n` /
+- **`namespace` is relayer-validated on every path, reads included** (relayer build 45d16ba8,
+  2026-12-05; unchanged since the 2026-09-30 build). The rules — empty, over 255 **bytes**, or containing NUL (`\0`) → HTTP 400; `\t` / `\n` /
   `\r` stay legal — are in upstream `SKILL.md` ("Namespace Semantics → Validation"). What upstream does
   not flag is that the **read side changed**: `recall`, `recallManual` and `ask` now call the same
-  `validate_namespace()` (`services/server/src/types.rs`), so an explicit `namespace: ""` that used to
+  `validate_namespace()` (`services/server/src/types.rs`; `MAX_NAMESPACE_BYTES = 255`), so an explicit `namespace: ""` that used to
   return `200` with an empty result set now returns `400`. A client that sends `""` to mean "unset" must
   omit the field instead and let the server default to `"default"`.
 - **Namespaces are flat and opaque — there is no hierarchy.** Slashes and dots carry no meaning:
@@ -161,10 +172,15 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   recalling across known namespaces and merging client-side. There is also **no normalisation**:
   `"my-app"`, `" my-app"`, `"My-App"` and `"my-app/"` are four different namespaces. Omitting the
   namespace falls back to the literal string `"default"`.
-- **`remember()` is always append, never upsert.** Every accepted call creates a new entry with a fresh
-  UUID, so sending identical text to the same `(owner, namespace)` twice yields **two** entries and both
-  surface in later recalls. The namespace is a filter, not a dedup key — dedupe before writing, or
-  delete the prior entry.
+- **`remember()` is append by default; dedupe is opt-in on the wire, partly automatic in the SDK.** The
+  namespace is a filter, not a dedup key. Relayer (`routes/remember.rs`, `effective_idempotency_key`): with
+  no `idempotency_key` and no `dedupe`, identical text to the same `(owner, namespace)` creates a new
+  entry each time, so raw-HTTP callers get duplicates. `dedupe: true` derives the key from
+  `(owner, namespace, text)` and overrides any caller key, collapsing onto the first job/blob. SDK users:
+  since 0.1.8 the generated idempotency key is content-derived (30-minute bucket + namespace + text,
+  `packages/sdk/src/utils.ts` `IDEMPOTENCY_BUCKET_MS`), so identical text inside one window already
+  collapses to the same job; outside it, or with a differing explicit `idempotencyKey`, it appends. Pass
+  `{ dedupe: true }` (SDK ≥0.1.11, `CHANGELOG.md`) for window-free collapsing.
 - **Isolation is enforced in SQL, not by filtering.** Cross-namespace and cross-owner rows are excluded
   by the `WHERE` clause, so they are never decrypted or transferred — same owner + same namespace is the
   only combination a recall can see.
@@ -172,35 +188,33 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   aggregator downloads and 3 concurrent SEAL decrypts (CPU-bound, intentional), with embedding requests
   bounded by its own pool. Budget **seconds per blob** on a cold cache: keep `limit` small (≤50) for
   interactive flows and run bigger restores out-of-band. `limit` caps the *inspected* blob set
-  (newest-first), not `restored` — if all inspected blobs are already indexed you get `restored: 0`,
+  (in unspecified order — upstream `SKILL.md`; the gRPC candidate path does not return newest-first), not `restored` — if all inspected blobs are already indexed you get `restored: 0`,
   `skipped: limit`.
 - **Which contract is live: read `/health`, never infer it from a branch.** The deployed build is
-  whatever `https://relayer.memory.walrus.xyz/health` reports as `build.commit`; it has been `main` HEAD
-  and, on 2026-09-30, an unmerged PR branch. On 2026-09-30 it reported `79f241ec` (`mode: "production"`),
-  the head of `fix/enoki-not-found-rebuild-register` (PR #997, open, base `dev`); GitHub's compare API
-  shows it contained in none of `main`, `staging` or `dev`. So upstream docs on any branch can be
-  *behind* production as well as ahead of it. Resolve a new `build.commit` with
+  whatever `https://relayer.memory.walrus.xyz/health` reports as `build.commit`. It has been `main` HEAD
+  (2026-09-04 `559531fe`; 2026-12-05 `45d16ba8`, compare `main...45d16ba8` identical) and, on 2026-09-30, a
+  PR-branch build (PR #997; merged 2026-10-01, so that build is now an ancestor of `main`, `staging`
+  and `dev`). `dev` is not necessarily what runs: on 2026-12-05 it was 10 commits ahead of the deployed
+  build (marketing-consent verification, indexer resume), unreleased on the relayer. `relayerVersion` /
+  `version` stay at constant `0.1.0` — not a freshness signal. Resolve a new `build.commit` with
   `gh api repos/MystenLabs/MemWal/commits/<sha>/branches-where-head` and
-  `gh api repos/MystenLabs/MemWal/compare/<branch>...<sha>`. (On 2026-09-04 the build was `559531fe`,
-  then `main` HEAD; the two `dev` changes this file then called unreleased — read-path namespace
-  validation and the `restore()` `truncated` rewrite — are both live now.)
-- **A cold delegate key without `x-account-id` gets `401`** (live relayer build 79f241ec, 2026-09-30).
-  The relayer no longer scans `AccountRegistry` to find the account for a delegate key: it resolves
-  from its delegate-key cache, the signed `x-account-id` header, or a server-side `MEMWAL_ACCOUNT_ID`,
-  and rejects otherwise (`services/server/src/auth.rs` at that commit). Official SDKs always send
-  `x-account-id` (TS `MemWalConfig.accountId` is non-optional in 0.1.8 `types.d.ts`; Python `memwal` 0.1.11 `account_id: str` is required and signed requests send `x-account-id`), so SDK users are unaffected; raw-HTTP clients
-  and any "recover a lost account id" flow are not. **Caveat:** this change exists only on that
-  unmerged PR branch — upstream `dev`'s `docs/relayer/api-reference.md` (`GET /api/whoami`) still
-  describes the mainnet registry scan. If a later deploy is cut from a branch without it, the scan may
-  return; check `build.commit`.
-- **`restore()` reports `failed` and `truncated`** (live relayer build 79f241ec, 2026-09-30). Semantics
+  `gh api repos/MystenLabs/MemWal/compare/<branch>...<sha>`.
+- **A cold delegate key without `x-account-id` gets `401`** (build 45d16ba8, 2026-12-05; behaviour unchanged
+  since 2026-09-30, now merged and documented upstream). The relayer does not scan `AccountRegistry`: it
+  resolves from its delegate-key cache, the signed `x-account-id` header, or a server-side
+  `MEMWAL_ACCOUNT_ID`, and rejects otherwise (`services/server/src/auth.rs`). Official SDKs always send
+  `x-account-id` (TS `MemWalConfig.accountId` is non-optional in `types.ts` at `45d16ba8`; Python `memwal`
+  `MemWal.create(account_id: str, ...)` is required, `client.py` at `45d16ba8`), so SDK users are
+  unaffected; raw-HTTP clients and any "recover a lost account id" flow are not. `GET /config` also
+  returns `registryId` (AccountRegistry object) next to `packageId`.
+- **`restore()` reports `failed` and `truncated`** (build 45d16ba8, 2026-12-05). Semantics
   are in upstream `SKILL.md` ("Restore Semantics"). The practical consequence: permanent decrypt /
   UTF-8 failures now land in `failed` (SDK `RestoreResult.failed: number`, defaulted to `0` on older
-  relayers) instead of vanishing; only transient errors stay uncounted. Once `limit >= 20`, raising
-  `limit` no longer widens discovery and `truncated: false` does not imply completeness — the
-  `sourceCapped` field that would tell the cases apart is not implemented (upstream tracks it as
-  WALM-451), and there is no pagination cursor, so treat a large-`limit` restore as possibly partial
-  regardless of the flag.
+  relayers) instead of vanishing; only transient errors stay uncounted. `source_capped` (snake_case on the wire; SDK `RestoreResult.source_capped`, defaulted `false` on older
+  relayers) is true when the sidecar's owner-wide candidate fetch hit its cap; it is independent of
+  `truncated`. Rule from upstream `SKILL.md`: `truncated=true` → call again; `source_capped=true` with
+  `truncated=false` → blobs past the cap are unreachable, and raising `limit` only helps while `limit < 20`.
+  There is still no pagination cursor. `truncated` is also true for an all-transient-error page (retry).
 - **New in 0.1.x (verified vs `0.1.5` `.d.ts`, still present in `0.1.8`):** `MemWalMock` (deterministic, dependency-free
   in-memory stand-in for the core API — never opens a socket or touches keys; token-overlap distance;
   plus test-only `forget(blobId)` / `clear(namespace?)`); `withMemWal(model, options)` AI SDK
@@ -214,7 +228,7 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   `getPublicKeyHex()`; and `MemWalConfig.key` now also accepts `Uint8Array` and a `suiprivkey1...`
   bech32 string (0.1.4; decoding is internal — `decodeSuiPrivateKey` / `normalizePrivateKey` are not part of the package `exports`). Relayer
   clock-drift 401s surface as a readable `ERR_TIMESTAMP_OUT_OF_BOUNDS` error (mapped internally; no public helper).
-- **New in 0.1.6–0.1.8 (verified vs `0.1.8` `.d.ts`; absent from upstream `SKILL.md`):**
+- **New in 0.1.6–0.1.8 (verified vs `0.1.8` `.d.ts`):**
   `RecallOptions.sort?: "relevance" | "recent"` — `"recent"` over-fetches semantic candidates
   server-side (5× `limit`, capped at 50, never below `limit`) and orders them newest-first; setting
   `sort` at all, `"relevance"` included, makes the relayer ignore `scoringWeights`, which object-form
@@ -223,3 +237,5 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   `{ namespaces, next_cursor, has_more, snapshot_version }` (page size defaults to 100, clamped to 500
   server-side). `MemWalConfig.requestTimeoutMs?` (default 30000) is a per-request deadline;
   `restore` / `analyze` carry their own larger one. Plus `RestoreResult.failed` (see the restore bullet).
+  (`sort` / `scoringWeights` are now in upstream `SKILL.md` too; this bullet's 5× / 50 figures come from the
+  0.1.6–0.1.7 `CHANGELOG.md` and were not re-read in relayer source.)
