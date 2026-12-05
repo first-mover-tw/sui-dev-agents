@@ -11,19 +11,21 @@ description: Use when deploying or upgrading Move packages to devnet/testnet/mai
 
 ```bash
 # Build and publish to current network
-sui client publish --gas-budget 100000000
+sui client publish --gas-budget 2000000000
 
 # Dry-run first (recommended)
-sui client publish --dry-run --gas-budget 100000000
+sui client publish --dry-run --gas-budget 2000000000
 
 # Publish and preserve all dependencies in bytecode dump
 sui client publish --dump-bytecode-as-base64 --no-tree-shaking
 ```
 
-## SUI Protocol Deployment Updates (now mainnet v1.80.1 / Protocol 137)
+## SUI Protocol Deployment Updates (now mainnet v1.85.2 / Protocol 144)
+
+**Publish/upgrade charge (Protocol 143, all networks incl. mainnet) — budget at least ~2 SUI, not 0.1-0.5:** since P143 each `Publish` and each `Upgrade` command in a PTB is charged a fixed **1,000,000,000 MIST (1 SUI) + 10,000,000 MIST per module + 10,000,000 MIST per dependency**, up front, before execution and on top of computation and storage (`crates/sui-protocol-config/src/lib.rs:5087-5090`, formula `sui-execution/latest/sui-adapter/src/metering/pre_execution.rs:7-35`, called from `execution_engine.rs:630-643` @ `mainnet-v1.85.2`). Upgrades are charged exactly like publishes (same `Publish | Upgrade` match arm, `pre_execution.rs:24-27`). If the charge is not strictly below the gas budget the transaction fails `InsufficientGas` (`metering/gas_state.rs:208-221`), so the old `--gas-budget 100000000`-`500000000` examples (0.1-0.5 SUI) no longer work; a small package fits in `--gas-budget 2000000000`. A dry run with a too-small budget fails the same way (observed on testnet at P144 with a 200000000 budget). Whether any of the charge is refunded was not traced — unverified; `dependencies` is the list the build emits for the Publish command, which can be empty (the smoke-test package lists none at 1.85.2).
 
 **RPC Migration (CRITICAL):**
-- **JSON-RPC is shut off on public fullnodes** — permanent deactivation landed 2026-07-31. Quorum Driver fully disabled.
+- **JSON-RPC is shut off on public fullnodes** — permanent deactivation landed 2026-07-31. JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`). Quorum Driver fully disabled.
 - **gRPC is the primary API** — transaction submission exclusively via Transaction Driver.
 - `sui client` CLI already uses gRPC internally — no changes needed for CLI workflows.
 
@@ -35,7 +37,7 @@ sui client publish --dump-bytecode-as-base64 --no-tree-shaking
 | Devnet  | `grpc.devnet.sui.io:443` |
 
 **Protocol 127 Notes (shipped testnet v1.74.0):**
-- **Timestamp-based epoch close (P127 mainnet behavior):** Mainnet switches to timestamp-based epoch close at P127 — no operator action required. (Live on both networks since P127/P128; mainnet now v1.80.1 / P137. First shipped testnet v1.74.0.)
+- **Timestamp-based epoch close (P127 mainnet behavior):** Mainnet switches to timestamp-based epoch close at P127 — no operator action required. (Live on both networks since P127/P128; mainnet now v1.85.2 / P144. First shipped testnet v1.74.0.)
 - **New Move VM (Testnet):** Active on testnet. Account for gas metering differences in cross-network testing.
 - **Offline Bytecode Dump:** `sui move build --dump --no-tree-shaking` works offline — enables air-gapped deployment pipelines.
 - **Compatibility verification** enabled by default (was opt-in).
@@ -43,7 +45,7 @@ sui client publish --dump-bytecode-as-base64 --no-tree-shaking
 **Protocol 135 Notes (mainnet v1.78.1, live since 2026-08-29):**
 - **`sui::package::original_package_id(cap: &UpgradeCap): ID`** — new framework function (native-backed): returns the original (first-version) package ID that the cap authorizes upgrades for. Aborts `EUpgradeInProgress` while an `UpgradeTicket` is outstanding and `EInvalidPackageVersion` if `cap.version == 0` or the package at `cap.package` is not at `cap.version`. Lets tooling derive the original ID from the cap instead of trusting a hand-entered value — call it (dev-inspect / PTB) when recording or auditing upgrades. Nothing else in the CLI upgrade flow changed (no flags added/removed in v1.78.x; `sui keytool --keystore-path` regression fixed, #27662).
 
-**Protocol 136 Notes (CLI v1.79.0+; mainnet is now v1.80.1 / P137):**
+**Protocol 136 Notes (CLI v1.79.0+; mainnet is now v1.85.2 / P144):**
 - **`sui move test --package-size <MB>` (new flag, PR 27826):** raises/lowers the package arena size used by the test VM. The arena limit is now a protocol config (`package_arena_size_in_bytes`, default 10MB — same as the old hardcoded value, so no behavior change at the default). A package that exceeds it fails with `PACKAGE_ARENA_LIMIT_REACHED`; bump `--package-size` only for tests, not as a substitute for splitting an oversized package.
 - Available from CLI v1.79.0 onward. Do not assume it exists on a `sui` binary pinned to 1.78.x.
 
@@ -56,7 +58,7 @@ sui client publish --dump-bytecode-as-base64 --no-tree-shaking
 ### Stage 1: Devnet
 ```bash
 sui client switch --env devnet
-sui client publish --gas-budget 100000000
+sui client publish --gas-budget 2000000000
 ```
 Quick iteration, no verification needed.
 
@@ -64,16 +66,18 @@ Quick iteration, no verification needed.
 ```bash
 sui client switch --env testnet
 sui move test              # run all tests first
-sui client publish --gas-budget 200000000
+sui client publish --gas-budget 2000000000
 ```
 Public testing, 48+ hours soak time before mainnet.
 
 ### Stage 3: Mainnet
 ```bash
 sui client switch --env mainnet
-sui client publish --gas-budget 500000000
+sui client publish --gas-budget 2000000000
 ```
 Requires: security audit, multisig UpgradeCap transfer, rollback plan.
+
+> Why 2 SUI in every stage: P143 charges 1 SUI + 0.01 SUI per module + 0.01 SUI per dependency up front per publish/upgrade, on every network (see the top of this file). The plugin's `gas-budget-guard` hook asks for confirmation on any `--gas-budget` of 10+ digits, which now includes every valid publish budget.
 
 ## Upgrade Management
 
@@ -82,7 +86,7 @@ Requires: security audit, multisig UpgradeCap transfer, rollback plan.
 sui move build --dump-bytecode-as-base64
 
 # Step 2: Execute upgrade with existing UpgradeCap
-sui client upgrade --gas-budget 200000000 --upgrade-capability <UPGRADE_CAP_ID>
+sui client upgrade --gas-budget 2000000000 --upgrade-capability <UPGRADE_CAP_ID>
 ```
 
 **UpgradeCap best practices:**

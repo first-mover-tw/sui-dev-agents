@@ -95,7 +95,7 @@ if ('Transaction' in result) {
 
 ## gRPC API (GA)
 
-> **JSON-RPC is shut off on public fullnodes** (permanent deactivation landed 2026-07-31). See [grpc-reference.md](grpc-reference.md) for full migration guide.
+> **JSON-RPC is shut off on public fullnodes** (permanent deactivation landed 2026-07-31). JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`). See [grpc-reference.md](grpc-reference.md) for full migration guide.
 
 gRPC is now the primary full node API with 7 services:
 - `TransactionExecutionService` — Execute/simulate transactions

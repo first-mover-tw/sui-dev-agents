@@ -53,6 +53,17 @@ Why this matters, broken down:
   be *sent to a derived address before the object at that address even exists*. The
   slot is reservable. This is the basis for the transfer-to-object index pattern in
   section 2.
+- **Deleting does not free the address; `release` does.** `object::delete` on a claimed
+  UID leaves the parent's `Claimed` marker in place, so `claim` for the same
+  `(parent, key)` still aborts `EObjectAlreadyExists`. To make the address claimable again, hand
+  the UID back with `derived_object::release(parent: &mut UID, id: UID)` — it removes the marker
+  and deletes `id`; dynamic fields, objects sent to that address and address balances persist
+  and are reachable again after a re-claim (`derived_object.move:12-15,51-62` @ `mainnet-v1.85.2`).
+  It aborts `EObjectNotClaimed` (code 1) if the parent never claimed that id and
+  `ESharedObjectRelease` (code 2) when the UID belongs to a shared-object input — so a shared
+  derived object cannot be released (`derived_object.move:26-31`; the shared check is the
+  `public(package)` `object::is_shared_input`, `object.move:287`). The `is_shared_input_impl` native behind that check
+  arrives with Protocol 142 (`lib.rs:431-437` comment block, `object_is_shared_input_cost_base` at `lib.rs:5077` @ `mainnet-v1.85.2`).
 
 ### Decision table
 

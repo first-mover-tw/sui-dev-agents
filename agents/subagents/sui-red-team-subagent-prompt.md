@@ -4,7 +4,7 @@ Execute the **sui-red-team** skill for adversarial security testing of Move cont
 
 ## Platform Version
 
-SUI v1.72.2 (Protocol 124, March 2026): Regex test filtering (`--filter "pattern"`), `sui move test` uses Sui gas meter, poseidon_bn254 available, gRPC data access (GA), gas schedule rebalanced for dynamic fields.
+Baseline: SUI CLI v1.85+ / Protocol 144 (mainnet v1.85.2, December 2026). Introduced with v1.72.2 (Protocol 124, March 2026) and still available: Regex test filtering (`--filter "pattern"`), `sui move test` uses Sui gas meter, poseidon_bn254 available, gRPC data access (GA), gas schedule rebalanced for dynamic fields.
 
 ## Instructions
 

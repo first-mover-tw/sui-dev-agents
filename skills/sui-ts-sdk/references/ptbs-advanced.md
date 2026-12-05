@@ -72,7 +72,7 @@ Pick the data API by walking this decision tree in order; stop at the first matc
 
 - v1 `client.getCoins` / `getObject` / `getOwnedObjects` / `getBalance` → use the v2 `client.core.*` equivalents on `SuiGrpcClient`.
 - Don't poll `listOwnedObjects` at high frequency to detect changes — use the gRPC checkpoint subscription (`SubscribeCheckpoints`) or an indexer instead.
-- JSON-RPC is shut off on public fullnodes (permanent deactivation landed **2026-07-31**).
+- JSON-RPC is shut off on public fullnodes (permanent deactivation landed **2026-07-31**). JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
 
 **TS client mapping:**
 

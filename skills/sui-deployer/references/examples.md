@@ -18,11 +18,12 @@ sui move test
 
 # Dry-run
 echo "Dry-running publish..."
-sui client publish --dry-run --gas-budget 200000000
+# P143 charges 1 SUI + 0.01 SUI/module + 0.01 SUI/dependency per publish/upgrade up front, so the budget must exceed it (see SKILL.md)
+sui client publish --dry-run --gas-budget 2000000000
 
 # Publish
 echo "Publishing..."
-RESULT=$(sui client publish --gas-budget 200000000 --json)
+RESULT=$(sui client publish --gas-budget 2000000000 --json)
 
 # Extract IDs
 PACKAGE_ID=$(echo "$RESULT" | jq -r '.objectChanges[] | select(.type=="published") | .packageId')
@@ -47,6 +48,6 @@ UPGRADE_CAP=$1
 [ -z "$UPGRADE_CAP" ] && echo "Usage: upgrade.sh <UPGRADE_CAP_ID>" && exit 1
 
 sui move test
-sui client upgrade --upgrade-capability "$UPGRADE_CAP" --gas-budget 200000000 --json
+sui client upgrade --upgrade-capability "$UPGRADE_CAP" --gas-budget 2000000000 --json  # upgrades pay the same P143 charge as publishes
 echo "Upgrade complete"
 ```

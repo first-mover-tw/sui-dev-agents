@@ -738,4 +738,4 @@ Gradual Learning
 
 ---
 
-**Architecture designed for Protocol 124, Move 2024 Edition, SUI SDK v3, dApp Kit v3, gRPC GA**
+**Architecture designed for Protocol 144 (mainnet v1.85.2), Move 2024 Edition, SUI SDK v3, dApp Kit v3, gRPC GA**

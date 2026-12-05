@@ -16,15 +16,16 @@ This skill provides comprehensive testing across all layers:
 - **Property-Based Tests** - Test invariants with random inputs
 - **Gas Benchmarks** - Measure and track gas consumption
 
-## SUI Protocol 127 Testing Updates (shipped testnet v1.74.0; now mainnet v1.80.1 / P137)
+## SUI Protocol 127 Testing Updates (shipped testnet v1.74.0; mainnet is now v1.85.2 / P144)
 
 **Key changes affecting testing (June 2026):**
-- **Move Linter (P128 / v1.74.1+):** `sui move lint` runs Move linters on the package. Lints also run in `sui move build`/`test` by default — `--no-lint` to skip, `--lint` for extra linters. Wire into CI alongside `sui move test`.
+- **Move Linter (P128 / v1.74.1+):** `sui move lint` runs Move linters on the package. Lints also run in `sui move build`/`test` by default — `--no-lint` to skip, `--lint` for extra linters. Wire into CI alongside `sui move test`. At 1.85.2 lint/warning levels can also be pinned in `Move.toml` (`[lints]`, `[warnings]`, with `.build` / `.test` sub-tables; an unknown name fails the build, `external-crates/move/crates/move-package/src/schema/manifest.rs:59-60,112-114,158-177` @ `mainnet-v1.85.2`), e.g. `[lints.test]` to `deny` something only for tests. The optional lint `mutation_in_match_guard` (`move-compiler/src/linters/mod.rs:244,319`) flags `match` guards that may mutate state — guards can run more than once — and is worth turning on in CI: `[lints] mutation_in_match_guard = "deny"`.
+- **Clock in tests (Protocol 142+):** `sui::clock::borrow()` returns the shared `Clock` (`clock.move:46`), and `test_scenario` sets its time through the transaction-context builder: `scenario.ctx_builder().set_clock_timestamp(ms)` then `next_with_context` (`test_scenario.move:234,344`; `set_clock_timestamp` aborts `EClockTimestampNotIncreased` unless `ms` is later than the current time). Each new test transaction also advances the Clock by 1 ms (`test_scenario.move:229-232`). `clock::create_for_testing` / `set_for_testing` / `increment_for_testing` / `destroy_for_testing` are `#[deprecated]` (`clock.move:76-118`). See `rules/sui-move/testing.md`.
 - **gRPC `SimulateTransaction` gasless tier (P127):** now accepts `gas_price=0` for gasless-tier-eligible transactions instead of erroring — useful for sponsored-tx dry runs.
 - **Regex Test Filtering:** Test filtering uses regex. Use `sui move test --filter "regex_pattern"` for precise test selection.
 - **poseidon_bn254:** Available on all networks. Add tests for ZK-related functions using `sui::poseidon::poseidon_bn254`.
 - **TxContext Flexible Positioning:** `TxContext` can be in any argument position. Update integration tests if they assume last-position TxContext.
-- **gRPC Data Access:** Integration tests **must** use gRPC client — JSON-RPC Quorum Driver is disabled and public-fullnode JSON-RPC is shut off (since 2026-07-31).
+- **gRPC Data Access:** Integration tests **must** use gRPC client — JSON-RPC Quorum Driver is disabled and public-fullnode JSON-RPC is shut off (since 2026-07-31). JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
 - **`#[error]` Annotation:** Use `#[error]` on error constants for human-readable abort messages. Update `#[expected_failure]` tests to reference constant names, not hardcoded values.
 - **GraphQL Simulation:** `events` field removed from `simulateResult`. Access events via `effects.events()` in dry-run tests.
 - **Gas Re-benchmarking:** The New Move VM on testnet may produce different gas profiles compared to Protocol 118. If your tests assert specific gas values, re-run `sui move test --gas-limit` and update expected values.

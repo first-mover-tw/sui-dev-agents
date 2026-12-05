@@ -239,3 +239,5 @@ event::emit(ItemPurchased { item_id, buyer, price });
 
 These do not exist in Sui Move:
 `acquires`, `move_to`, `move_from`, `borrow_global`, `signer`, `Script`, `public(friend)`, `struct` without `public`, `let` without `mut` for mutable vars.
+
+(`acquires` is no longer a reserved word in the 1.85 compiler — `parser/lexer.rs:960-965` @ `mainnet-v1.85.2` has no `acquires` arm — so it would lex as an identifier. Keep avoiding it: it is the Aptos/legacy-Move storage keyword and signals the wrong mental model.)

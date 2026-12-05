@@ -22,12 +22,14 @@ sui client call --package 0x2 --module package --function make_immutable \
 
 ## Gas Budget Guidelines
 
-| Operation | Typical Gas Budget |
-|-----------|-------------------|
-| Simple module publish | 100,000,000 |
-| Multi-module package | 200,000,000 |
-| Complex package (10+ modules) | 500,000,000 |
-| Upgrade | 200,000,000 |
+Protocol 143 charges every publish/upgrade up front: 1 SUI + 0.01 SUI per module + 0.01 SUI per listed dependency, before computation and storage (`pre_execution.rs:7-35` @ `mainnet-v1.85.2`; details in SKILL.md). The budget must exceed that charge, so the pre-P143 budgets (0.1-0.5 SUI) fail `InsufficientGas`.
+
+| Operation | P143 charge (0-2 dependencies) | Starting budget (rule of thumb, confirm by dry-run) |
+|-----------|-------------------|-------------------|
+| Simple module publish (1-3 modules) | 1.01-1.05 SUI | 2,000,000,000 |
+| Multi-module package (4-9 modules) | 1.04-1.11 SUI | 2,000,000,000 |
+| Complex package (10+ modules) | 1.10 SUI and up | 3,000,000,000 (storage grows with package size) |
+| Upgrade | same formula as publish | 2,000,000,000 |
 
 Always dry-run first: `sui client publish --dry-run --gas-budget <BUDGET>`
 

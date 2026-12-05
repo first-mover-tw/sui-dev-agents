@@ -110,11 +110,11 @@ Testnet/Devnet tokens are free and have no value.
 | Method | How |
 |---|---|
 | Web faucet | `faucet.sui.io` — enter address, pick network, request |
-| CLI (Devnet/Localnet ONLY) | `sui client faucet` |
-| TypeScript SDK | `requestSuiFromFaucetV2()` from the `@mysten/sui/faucet` sub-export |
+| CLI (Devnet, Testnet, Localnet) | `sui client faucet` (uses the active network; `--url` overrides) |
+| TypeScript SDK | `requestSuiFromFaucetV3({ host, recipient })` from `@mysten/sui/faucet` for the proof-of-work faucets (Devnet, Testnet; `getFaucetHost(network)` returns the host); `requestSuiFromFaucetV2()` from the same sub-export for the non-PoW local faucet (`@mysten/sui` 3.1.1 `dist/faucet/faucet-v3.d.mts:25-32`, `faucet.d.mts:17-22`) |
 | Discord | `!faucet <ADDRESS>` in `#devnet-faucet` / `#testnet-faucet` |
 
-> **`sui client faucet` works on Devnet and Localnet ONLY — NOT Testnet.** For Testnet tokens use the web faucet at `faucet.sui.io` or another method. NEVER suggest `sui client faucet` for Testnet. Faucets are rate-limited.
+> **`sui client faucet` works on Testnet too (verified at CLI 1.85.2).** Testnet and Devnet faucets use a proof-of-work API (`GET /v3/challenge`, `POST /v3/gas`; `crates/sui/src/faucet.rs:4`), and the payout goes to the recipient's **address balance**, not a `Coin` object (`crates/sui/src/client_commands.rs:3081-3091` @ `mainnet-v1.85.2`: "sent {amount} to the address balance of …"). `--url` takes the PoW faucet base URL (e.g. `https://faucet.testnet.sui.io`) or, for a non-PoW faucet such as the local one of `sui start --with-faucet`, its full `/gas` or `/v2/gas` URL (`client_commands.rs:246-258`, `faucet.rs:148-156`; the active-network default is `find_faucet_url`, `client_commands.rs:4556-4575`). Check the result with `sui client balance`, not `sui client gas` (the latter lists coin objects). Faucets are rate-limited.
 
 ## Coin management
 

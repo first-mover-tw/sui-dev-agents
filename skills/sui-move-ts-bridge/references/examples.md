@@ -262,7 +262,7 @@ sleep 5
 # Deploy contracts
 echo "📦 Deploying contracts..."
 cd contracts
-DEPLOY_OUTPUT=$(sui client publish --gas-budget 100000000 --json)
+DEPLOY_OUTPUT=$(sui client publish --gas-budget 2000000000 --json  # P143 publish charge: 1 SUI + 0.01 SUI/module + 0.01 SUI/dep)
 PACKAGE_ID=$(echo $DEPLOY_OUTPUT | jq -r '.objectChanges[] | select(.type == "published") | .packageId')
 
 # Update frontend env

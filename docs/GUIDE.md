@@ -909,4 +909,4 @@ SUI provides three data access methods:
 - `jsonrpc-warn` hook detects removed JSON-RPC patterns in your code
 - See `skills/sui-frontend/references/grpc-reference.md` for details
 
-**Built for Protocol 124, Move 2024 Edition, SUI SDK v3, dApp Kit v3**
+**Built for Protocol 144 (mainnet v1.85.2), Move 2024 Edition, SUI SDK v3, dApp Kit v3**

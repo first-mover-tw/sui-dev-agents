@@ -164,18 +164,19 @@ fun transfer_between_users() {
 
 ### Test with Clock and Epochs
 
+`clock::create_for_testing`, `set_for_testing`, `increment_for_testing` and `destroy_for_testing` are `#[deprecated]` (`clock.move:76-118` @ `mainnet-v1.85.2`); the replacement is `clock::borrow()` (`clock.move:46`) plus `TxContextBuilder::set_clock_timestamp` / `increment_clock_timestamp` from `sui::test_scenario` (`test_scenario.move:234,243`), applied by `next_with_context` / `begin_with_context`. The new time must be later than the current one (`EClockTimestampNotIncreased`), and every new test transaction advances the Clock by 1 ms on its own.
+
 ```move
 #[test]
 fun time_locked_feature() {
     let mut scenario = test_scenario::begin(ADMIN);
 
+    // The Clock is not built in tests any more: read it with `clock::borrow()` and
+    // move its time through the next transaction's context.
+    let builder = scenario.ctx_builder().set_clock_timestamp(1000);
+    scenario.next_with_context(builder);
     {
-        let mut clock = clock::create_for_testing(scenario.ctx());
-        clock.set_for_testing(1000);
-
-        nft::time_locked_mint(&clock, scenario.ctx());
-
-        clock.destroy_for_testing();
+        nft::time_locked_mint(clock::borrow(), scenario.ctx());
     };
 
     scenario.end();
