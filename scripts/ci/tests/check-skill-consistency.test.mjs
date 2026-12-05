@@ -104,6 +104,16 @@ test("j: a line with 'legacy' but no deliberate marker still fails for jsonRpc",
   assert.equal(r.code, 1);
 });
 
+test("n: a diff-style '+ import' line is not exempt for jsonRpc", () => {
+  const r = run({ "skills/x/SKILL.md": fence(`+ ${IMPORT}`) });
+  assert.equal(r.code, 1);
+});
+
+test("o: a ' * import' line is not exempt for jsonRpc", () => {
+  const r = run({ "skills/x/SKILL.md": fence(` * ${IMPORT}`) });
+  assert.equal(r.code, 1);
+});
+
 // -- exit 0
 
 test("k: the import on a line containing the cross mark is exempt", () => {

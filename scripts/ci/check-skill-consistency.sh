@@ -47,9 +47,16 @@ is_doc_line() {
   local words="${2:-$NEGATIVE_CONTEXT}"
   # Strip leading whitespace
   local trimmed="${line#"${line%%[![:space:]]*}"}"
-  case "$trimmed" in
-    //*|'- '*|'+ '*|'>'*|'|'*|'*'*) return 0 ;;
-  esac
+  if [[ "$words" == "$JSONRPC_NEGATIVE_CONTEXT" ]]; then
+    # jsonRpc pattern: only comment, bullet, blockquote, table row ('+ ' and '*' are NOT exempt)
+    case "$trimmed" in
+      //*|'- '*|'>'*|'|'*) return 0 ;;
+    esac
+  else
+    case "$trimmed" in
+      //*|'- '*|'+ '*|'>'*|'|'*|'*'*) return 0 ;;
+    esac
+  fi
   if echo "$line" | grep -qE "$words"; then
     return 0
   fi
