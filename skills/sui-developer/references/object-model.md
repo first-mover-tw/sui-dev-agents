@@ -122,10 +122,11 @@ readability of the collection matters.
 This is the load-bearing section. Sui's parallelism is a direct consequence of object
 ownership: which objects a transaction touches, and *how* it touches them, determines
 whether consensus must **assign object versions** (shared, party) or the sender simply
-names the current version (address-owned, immutable; the "fastpath" label in the
-docs.sui.io ownership page refers to this versioning, not to bypassing consensus).
-Every transaction is still submitted to a consensus block and sequenced
-(docs.sui.io `/concepts/sui-architecture/consensus` "Submitting transactions"; upstream
+names the current version (address-owned, immutable).
+Every transaction still goes through consensus: protocol flag
+`disable_preconsensus_locking` ("All transactions go through consensus, and owned object
+conflict detection happens post-consensus", `sui-protocol-config/src/lib.rs:902-906`,
+enabled in the version-105 arm, `:4660` @ `mainnet-v1.85.2`; upstream
 `object-model/ownership.md`). Get this wrong and you've built a system that serializes under load no
 matter how clean the Move is.
 
@@ -146,13 +147,13 @@ over address-owned ones — they remove the offchain version coordination.
 
 ### Party objects (consensus-address-owned)
 
-Single-address ownership, like address-owned, *but consensus-sequenced*. The owner
+Single-address ownership, like address-owned, *but with consensus-assigned versions*. The owner
 variant is `ConsensusAddressOwner`. Move API: `sui::transfer::party_transfer` /
 `sui::transfer::public_party_transfer`, using the type `sui::party::Party` (currently
 only `party::single_owner`).
 
 The point of party objects is to keep single-owner semantics while gaining
-**pipelining**: because they go through consensus, you can have **multiple inflight
+**pipelining**: because consensus assigns their versions, you can have **multiple inflight
 transactions against the same object** — you're not limited to one-in-flight the way
 address-owned objects are. The cost is consensus version assignment (shared-object
 scheduling and congestion control) on every use. Versus shared
@@ -165,7 +166,7 @@ supported for party objects (not re-verified here).
 
 ### Shared objects
 
-Usable by anyone; they **require consensus ordering** (Mysticeti), which costs latency
+Usable by anyone; they **require consensus-assigned versions and ordering** (Mysticeti), which costs latency
 and gas. Created via `share_object` / `public_share_object`. A shared object **cannot
 be unshared** — sharing is permanent — and it can only be shared in the transaction that
 created it (`ESharedNonNewObject`, `transfer.move`): there is no owned-to-shared

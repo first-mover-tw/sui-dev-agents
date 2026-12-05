@@ -1,6 +1,6 @@
 [package]
 name = "starter_nft"
-edition = "2024.beta"
+edition = "2024"
 version = "0.1.0"
 
 [dependencies]

@@ -28,7 +28,7 @@ suiup install sui@mainnet     # Mainnet-compatible CLI
 |---|---|---|
 | `install` | `suiup install sui@testnet` | Download + install a binary for a network; also makes it the default (suiup 0.1.1 `--help`) |
 | `update` | `suiup update sui@testnet` | Download the latest version and set it as the default (suiup 0.1.1 `--help`) |
-| `switch` | `suiup switch sui@testnet` | Make the latest installed version for a network the active default (also for going back to another installed version) |
+| `switch` | `suiup switch sui@testnet` | Make the latest installed version for a network the active default (latest installed version for that network/release; to pin a specific installed version use `suiup default set sui@testnet-1.39.3`) |
 | `default` | `suiup default get` / `suiup default set sui@testnet` | Show or set the default version |
 | `which` | `suiup which` | Show the path where default binaries are installed |
 | `doctor` | `suiup doctor` | Run diagnostic checks on the environment |
