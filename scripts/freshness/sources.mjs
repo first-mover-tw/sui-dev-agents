@@ -25,7 +25,7 @@ export const SOURCES = [
   { id: 'nautilus',           label: 'MystenLabs/nautilus',           repo: 'MystenLabs/nautilus',           kind: 'release' },
   { id: 'suins-contracts',    label: 'MystenLabs/suins-contracts',    repo: 'MystenLabs/suins-contracts',    kind: 'release' },
   { id: 'move-book',          label: 'MystenLabs/move-book',          repo: 'MystenLabs/move-book',          kind: 'commit', branch: 'main' },
-  { id: 'sui-dev-skills',     label: 'MystenLabs/sui-dev-skills',     repo: 'MystenLabs/sui-dev-skills',     kind: 'commit', branch: 'main' },
+  { id: 'mysten-skills',      label: 'MystenLabs/skills',             repo: 'MystenLabs/skills',             kind: 'commit', branch: 'main' },
   { id: 'move-code-review',   label: 'MystenLabs/move-code-review-skill', repo: 'MystenLabs/move-code-review-skill', kind: 'commit', branch: 'main' },
   { id: 'sagat',              label: 'MystenLabs/sagat',              repo: 'MystenLabs/sagat',              kind: 'commit', branch: 'main' },
   { id: 'sui-stack-messaging',label: 'MystenLabs/sui-stack-messaging',repo: 'MystenLabs/sui-stack-messaging',kind: 'commit', branch: 'main' },

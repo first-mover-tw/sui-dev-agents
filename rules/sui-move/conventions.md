@@ -6,7 +6,7 @@ paths: "**/*.move"
 
 ## Package Setup
 
-- Edition required in Move.toml: `edition = "2024.beta"`
+- Edition required in Move.toml: `edition = "2024"` (what `sui move new` emits on 1.85.2; `2024.beta` is the older spelling and still builds)
 - Implicit framework dependencies (Sui 1.45+): do NOT list `Sui`, `MoveStdlib`, `Bridge`, or `SuiSystem` in `[dependencies]`
 - Named addresses: prefix with project name to avoid conflicts
 

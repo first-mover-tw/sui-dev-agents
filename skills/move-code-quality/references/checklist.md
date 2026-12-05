@@ -15,7 +15,7 @@ Complete rules from the Move Book Code Quality Checklist, plus a few project-ver
 ## 2. Package Manifest (Move.toml)
 
 **Use Right Edition**
-- ✅ MUST have: `edition = "2024.beta"` or `edition = "2024"`
+- ✅ MUST have: `edition = "2024"` (the older spelling `edition = "2024.beta"` is also accepted by 1.85.2)
 - ❌ CRITICAL if missing: All checklist features require Move 2024 Edition
 
 **Implicit Framework Dependency**

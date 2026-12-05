@@ -205,6 +205,8 @@ Notes (verified against `zklogin/signer.d.mts` 2.23.2 — identical to 2.22.0):
 - `getPublicKey()` returns `ZkLoginPublicIdentifier` (pass `client` in options if you want it to verify signatures).
 - The manual `genAddressSeed` + `getZkLoginSignature` flow above remains valid — `ZkLoginSigner` is the same assembly packaged as a `Signer`.
 
+Supported OAuth providers per network (all networks: Facebook, Google, Twitch, Apple, AWS Tenant, Karrier One, Credenza3; Slack/Kakao/Microsoft Devnet only, not Testnet or Mainnet): see `MystenLabs/skills@a9fa7c73` `zklogin/integration.md`; the four providers above are the ones this skill documents.
+
 ## Move contract support
 
 No special Move code is needed. zkLogin addresses are regular SUI addresses — `tx_context::sender(ctx)` returns them like any other.

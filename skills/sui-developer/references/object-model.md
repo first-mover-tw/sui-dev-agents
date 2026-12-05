@@ -1,4 +1,4 @@
-<!-- Concept prose sourced from MystenLabs/skills@4c55997 object-model/. No SDK version pin — conceptual. -->
+<!-- Concept prose sourced from MystenLabs/skills@a9fa7c73 object-model/, re-checked against `transfer.move` / `dynamic_field.move` @ `mainnet-v1.85.2`. No SDK version pin — conceptual. -->
 
 # Sui Object Model — Deep Reference
 
@@ -121,8 +121,13 @@ readability of the collection matters.
 
 This is the load-bearing section. Sui's parallelism is a direct consequence of object
 ownership: which objects a transaction touches, and *how* it touches them, determines
-whether that transaction can skip consensus and run on the fastpath, or must be
-sequenced. Get this wrong and you've built a system that serializes under load no
+whether consensus must **assign object versions** (shared, party) or the sender simply
+names the current version (address-owned, immutable).
+Every transaction still goes through consensus: protocol flag
+`disable_preconsensus_locking` ("All transactions go through consensus, and owned object
+conflict detection happens post-consensus", `sui-protocol-config/src/lib.rs:902-906`,
+enabled in the version-105 arm, `:4660` @ `mainnet-v1.85.2`; upstream
+`object-model/ownership.md`). Get this wrong and you've built a system that serializes under load no
 matter how clean the Move is.
 
 There are five ownership situations to reason about.
@@ -130,32 +135,45 @@ There are five ownership situations to reason about.
 ### Address-owned
 
 Owned by exactly one address; only that address can use the object. A transaction that
-touches **only** address-owned (and immutable) objects runs on the **fastpath**: it
-*skips consensus ordering* entirely, giving the lowest latency and full parallelism
-across unrelated objects. The constraint: only **one inflight transaction per object
-version** — because there's no consensus to order competing spends, you must reference
-the exact current version and can't have two in-flight transactions racing on it.
+touches **only** address-owned (and immutable) objects needs **no consensus version
+assignment** and is not subject to shared-object congestion, so transactions on disjoint
+owned objects run fully in parallel. The constraint: only **one inflight transaction per
+object version** — you must reference the exact current version; if two transactions use
+the same version, the first in consensus order executes and the rest are rejected and
+must be rebuilt.
+
+**Current recommendation (upstream):** for most new use cases prefer **party objects**
+over address-owned ones — they remove the offchain version coordination.
 
 ### Party objects (consensus-address-owned)
 
-Single-address ownership, like address-owned, *but consensus-sequenced*. The owner
+Single-address ownership, like address-owned, *but with consensus-assigned versions*. The owner
 variant is `ConsensusAddressOwner`. Move API: `sui::transfer::party_transfer` /
 `sui::transfer::public_party_transfer`, using the type `sui::party::Party` (currently
 only `party::single_owner`).
 
 The point of party objects is to keep single-owner semantics while gaining
-**pipelining**: because they go through consensus, you can have **multiple inflight
+**pipelining**: because consensus assigns their versions, you can have **multiple inflight
 transactions against the same object** — you're not limited to one-in-flight the way
-address-owned objects are. The cost is consensus latency on every use. Versus shared
+address-owned objects are. The cost is consensus version assignment (shared-object
+scheduling and congestion control) on every use. Versus shared
 objects: a party object is still single-owner, and unlike a shared object it can be
 **transferred or wrapped** (shared objects cannot). So party objects are the right
 choice when you want "one owner, but high transaction rate against this object."
+`party_transfer` currently asserts a single-owner party (`EInvalidPartyPermissions`,
+`transfer.move`). Upstream also states that transfer-to-object (`Receiving`) is not
+supported for party objects (not re-verified here).
 
 ### Shared objects
 
-Usable by anyone; they **require consensus ordering** (Mysticeti), which costs latency
+Usable by anyone; they **require consensus-assigned versions and ordering** (Mysticeti), which costs latency
 and gas. Created via `share_object` / `public_share_object`. A shared object **cannot
-be unshared** — sharing is permanent.
+be unshared** — sharing is permanent — and it can only be shared in the transaction that
+created it (`ESharedNonNewObject`, `transfer.move`): there is no owned-to-shared
+conversion. A shared object also cannot later be stored as a dynamic field
+(`ESharedObjectOperationNotSupported`, `dynamic_field.move`). Per-transaction limits at
+P144: 2,048 input objects (`max_input_objects`), 1,000 cached dynamic-field objects
+(`object_runtime_max_num_cached_objects`).
 
 **Access-mode → parallel rule (the key insight):** how a function *takes* a shared
 object decides whether transactions using it can run in parallel.
@@ -175,7 +193,7 @@ step to grab the current version first (the system resolves it through consensus
 ### Immutable (frozen)
 
 Read-only forever; created via `freeze_object` / `public_freeze_object`. Like
-address-owned access, frozen objects skip consensus and run on the **fastpath** — they
+address-owned access, frozen objects need no version assignment — they
 can never change, so there is nothing to order. Good for config/reference data that's
 read by everyone and written by no one.
 
@@ -191,30 +209,29 @@ ability. Wrap and unwrap happen **atomically within a single transaction**; ther
 Every object a transaction touches is bumped to `1 + max(input versions)` — a single
 Lamport-style version for all of them. This ties back to scheduling:
 
-- Address-owned and immutable objects **skip consensus**, so a transaction must name
-  the **exact current version** and only **one transaction can be inflight** against
-  that version at a time.
-- Shared and party objects **go through consensus**, which is precisely what makes
-  **concurrent inflight** transactions against them legal — consensus assigns the
-  ordering the fastpath can't.
+- Address-owned and immutable objects need **no consensus version assignment**, so a
+  transaction must name the **exact current version** and only **one transaction can be
+  inflight** against that version at a time.
+- Shared and party objects have their versions **assigned by consensus**, which is
+  precisely what makes **concurrent inflight** transactions against them legal.
 
 ---
 
 ## 4. Transfers: Receiving, receive vs public_receive
 
-Sui has six transfer functions split across two tiers, and the split exists to let you
+Sui has eight transfer functions split across two tiers, and the split exists to let you
 **enforce custom transfer rules**.
 
 **Module-restricted (no `store` ability required):** `transfer::transfer`,
-`transfer::share_object`, `transfer::freeze_object`. These are callable **only from the
+`transfer::party_transfer`, `transfer::share_object`, `transfer::freeze_object`. These are callable **only from the
 module that defines the type**. That restriction is the feature: by *not* giving a type
 the `store` ability, you force every transfer/share/freeze to route through your own
 module's functions, where you can impose rules (allowlists, fees, soulbound behavior).
 The catch is permanent — **adding `store` to a type gives up custom-transfer
 enforcement forever**, because it unlocks the public tier below for anyone.
 
-**Public (requires `store`):** `transfer::public_transfer`, `public_share_object`,
-`public_freeze_object`. Anyone can call these on any object that has `key + store`.
+**Public (requires `store`):** `transfer::public_transfer`, `public_party_transfer`,
+`public_share_object`, `public_freeze_object`. Anyone can call these on any object that has `key + store`.
 
 ### Transfer-to-object
 

@@ -5,7 +5,7 @@ description: Use when installing or updating the Sui CLI, managing CLI versions 
 
 # SUI Install & Environment Setup
 
-> Source: docs.sui.io (via MystenLabs/skills). Commands use the `@network` suffix rather than pinned version numbers — the CLI version must match the network's protocol version.
+> Source: docs.sui.io (via MystenLabs/skills@a9fa7c73 `sui-install/`; suiup behaviour checked against the installed `suiup 0.1.1` `--help`). Commands use the `@network` suffix rather than pinned version numbers — the CLI version must match the network's protocol version.
 
 Covers machine setup and environment problems: installing/updating the CLI, fixing version mismatches, first-time client config, and getting test tokens. For deployment/upgrade see `sui-deployer`; for gas-model/epoch/network concepts see `sui-developer`; for on-chain data queries see `sui-ts-sdk`.
 
@@ -26,29 +26,30 @@ suiup install sui@mainnet     # Mainnet-compatible CLI
 
 | Command | Syntax | What it does |
 |---|---|---|
-| `install` | `suiup install sui@testnet` | Download + install a binary for a network |
-| `update` | `suiup update sui@testnet` | Download the latest version (does NOT switch to it) |
-| `switch` | `suiup switch sui@testnet` | Make the latest installed version for a network the active default |
+| `install` | `suiup install sui@testnet` | Download + install a binary for a network; also makes it the default (suiup 0.1.1 `--help`) |
+| `update` | `suiup update sui@testnet` | Download the latest version and set it as the default (suiup 0.1.1 `--help`) |
+| `switch` | `suiup switch sui@testnet` | Make the latest installed version for a network the active default (latest installed version for that network/release; to pin a specific installed version use `suiup default set sui@testnet-1.39.3`) |
+| `default` | `suiup default get` / `suiup default set sui@testnet` | Show or set the default version |
+| `which` | `suiup which` | Show the path where default binaries are installed |
+| `doctor` | `suiup doctor` | Run diagnostic checks on the environment |
 | `show` | `suiup show` | List installed binaries with versions + which is default |
 | `status` | `suiup status` | Show which binaries have updates available + the command to update |
 | `self update` | `suiup self update` | Update suiup itself |
 
-- **`update` does NOT switch.** After `suiup update sui@testnet` you must `suiup switch sui@testnet` to actually use the new version.
+- **`update` and `install` set the new version as the default** (suiup 0.1.1: the `-y` flag is deprecated and has no effect "an update always sets the new version as the default"). On older suiup releases this may not hold; the version gates are unverified here (upstream claims `update` from 0.0.14, `install` from 0.1.1). If `sui --version` still shows an old version after `update`, run `suiup --version`, `suiup show`, then `suiup switch sui@testnet`.
 - `switch` takes a single `binary@network` argument (`sui@testnet`, `walrus@testnet`, `move-analyzer@testnet`) — NOT positional args like `suiup switch sui testnet v1.70.2`.
 - **Windows:** `curl | sh` needs a Unix shell — use WSL, or `choco install sui` (Chocolatey).
 - **Alternatives:** `brew install sui` (macOS/Linux), `choco install sui` (Windows). These can NOT install extra Stack components (Walrus, MVR) and may be slow on first run.
 
 ### Optional toolchain components
 
-Install only when explicitly needed, then switch each one:
+Install only when explicitly needed (`suiup install` also makes each one the default on suiup 0.1.1; use `switch` only to change versions):
 
 ```bash
 suiup install move-analyzer   # Move Language Server
 suiup install mvr             # Move Registry CLI (onchain package manager)
 suiup install walrus          # Walrus decentralized-storage CLI
 suiup install site-builder    # Walrus site builder
-suiup switch move-analyzer@testnet
-suiup switch walrus@testnet
 ```
 
 ## Version mismatch troubleshooting
@@ -58,12 +59,11 @@ The CLI version must match the network you target — each network runs a specif
 - **`client/server api version mismatch` warning** = your local CLI is older than the network. Do NOT ignore it — it causes build failures and unexpected behavior. Fix:
 
   ```bash
-  suiup update sui@testnet      # download latest
-  suiup switch sui@testnet      # make it active
+  suiup update sui@testnet      # download latest and set it as default
   suiup show                    # verify which version is now active
   ```
 
-- **"sui not found" / command not found** → `suiup switch sui@testnet` to set the active default. Do NOT suggest manual `export PATH=...` or reinstalling — `suiup switch` is the correct fix.
+- **"sui not found" / command not found** → usually suiup's binary directory is not on `PATH`. Run `suiup doctor` (diagnostics) and `suiup which` (prints where default binaries live), then add that directory to `PATH`. If `sui` runs but is the wrong version, check `which sui` for another install earlier on `PATH`, and `suiup show` / `suiup default get` for the active version. Do not reinstall.
 - **Build errors mentioning "old dependencies"**, transaction/publish failures, or odd behavior after a network upgrade are common mismatch symptoms.
 - Diagnose with:
 

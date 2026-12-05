@@ -247,6 +247,8 @@ fun test_<function>_when_false() { /* condition = false path */ }
 - **Problem:** Tests fail on wallet connection
 - **Fix:** Use Playwright with wallet mock or testnet faucet automation
 
+Official counterpart (`MystenLabs/skills@a9fa7c73`): `move-unit-testing/` (`assert_ref_eq!`, `std::unit_test::destroy`) and `sui-build-test/` (`sui move test --build-env <ENV>`, present in CLI 1.85.2; Move Analyzer VS Code extension `mysten.move`).
+
 ## Configuration
 
 Test execution targets:
