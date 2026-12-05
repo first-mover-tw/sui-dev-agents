@@ -1,10 +1,9 @@
-/// A simple NFT module with Display standard support
+/// A simple NFT module (Display is registered after publish, see README)
 #[allow(lint(self_transfer))]
 module starter_nft::nft {
     use std::string::{String};
     use std::ascii;
     use sui::url::{Self, Url};
-    use sui::display;
     use sui::package;
 
     // ====== Error Codes ======
@@ -26,27 +25,13 @@ module starter_nft::nft {
 
     // ====== Module Initializer ======
 
+    /// Claim the `Publisher` for this package. Display is not created here:
+    /// Display V2 needs the shared `DisplayRegistry` (0xd), which `init`
+    /// cannot receive, and `display::new_with_fields` aborts on current
+    /// framework versions. See README "Register Display after publish".
     fun init(otw: NFT, ctx: &mut TxContext) {
-        let keys = vector[
-            b"name".to_string(),
-            b"description".to_string(),
-            b"image_url".to_string(),
-        ];
-
-        let values = vector[
-            b"{name}".to_string(),
-            b"{description}".to_string(),
-            b"{url}".to_string(),
-        ];
-
         let publisher = package::claim(otw, ctx);
-        let mut display = display::new_with_fields<MyNFT>(
-            &publisher, keys, values, ctx
-        );
-        display::update_version(&mut display);
-
         transfer::public_transfer(publisher, ctx.sender());
-        transfer::public_transfer(display, ctx.sender());
     }
 
     // ====== Public Functions ======
