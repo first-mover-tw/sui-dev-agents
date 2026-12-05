@@ -16,8 +16,8 @@ sui client publish --gas-budget 2000000000
 # Dry-run first (recommended)
 sui client publish --dry-run --gas-budget 2000000000
 
-# Publish and preserve all dependencies in bytecode dump
-sui client publish --dump-bytecode-as-base64 --no-tree-shaking
+# Build only (no publish): dump the bytecode as base64 and keep all dependencies in it
+sui move build --dump-bytecode-as-base64 --no-tree-shaking
 ```
 
 ## SUI Protocol Deployment Updates (now mainnet v1.85.2 / Protocol 144)
@@ -32,14 +32,14 @@ sui client publish --dump-bytecode-as-base64 --no-tree-shaking
 **gRPC Endpoints:**
 | Network | Endpoint |
 |---------|----------|
-| Mainnet | `grpc.mainnet.sui.io:443` |
-| Testnet | `grpc.testnet.sui.io:443` |
-| Devnet  | `grpc.devnet.sui.io:443` |
+| Mainnet | `https://fullnode.mainnet.sui.io:443` |
+| Testnet | `https://fullnode.testnet.sui.io:443` |
+| Devnet  | `https://fullnode.devnet.sui.io:443` |
 
 **Protocol 127 Notes (shipped testnet v1.74.0):**
 - **Timestamp-based epoch close (P127 mainnet behavior):** Mainnet switches to timestamp-based epoch close at P127 — no operator action required. (Live on both networks since P127/P128; mainnet now v1.85.2 / P144. First shipped testnet v1.74.0.)
 - **New Move VM (Testnet):** Active on testnet. Account for gas metering differences in cross-network testing.
-- **Offline Bytecode Dump:** `sui move build --dump --no-tree-shaking` works offline — enables air-gapped deployment pipelines.
+- **Offline Bytecode Dump:** `sui move build --dump-bytecode-as-base64 --no-tree-shaking` works offline — enables air-gapped deployment pipelines.
 - **Compatibility verification** enabled by default (was opt-in).
 
 **Protocol 135 Notes (mainnet v1.78.1, live since 2026-08-29):**
@@ -77,7 +77,7 @@ sui client publish --gas-budget 2000000000
 ```
 Requires: security audit, multisig UpgradeCap transfer, rollback plan.
 
-> Why 2 SUI in every stage: P143 charges 1 SUI + 0.01 SUI per module + 0.01 SUI per dependency up front per publish/upgrade, on every network (see the top of this file). The plugin's `gas-budget-guard` hook only asks for confirmation from 10 SUI (11+ digits) upward.
+> Why 2 SUI in every stage: P143 charges 1 SUI + 0.01 SUI per module + 0.01 SUI per dependency up front per publish/upgrade, on every network (see the top of this file). The bundled `gas-budget-guard` hook is configured to flag `sui client publish` budgets of 10 SUI or more (11+ digits).
 
 ## Upgrade Management
 

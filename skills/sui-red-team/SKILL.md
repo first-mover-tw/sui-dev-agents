@@ -37,7 +37,7 @@ For each round N of {total_rounds}:
 2. **Analyze Attack Surface** — Identify public entry functions, shared objects, token flows, admin capabilities
 3. **Select Attack Vector** — Pick from attack catalog (rounds 1-8: one category each; 9+: combo attacks)
 4. **Generate Attack Test** — Write Move test code with malicious inputs, boundary values, permission bypass attempts
-5. **Execute** — Run `sui move test --filter "red_team_round_{N}"`
+5. **Execute** — Run `sui move test "red_team_round_{N}"`
 6. **Classify Result**:
    - Test **PASSES** (attack succeeds) → `EXPLOITED` — vulnerability found
    - Test **FAILS** with `expected_failure` or abort → `DEFENDED` — contract correctly blocked
@@ -153,6 +153,6 @@ Category: **Access Control (#1)** — an unauthenticated trust anchor — often 
 
 ❌ **Not re-testing after fixes**
 - Always re-run the specific attack round after applying a fix
-- Regression: `sui move test --filter "red_team_round_{N}"`
+- Regression: `sui move test "red_team_round_{N}"`
 
 See [reference.md](references/reference.md) for attack pattern details and [examples.md](references/examples.md) for attack test code examples.

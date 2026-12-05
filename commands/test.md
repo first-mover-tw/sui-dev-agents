@@ -8,7 +8,7 @@ description: Run Move tests with gas tracking and detailed reporting
 When invoked, follow these steps:
 
 1. **Parse arguments**:
-   - `--filter <pattern>`: Run specific test(s)
+   - `<pattern>` (positional): Run specific test(s)
    - `--gas`: Include gas usage analysis
    - `--coverage`: Show code coverage (if available)
    - `--verbose`: Detailed output
@@ -20,7 +20,7 @@ When invoked, follow these steps:
 
 3. **Run tests**:
    ```bash
-   sui move test --skip-fetch-latest-git-deps [--filter <pattern>]
+   sui move test --skip-fetch-latest-git-deps [<pattern>]
    ```
 
 4. **Parse results**:

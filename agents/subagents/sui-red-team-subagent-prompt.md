@@ -4,7 +4,7 @@ Execute the **sui-red-team** skill for adversarial security testing of Move cont
 
 ## Platform Version
 
-Baseline: SUI CLI v1.85+ / Protocol 144 (mainnet v1.85.2, December 2026). Introduced with v1.72.2 (Protocol 124, March 2026) and still available: Regex test filtering (`--filter "pattern"`), `sui move test` uses Sui gas meter, poseidon_bn254 available, gRPC data access (GA), gas schedule rebalanced for dynamic fields.
+Baseline: SUI CLI v1.85+ / Protocol 144 (mainnet v1.85.2, December 2026). Introduced with v1.72.2 (Protocol 124, March 2026) and still available: Regex test filtering (`sui move test "pattern"`, the filter is a positional argument, not a `--filter` flag), `sui move test` uses Sui gas meter, poseidon_bn254 available, gRPC data access (GA), gas schedule rebalanced for dynamic fields.
 
 ## Instructions
 
@@ -14,7 +14,7 @@ Baseline: SUI CLI v1.85+ / Protocol 144 (mainnet v1.85.2, December 2026). Introd
    a. Read Move source files to identify attack surface
    b. Select attack vector from catalog (rounds 1-8: unique category each; 9+: combo)
    c. Generate attack test file: `tests/red_team_round_{N}_{category}.move`
-   d. Execute: `sui move test --filter "red_team_round_{N}"`
+   d. Execute: `sui move test "red_team_round_{N}"`
    e. Classify result: EXPLOITED / SUSPICIOUS / DEFENDED
    f. Delete test file (unless `--keep-tests`)
 4. **Generate report** with all findings

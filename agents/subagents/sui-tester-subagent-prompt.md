@@ -4,13 +4,13 @@ Execute the **sui-tester** skill for comprehensive testing.
 
 ## Platform Version
 
-Baseline: SUI CLI v1.85+ / Protocol 144 (mainnet v1.85.2, December 2026). Introduced with v1.72.2 (Protocol 124, March 2026) and still available: Regex test filtering (`--filter "pattern"`), `sui move test` uses Sui gas meter, poseidon_bn254 available, gRPC data access (GA), address aliases on mainnet.
+Baseline: SUI CLI v1.85+ / Protocol 144 (mainnet v1.85.2, December 2026). Introduced with v1.72.2 (Protocol 124, March 2026) and still available: Regex test filtering (`sui move test "pattern"`, the filter is a positional argument, not a `--filter` flag), `sui move test` uses Sui gas meter, poseidon_bn254 available, gRPC data access (GA), address aliases on mainnet.
 
 ## Instructions
 
 1. Invoke sui-tester skill using Skill tool
 2. Execute test strategy (unit → integration → E2E)
-3. Use regex patterns for test filtering (`sui move test --filter "regex"`)
+3. Use regex patterns for test filtering (`sui move test "regex"`)
 4. Collect test results and coverage
 5. Report results to parent agent
 6. If failures, coordinate with developer-subagent for fixes

@@ -14,8 +14,8 @@ When invoked, follow these steps:
    - Warn if mainnet and balance < threshold
 
 2. **Pre-deploy checks**:
-   - Run `sui move build --skip-fetch-latest-git-deps`
-   - Run `sui move test --skip-fetch-latest-git-deps`
+   - Run `sui move build`
+   - Run `sui move test`
    - Run basic security scan (call `/sui-dev-agents:audit` internally)
    - Verify no critical issues found
 
@@ -28,7 +28,7 @@ When invoked, follow these steps:
 
 4. **Execute deployment**:
    ```bash
-   sui client publish --gas-budget <amount> --skip-fetch-latest-git-deps
+   sui client publish --gas-budget <amount>
    ```
 
 5. **Parse deployment result**:

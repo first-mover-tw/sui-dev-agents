@@ -203,7 +203,7 @@ sui move test --gas-limit 1000000000
 sui move test mint_nft
 
 # Run with verbose output
-sui move test -v
+sui move test --verbose
 
 # Run with coverage
 sui move test --coverage

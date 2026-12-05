@@ -60,8 +60,8 @@ This project supports the following Claude Code skills:
 ### Local Testing
 ```bash
 sui move test
-sui move test --filter test_name
-sui move test -v  # verbose output
+sui move test test_name
+sui move test --verbose  # verbose output
 ```
 
 ### Test Organization
