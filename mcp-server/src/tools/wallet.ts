@@ -183,7 +183,12 @@ export function registerWalletTools(server: McpServer) {
     "Publish a Move package. Build uses CLI, publish uses SDK. Returns dry-run for confirmation.",
     {
       package_path: z.string().describe("Path to Move package directory"),
-      gas_budget: z.number().optional().default(200_000_000).describe("Gas budget in MIST"),
+      gas_budget: z.number().optional().default(2_000_000_000).describe(
+        "Gas budget in MIST. Since Protocol 143 (mainnet v1.85.2) every Publish/Upgrade command is charged up front: " +
+        "1_000_000_000 + 10_000_000 per module + 10_000_000 per listed dependency MIST, on top of computation and storage; " +
+        "the budget must exceed that charge or the tx fails InsufficientGas. " +
+        "Default 2 SUI fits a small package; raise it for many modules or a large package."
+      ),
       skip_dependency_verification: z.boolean().optional().default(false),
       execute: z.boolean().optional().default(false).describe("Set true to execute after approval"),
     },
