@@ -12,7 +12,7 @@ Analyze Move packages against the [Move Book Code Quality Checklist](https://mov
 ### Phase 1: Discovery
 
 1. **Find Move project** — look for `Move.toml`, glob for `*.move` files
-2. **Read Move.toml** — check edition (must be `2024` or `2024.beta`), dependencies (should be implicit for Sui 1.45+), named address prefixing
+2. **Read Move.toml** — check edition (must be `2024`; the older spelling `2024.beta` is also accepted), dependencies (should be implicit for Sui 1.45+), named address prefixing
 3. **Ask scope** — full package scan or specific file/category?
 
 ### Phase 2: Systematic Analysis

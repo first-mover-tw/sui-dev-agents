@@ -181,9 +181,9 @@ async function purchaseNFT(
 - **Problem:** Transaction fails, poor UX
 - **Fix:** Verify ownership via `kiosk::has_item` before listing
 
-❌ **Forgetting to delist before transfer**
-- **Problem:** NFT locked in Kiosk, cannot be transferred
-- **Fix:** Call `kiosk::delist` before any transfer operation
+❌ **Assuming an item can always be taken out of a Kiosk**
+- **Problem:** `kiosk::take` aborts for a **locked** item (`EItemLocked`; items placed with `kiosk::lock` leave only via `purchase`) and for an item listed **exclusively** through a `PurchaseCap` (`EListedExclusively`)
+- **Fix:** A plain `kiosk::list` listing does NOT block `take` — `take` removes that listing itself, so no `delist` is needed first (`kiosk.move` @ `mainnet-v1.85.2`, `take` lines 317-326). For a `PurchaseCap` listing, return the cap with `kiosk::return_purchase_cap` first; for a locked item there is no owner-side exit
 
 ❌ **Hardcoding royalty percentages**
 - **Problem:** Cannot update royalties after deployment

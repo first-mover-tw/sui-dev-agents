@@ -20,7 +20,7 @@ When invoked, follow these steps:
 
 3. **Enhance Move.toml**:
    - Add description if provided
-   - Set edition = "2024.beta"
+   - Set edition = "2024" (`2024.beta` is the older spelling)
    - Leave `[dependencies]` free of `Sui` / `MoveStdlib` (implicit framework dependencies; `sui move new` on 1.85.2 generates an empty `[dependencies]`)
    - Configure addresses section
 
