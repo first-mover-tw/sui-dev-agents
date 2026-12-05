@@ -35,9 +35,9 @@ even while the TypeScript SDK stays `0.1.x` and incubation-scoped. Sibling packa
 
 **No open erratum as of 2026-12-05.** The earlier ones are fixed upstream: `SKILL.md` now states the
 namespace length cap and documents `truncated`, `failed` and `source_capped` in "Restore Semantics", and
-`docs/relayer/api-reference.md` now says a cold key without `x-account-id` gets 401 and the relayer does not
-search `AccountRegistry`. Upstream docs on `main` and `dev` matched the deployed build for the files this
-repo tracks (`SKILL.md`, `.claude-plugin/marketplace.json`; plugin `memwal` now `0.2.1`). Read upstream
+`docs/relayer/api-reference.md` now says (lines 73, 253) a cold key without `x-account-id` gets 401 and the
+relayer does not search `AccountRegistry`. Upstream docs on `main` and `dev` matched the deployed build for the files this
+repo tracks (`SKILL.md`, `.claude-plugin/marketplace.json`; plugin `memwal` `version` is `0.2.1` at `45d16ba8`). Read upstream
 first; the bullets below add only what it omits.
 
 > **Note:** these examples are NOT type-checked by this repo's snippet gate (the package is not installed
@@ -113,7 +113,7 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
 - **`remember` returns a job, not a memory.** It resolves with `{ job_id }` (202 Accepted). Await
   `waitForRememberJob(job_id)` for the terminal state, or use `rememberAndWait(text)`. Drive your own
   polling/UI with `getRememberStatus(jobId)` (`pending|running|uploaded|done|failed|not_found`).
-  Whitespace-only `text` is rejected `400 Text cannot be empty` (remember and analyze; previously accepted
+  Whitespace-only `text` is rejected `400 Text cannot be empty` (`routes/remember.rs:868`, `routes/analyze.rs:162`; previously accepted
   and left to time out).
 - **Use the object form of `recall`.** `recall({ query, limit?, namespace?, maxDistance?, topK?, maxTokens?, truncationStrategy?, countTokens?, scoringWeights?, sort?, onDropped? })`.
   The positional `recall(query, limit, namespace)` is `@deprecated` (easy to misread as
@@ -163,7 +163,7 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   2026-12-05; unchanged since the 2026-09-30 build). The rules — empty, over 255 **bytes**, or containing NUL (`\0`) → HTTP 400; `\t` / `\n` /
   `\r` stay legal — are in upstream `SKILL.md` ("Namespace Semantics → Validation"). What upstream does
   not flag is that the **read side changed**: `recall`, `recallManual` and `ask` now call the same
-  `validate_namespace()` (`services/server/src/types.rs`; `MAX_NAMESPACE_BYTES = 255`), so an explicit `namespace: ""` that used to
+  `validate_namespace()` (`services/server/src/types.rs`; `MAX_NAMESPACE_BYTES = 255` at `types.rs:22`), so an explicit `namespace: ""` that used to
   return `200` with an empty result set now returns `400`. A client that sends `""` to mean "unset" must
   omit the field instead and let the server default to `"default"`.
 - **Namespaces are flat and opaque — there is no hierarchy.** Slashes and dots carry no meaning:
@@ -195,14 +195,14 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   (2026-09-04 `559531fe`; 2026-12-05 `45d16ba8`, compare `main...45d16ba8` identical) and, on 2026-09-30, a
   PR-branch build (PR #997; merged 2026-10-01, so that build is now an ancestor of `main`, `staging`
   and `dev`). `dev` is not necessarily what runs: on 2026-12-05 it was 10 commits ahead of the deployed
-  build (marketing-consent verification, indexer resume), unreleased on the relayer. `relayerVersion` /
+  build (`compare/main...dev`; `main` == deployed) (marketing-consent verification, indexer resume), unreleased on the relayer. `relayerVersion` /
   `version` stay at constant `0.1.0` — not a freshness signal. Resolve a new `build.commit` with
   `gh api repos/MystenLabs/MemWal/commits/<sha>/branches-where-head` and
   `gh api repos/MystenLabs/MemWal/compare/<branch>...<sha>`.
 - **A cold delegate key without `x-account-id` gets `401`** (build 45d16ba8, 2026-12-05; behaviour unchanged
   since 2026-09-30, now merged and documented upstream). The relayer does not scan `AccountRegistry`: it
   resolves from its delegate-key cache, the signed `x-account-id` header, or a server-side
-  `MEMWAL_ACCOUNT_ID`, and rejects otherwise (`services/server/src/auth.rs`). Official SDKs always send
+  `MEMWAL_ACCOUNT_ID`, and rejects otherwise (`services/server/src/auth.rs:570-575,616-621`). Official SDKs always send
   `x-account-id` (TS `MemWalConfig.accountId` is non-optional in `types.ts` at `45d16ba8`; Python `memwal`
   `MemWal.create(account_id: str, ...)` is required, `client.py` at `45d16ba8`), so SDK users are
   unaffected; raw-HTTP clients and any "recover a lost account id" flow are not. `GET /config` also
