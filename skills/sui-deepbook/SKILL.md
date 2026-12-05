@@ -321,6 +321,8 @@ wiring, the asynchronous PLP queue and pitfalls, see **[references/predict.md](r
 verified against `MystenLabs/deepbookv3` `v9.0.0` and the 3.1.2 tarball. There is no published
 Predict indexer host (unverified — none published).
 
+Official counterparts (`MystenLabs/skills@a9fa7c73`): `deepbook-overview/` (contract info, pool and coin tables) and `deepbook-move/` (calling DeepBook from Move; MVR dependency `deepbook = { mvr = "@deepbook/core" }`).
+
 ## Best practices
 
 - **Always fund DEEP.** Pools default to DEEP fees. A BalanceManager with zero DEEP can't place orders on most pools — surface this in your UX before order submission.

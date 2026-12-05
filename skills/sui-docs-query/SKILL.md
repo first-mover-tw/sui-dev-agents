@@ -44,6 +44,8 @@ Input: {
 - **Include version context:** "sui client publish flags in v1.69" helps get relevant results
 - **One topic per query:** Split compound questions into separate queries
 
+- **Official skills for topics this plugin does not cover:** `MystenLabs/skills@a9fa7c73` `sui-bridge/` (Sui Bridge), `sui-for-ethereum/` (EVM-to-Sui concept map), `generate-sui-agent-config/` (agent config generation), `sui-networks-gas/` (networks and gas)
+
 ## When to Use
 
 - User asks about a SUI CLI command or flag

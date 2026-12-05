@@ -103,6 +103,8 @@ sui client upgrade --gas-budget 2000000000 --upgrade-capability <UPGRADE_CAP_ID>
 4. Run smoke tests against deployed package
 5. Verify on-chain bytecode via explorer (Suivision / Suiscan)
 
+Official counterpart (`MystenLabs/skills@a9fa7c73`): `sui-publish/` (covers `sui client test-publish`, which exists in CLI 1.85.2, and the `Published.toml` publication record).
+
 ## Common Mistakes
 
 ❌ **Forgetting to transfer UpgradeCap** — stuck in deployer address, cannot upgrade with multisig later. Transfer immediately after publish.
