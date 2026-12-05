@@ -117,25 +117,25 @@ SDK layer: `@mysten/sui` ≥2.24.0 exposes `client.core.resolveNameServiceAddres
 
 | Network | gRPC Endpoint |
 |---------|--------------|
-| Mainnet | `grpc.mainnet.sui.io:443` |
-| Testnet | `grpc.testnet.sui.io:443` |
-| Devnet  | `grpc.devnet.sui.io:443` |
+| Mainnet | `fullnode.mainnet.sui.io:443` |
+| Testnet | `fullnode.testnet.sui.io:443` |
+| Devnet  | `fullnode.devnet.sui.io:443` |
 | Local   | `localhost:8080` (plaintext) |
 
 ### grpcurl Examples
 
 ```bash
 # List services
-grpcurl grpc.testnet.sui.io:443 list
+grpcurl fullnode.testnet.sui.io:443 list
 
 # Node/service info
-grpcurl grpc.testnet.sui.io:443 sui.rpc.v2.LedgerService/GetServiceInfo
+grpcurl fullnode.testnet.sui.io:443 sui.rpc.v2.LedgerService/GetServiceInfo
 
 # Get object (object reads are on LedgerService)
-grpcurl -d '{"object_id": "0x..."}' grpc.testnet.sui.io:443 sui.rpc.v2.LedgerService/GetObject
+grpcurl -d '{"object_id": "0x..."}' fullnode.testnet.sui.io:443 sui.rpc.v2.LedgerService/GetObject
 
 # Subscribe to checkpoints (see also SubscribeEvents / SubscribeTransactions, stable since P130)
-grpcurl -d '{}' grpc.testnet.sui.io:443 sui.rpc.v2.SubscriptionService/SubscribeCheckpoints
+grpcurl -d '{}' fullnode.testnet.sui.io:443 sui.rpc.v2.SubscriptionService/SubscribeCheckpoints
 ```
 
 ### TypeScript (via @mysten/sui)

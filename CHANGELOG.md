@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The gRPC endpoint table in `sui-deployer` listed `grpc.<network>.sui.io:443`, which does not resolve; it now lists `https://fullnode.<network>.sui.io:443`. The `sui-deployer` text about the `gas-budget-guard` hook states only its configured threshold.
 - MCP server: an invalid `SUI_NETWORK` (anything but `mainnet`, `testnet`, `devnet`, `localnet`) or a `SUI_GRPC_URL` without `http://` / `https://` now fails at startup with an error naming the variable, the value and what is accepted. With `@mysten/sui` 3.x either one crashed the process at import with an error the MCP client never saw.
 - JSON-RPC wording: `sui-move-ts-bridge`, `rules/common/api-migration.md` and `docs/GUIDE.md` no longer suggest that a self-hosted node's JSON-RPC or "automatic SDK transport" is still an option; stale `@mysten/sui` 2.x install instructions in `sui-zklogin`, `sui-walrus`, `sui-ts-sdk`, the supreme agent prompt and the quickstart/guide now say 3.x.
+- `--skip-fetch-latest-git-deps` removed from the `/build`, `/test`, `/gas`, `/upgrade` and `/init` commands and the guide: `sui move build`, `sui move test` and `sui client upgrade` on 1.85.2 reject it.
+- The gRPC endpoint table and `grpcurl` examples in `sui-frontend` use `fullnode.<network>.sui.io:443`; the `grpc.<network>.sui.io` hosts they listed have no DNS record.
 
 ## [2.17.0] - 2026-09-30
 
