@@ -1,4 +1,4 @@
-<!-- Concept prose sourced from MystenLabs/skills@4c55997 ptbs/ + accessing-data/. TS symbols verified against @mysten/sui d.mts on 2026-06-04: transactions/Transaction.d.mts (fromKind, onlyTransactionKind). -->
+<!-- Concept prose sourced from MystenLabs/skills@a9fa7c73 ptbs/ + accessing-data/. TS symbols re-verified against @mysten/sui 3.1.1 dist `.d.mts` on 2026-12-05: transactions/Transaction.d.mts (fromKind, toJSON, coin, balance, add, setGasPayment), client/types.d.mts (ListOwnedObjectsOptions.type, TransactionResult `$kind`, WaitForTransactionByResult), grpc/client.d.mts (streamEvents, streamTransactions, streamCheckpoints). -->
 
 # Advanced PTBs: sponsorship, archival reads, and use-case → API mapping
 
@@ -15,17 +15,17 @@ In a sponsored transaction one party (the **sender**) authorizes the PTB content
 **Flow:**
 
 1. The app builds the PTB **kind-only**: `const kindBytes = await tx.build({ client, onlyTransactionKind: true });` and sends `kindBytes` to the sponsor. `onlyTransactionKind: true` serializes ONLY the transaction content (the commands), deliberately leaving out gas data. This is WHY it exists — it separates the PTB body from gas so the sponsor can supply gas data independently of whatever the app constructed.
-2. The sponsor rehydrates the kind-only bytes: `const sponsored = Transaction.fromKind(kindBytes);`. Because `fromKind` produces a transaction with no sender and no gas, the sponsor must set them: `sponsored.setSender(userAddress); sponsored.setGasOwner(sponsorAddress); sponsored.setGasPayment(sponsorCoins);`. The sponsor then signs as the **gas owner**.
+2. The sponsor rehydrates the kind-only bytes: `const sponsored = Transaction.fromKind(kindBytes);`. Because `fromKind` produces a transaction with no sender and no gas, the sponsor must set them: `sponsored.setSender(userAddress); sponsored.setGasOwner(sponsorAddress); sponsored.setGasPayment(sponsorCoins);`. The sponsor then signs as the **gas owner**. `setGasPayment([])` (empty list) means "pay gas from the gas owner's SUI address balance" rather than from coin objects; an offline `build()` without a client then needs an expiration of kind `ValidDuring`/`Validity` (`transactions/resolve.mjs` `needsTransactionResolution`, 3.1.1) and the address balance must cover the gas budget.
 3. The user signs as the **sender** over the same fully-assembled transaction.
 4. Either party submits the dual-signed bytes. The **user submitting is safer** — if the sponsor submits, the sponsor can censor (withhold or delay) the transaction after collecting the user's signature.
 
 **Why both parties sign the entire TransactionData.** Each signature covers the ENTIRE `TransactionData`, which includes the `GasData`. Signing only a part of the payload would let a malicious full node substitute the gas data (e.g., swap in a different gas owner or gas payment) without invalidating the signature. Signing over everything binds the sender's authorization to the exact gas arrangement.
 
-**Sponsor safety.** The sender can reference `GasCoin` (the sponsor's coin) inside the PTB, so a malicious sender could try to drain or misuse the sponsor's gas coin. The sponsor MUST validate the PTB before signing: reject the transaction if `tx.gas` is passed by value into anything other than the final transfer back, and prefer `coinWithBalance` intents (which let the SDK resolve coins safely) over hand-rolled gas-coin manipulation.
+**Sponsor safety.** The sender can reference `GasCoin` (the sponsor's coin) inside the PTB, so a malicious sender could try to drain or misuse the sponsor's gas coin. The sponsor MUST validate the PTB before signing: reject the transaction if `tx.gas` is passed by value into anything other than the final `transferObjects` back or `0x2::coin::send_funds` (the protocol rejects other by-value gas-coin uses with `InvalidGasCoinUsage`; `static_programmable_transactions/typing/verify/input_arguments.rs` @ `mainnet-v1.85.2`). `tx.coin({ balance })` / `tx.balance({ balance })` (3.1.1 `Transaction.d.mts:404,412`; address balance first, falling back to owned coins or, for SUI, the gas coin) and `coinWithBalance` intents let the SDK resolve coins safely and are preferred over hand-rolled gas-coin manipulation; `tx.add(...)` composes such intents/thunks.
 
 **Rehydration helpers.** `Transaction.from(bytes)` rehydrates a FULL transaction (sender and gas already present). `Transaction.fromKind(kindBytes)` rehydrates a KIND-ONLY transaction — you MUST set sender and gas afterward, as shown above. (`Transaction.fromKind(serialized: string | Uint8Array): Transaction` is verified at `transactions/Transaction.d.mts:53`.)
 
-**App ↔ wallet handoff.** When handing a transaction from app code to a wallet, pass `tx.serialize()` (the JSON form) or the `Transaction` instance itself — do NOT pass `tx.build()` bytes. Passing the unbuilt transaction lets the wallet perform its own gas coin selection and budget dry-run, which it cannot do once you have already built fixed bytes.
+**App ↔ wallet handoff.** When handing a transaction from app code to a wallet, pass `await tx.toJSON()` (the JSON form; `tx.serialize()` is `@deprecated` in 3.1.1, `Transaction.d.mts:513`) or the `Transaction` instance itself — do NOT pass `tx.build()` bytes. Passing the unbuilt transaction lets the wallet perform its own gas coin selection and budget dry-run, which it cannot do once you have already built fixed bytes.
 
 For the complete runnable dual-sign flow (build kind-only → `fromKind` → both parties sign → execute), see [examples.md §3](examples.md#3-sponsored-transaction-complete-flow).
 
@@ -62,16 +62,17 @@ Pick the data API by walking this decision tree in order; stop at the first matc
 | Use case | API |
 |----------|-----|
 | SUI balance | `client.core.listBalances` |
-| Owned NFTs | `client.core.listOwnedObjects({ owner, filter: { StructType } })` (paginated, type-indexed) |
+| Owned NFTs | `client.core.listOwnedObjects({ owner, type: '0xPKG::nft::NFT' })` (paginated, type-indexed; `ListOwnedObjectsOptions.type`) |
 | A specific object | `client.core.getObject` |
 | Wallet history across time / marketplace listings / dashboard | GraphQL |
-| Live feed of new mints | gRPC `subscriptionService.subscribeEvents` (≥2.23, stable since P130), or Indexer / GraphQL |
-| Send a tx then read its result | gRPC + `client.waitForTransaction({ digest })`, after checking `result.effects.status.status === 'success'` |
+| Live feed of new mints | `client.streamEvents(...)` (also `streamTransactions` / `streamCheckpoints`; resumable via `resumeToken`; 3.1.1 `grpc/client.d.mts:127-137`), or Indexer / GraphQL. `subscriptionService.subscribeEvents` is the raw gRPC service underneath |
+| Send a tx then read its result | `result = await client.signAndExecuteTransaction(...)` returns a `$kind` union: check `result.$kind === 'FailedTransaction'` before treating it as success, then `client.waitForTransaction({ result })` (or `{ digest }`) |
 
 **Anti-patterns:**
 
 - v1 `client.getCoins` / `getObject` / `getOwnedObjects` / `getBalance` → use the v2 `client.core.*` equivalents on `SuiGrpcClient`.
-- Don't poll `listOwnedObjects` at high frequency to detect changes — use the gRPC checkpoint subscription (`SubscribeCheckpoints`) or an indexer instead.
+- Don't poll `listOwnedObjects` at high frequency to detect changes — use `client.streamCheckpoints` / `streamTransactions` (gRPC streaming) or an indexer instead.
+- A PTB holds at most **1,023 commands** (`max_programmable_tx_commands` = 1024 and the check is strict `<`, `sui-types/src/transaction.rs` @ `mainnet-v1.85.2`). A Move call may return `&T` / `&mut T` from protocol 140 on (`allow_references_in_ptbs`, `sui-protocol-config` @ `mainnet-v1.85.2`, below P144); older sources saying "Move calls cannot return references" are out of date. Limits for returned references: 64 live per command check, 16 returned per command, 256 per transaction.
 - JSON-RPC is shut off on public fullnodes (permanent deactivation landed **2026-07-31**). JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`).
 
 **TS client mapping:**
