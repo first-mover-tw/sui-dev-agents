@@ -189,10 +189,10 @@ DeepBook is **not** an implicit dependency. Declare it explicitly:
 
 ```toml
 [dependencies]
-deepbook = { mvr = "@deepbook/core" }
+deepbook = { r.mvr = "@deepbook/core" }
 ```
 
-Use the MVR name, not a `git`/`rev = "main"` dependency (a floating `main` pulls whatever upstream merged, not the deployed package). `@deepbook/core` resolves on the MVR registry (`GET https://mainnet.mvr.mystenlabs.com/v1/names/@deepbook/core` → HTTP 200 on 2026-12-05), and the official `MystenLabs/skills` `deepbook-move` skill uses the same line. Do **not** also list `Sui` / `Token` framework git dependencies: the Sui framework is an implicit dependency of the toolchain, and DeepBook's own `Move.toml` pulls its `token` package (`packages/deepbook/Move.toml` @ `v9.0.0`).
+Use the MVR name, not a `git`/`rev = "main"` dependency (a floating `main` pulls whatever upstream merged, not the deployed package). `@deepbook/core` resolves on the MVR registry (`GET https://mainnet.mvr.mystenlabs.com/v1/names/@deepbook/core` → HTTP 200 on 2026-12-05), and the official `MystenLabs/skills` `deepbook-move` skill uses the same MVR name, but spells it `{ mvr = "@deepbook/core" }`, which does not parse on `sui` 1.85.2 (`Invalid dependency; dependencies must have exactly one of the following fields: system, git, r.<resolver>, local, or on-chain`); the `r.mvr` form above builds there (`sui move build -e mainnet` printed `INCLUDING DEPENDENCY deepbook`). Do **not** also list `Sui` / `Token` framework git dependencies: the Sui framework is an implicit dependency of the toolchain, and DeepBook's own `Move.toml` pulls its `token` package (`packages/deepbook/Move.toml` @ `v9.0.0`).
 
 Minimal Move call (most teams should use the SDK instead — direct Move integration is for protocol composability):
 
@@ -321,7 +321,7 @@ wiring, the asynchronous PLP queue and pitfalls, see **[references/predict.md](r
 verified against `MystenLabs/deepbookv3` `v9.0.0` and the 3.1.2 tarball. There is no published
 Predict indexer host (unverified — none published).
 
-Official counterparts (`MystenLabs/skills@a9fa7c73`): `deepbook-overview/` (contract info, pool and coin tables) and `deepbook-move/` (calling DeepBook from Move; MVR dependency `deepbook = { mvr = "@deepbook/core" }`).
+Official counterparts (`MystenLabs/skills@a9fa7c73`): `deepbook-overview/` (contract info, pool and coin tables) and `deepbook-move/` (calling DeepBook from Move; MVR dependency; upstream spells it `{ mvr = "@deepbook/core" }`, which `sui` 1.85.2 rejects, use `{ r.mvr = "@deepbook/core" }`).
 
 ## Best practices
 
