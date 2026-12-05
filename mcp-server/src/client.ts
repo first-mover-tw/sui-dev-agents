@@ -20,6 +20,19 @@ const GRPC_URLS: Record<SuiNetwork, string> = {
   localnet: "http://127.0.0.1:9000",
 };
 
+// @mysten/sui 3.x throws from the SuiGrpcClient constructor on a bad baseUrl, which would crash this
+// module at import with an error the MCP client never sees. Fail with a message that names the variable.
+if (process.env.SUI_NETWORK && !Object.keys(GRPC_URLS).includes(process.env.SUI_NETWORK)) {
+  throw new Error(
+    `Invalid SUI_NETWORK "${process.env.SUI_NETWORK}": expected one of ${Object.keys(GRPC_URLS).join(", ")}`,
+  );
+}
+if (process.env.SUI_GRPC_URL && !/^https?:\/\//.test(process.env.SUI_GRPC_URL)) {
+  throw new Error(
+    `Invalid SUI_GRPC_URL "${process.env.SUI_GRPC_URL}": must start with http:// or https://, e.g. https://fullnode.testnet.sui.io:443`,
+  );
+}
+
 // Only point SUI_GRPC_URL at nodes you trust — transaction resolution uses its object data.
 const grpcClient = new SuiGrpcClient({
   network: NETWORK,
