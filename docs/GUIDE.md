@@ -901,7 +901,7 @@ SUI provides three data access methods:
 |--------|--------|----------|
 | **gRPC** | GA | Backend services, real-time streaming, transaction execution |
 | **GraphQL RPC** | GA | Frontend queries, complex object graphs, historical data (indexer) |
-| **JSON-RPC** | **Shut off on public fullnodes** (permanently deactivated 2026-07-31) | Legacy — own-node only |
+| **JSON-RPC** | **Shut off on public fullnodes** (permanently deactivated 2026-07-31) | Removed (server code deleted at `mainnet-v1.85.2`) |
 
 - `@mysten/sui` SDK handles transport automatically
 - The plugin's MCP server uses `SuiGrpcClient` for all operations

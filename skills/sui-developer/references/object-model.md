@@ -58,7 +58,7 @@ Why this matters, broken down:
   `(parent, key)` still aborts `EObjectAlreadyExists`. To make the address claimable again, hand
   the UID back with `derived_object::release(parent: &mut UID, id: UID)` — it removes the marker
   and deletes `id`; dynamic fields, objects sent to that address and address balances persist
-  and are reachable again after a re-claim (`derived_object.move:12-15,51-62` @ `mainnet-v1.85.2`).
+  and are reachable again after a re-claim (`derived_object.move:12-15,56-68` @ `mainnet-v1.85.2`).
   It aborts `EObjectNotClaimed` (code 1) if the parent never claimed that id and
   `ESharedObjectRelease` (code 2) when the UID belongs to a shared-object input — so a shared
   derived object cannot be released (`derived_object.move:26-31`; the shared check is the

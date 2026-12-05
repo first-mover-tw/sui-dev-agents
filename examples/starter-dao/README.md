@@ -35,8 +35,10 @@ sui move test
 
 ### Deploy
 ```bash
-sui client publish --gas-budget 100000000
+sui client publish --gas-budget 2000000000
 ```
+
+Publishing costs 1 SUI + 0.01 SUI per module + 0.01 SUI per dependency up front since Protocol 143, so the budget must be above that.
 
 ## Key Components
 

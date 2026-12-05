@@ -83,7 +83,7 @@ sui move test -v  # verbose output
 ### Deployment Steps
 1. Select target network (devnet/testnet/mainnet)
 2. Ensure sufficient SUI balance for gas
-3. Run `/move-publish` or `sui client publish --gas-budget 100000000`
+3. Run `/move-publish` or `sui client publish --gas-budget 2000000000`
 4. Save package ID and object IDs
 5. Verify deployment on SUI Explorer
 
