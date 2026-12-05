@@ -9,7 +9,7 @@ description: Use when adding social login (Google/Twitch/Facebook OAuth) or gasl
 
 ## SDK Versions
 
-Targets: `@mysten/enoki` 1.2.29 (^1.0), `@mysten/sui` 2.33.2 (^2.33.2). Tested: 2026-09-30.
+Targets: `@mysten/enoki` 2.0.4 (^2.0.4), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
 
 **Compatibility notes:** `@mysten/sui` is a peer dependency of `@mysten/enoki` (`workspace:^` → use your app's v2.x `@mysten/sui`). The React entry (`@mysten/enoki/react`) needs `react >= 17` as a peer; the core `EnokiClient`/`EnokiFlow` work without React. Do not mix `@mysten/sui@1.x` and `@2.x` — run `npm ls @mysten/sui` before adding. Enoki is NOT a `$extend()` client plugin; instantiate `new EnokiClient({ apiKey })` or use `registerEnokiWallets(...)` directly. Requires an Enoki API key + app config from the [Enoki Portal](https://portal.enoki.mystenlabs.com).
 

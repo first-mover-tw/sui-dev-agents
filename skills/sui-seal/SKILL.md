@@ -9,7 +9,7 @@ description: Use when implementing data encryption, access control, or secrets m
 
 ## SDK Versions
 
-Targets: `@mysten/seal` 1.4.17 (^1.1), `@mysten/sui` 2.33.2 (^2.33.2). Tested: 2026-09-30.
+Targets: `@mysten/seal` 2.0.4 (^2.0.4), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
 
 **Compatibility notes:** `@mysten/sui` is a peer dependency of `@mysten/seal`. The `suiClient` must be a v2.x `SuiGrpcClient` (from `@mysten/sui/grpc`) or `SuiJsonRpcClient` (from `@mysten/sui/jsonRpc`) — these satisfy `SealCompatibleClient`. Do not mix `@mysten/sui@1.x` and `@2.x` in the same install — run `npm ls @mysten/sui` before adding seal/walrus/dapp-kit. Seal is NOT a `$extend()` client extension; always instantiate `new SealClient({ ... })` directly.
 

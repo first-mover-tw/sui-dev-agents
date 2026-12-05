@@ -1,6 +1,6 @@
 # SUI Dev Agents
 
-**v2.17.0** — An open-source toolkit built for the SUI community to streamline blockchain development. Provides skills, agents, commands, hooks, rules, and a built-in **MCP Server** for on-chain queries + agent wallet. Aligned with **SUI CLI v1.80+** (Protocol 137, mainnet v1.80.1), **SUI SDK v2** (`@mysten/sui` 2.33.x), **dApp Kit v2** (`@mysten/dapp-kit-react` / `@mysten/dapp-kit-core`), **Move 2024 Edition**, and **gRPC transport** (JSON-RPC shut down on public fullnodes — permanently deactivated 2026-07-31). Integrates [MystenLabs sui-dev-skills](https://github.com/MystenLabs/sui-dev-skills) as source of truth.
+**v2.17.0** — An open-source toolkit built for the SUI community to streamline blockchain development. Provides skills, agents, commands, hooks, rules, and a built-in **MCP Server** for on-chain queries + agent wallet. Aligned with **SUI CLI v1.80+** (Protocol 137, mainnet v1.80.1), **SUI SDK v3** (`@mysten/sui` 3.1.x), **dApp Kit v3** (`@mysten/dapp-kit-react` / `@mysten/dapp-kit-core`), **Move 2024 Edition**, and **gRPC transport** (JSON-RPC shut down on public fullnodes — permanently deactivated 2026-07-31). Integrates [MystenLabs sui-dev-skills](https://github.com/MystenLabs/sui-dev-skills) as source of truth.
 
 Works with **Claude Code** (full plugin) and other AI development tools (rules-only) — see [Platform Guides](docs/platforms/).
 
@@ -69,8 +69,8 @@ Red Team simulates real attack vectors against your Move contracts — reentranc
 | Design | `/sui-architect` | Architecture spec generation |
 | Design | `/sui-tools-guide` | Choose the right tool/library (Walrus vs IPFS, zkLogin vs Passkey, …) |
 | Code | `/sui-developer` | Move contract dev + quality checks |
-| SDK | `/sui-ts-sdk` | TypeScript SDK v2 — PTB, queries, sponsored tx |
-| Frontend | `/sui-frontend` | React/Next.js + dApp Kit v2 wallet integration |
+| SDK | `/sui-ts-sdk` | TypeScript SDK v3 — PTB, queries, sponsored tx |
+| Frontend | `/sui-frontend` | React/Next.js + dApp Kit v3 wallet integration |
 | Integration | `/sui-move-ts-bridge` | Move↔TS type generation, ABI wrappers, event listeners, E2E wiring |
 | Test | `/sui-tester` | Unit, integration, E2E, gas benchmarks, coverage analysis |
 | Deploy | `/sui-deployer` | Staged rollout: devnet → testnet → mainnet |

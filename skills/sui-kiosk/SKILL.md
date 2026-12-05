@@ -9,7 +9,7 @@ description: Use when building NFT marketplaces, enforcing royalties, or managin
 
 ## SDK Versions
 
-Targets: `@mysten/kiosk` 1.4.17 (^1.2), `@mysten/sui` 2.33.2 (^2.33.2). Tested: 2026-09-30.
+Targets: `@mysten/kiosk` 2.0.4 (^2.0.4), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
 
 **Compatibility notes:** As of `@mysten/kiosk@1.4.0`, `KioskCompatibleClient` is typed as `ClientWithCoreApi` — `SuiGrpcClient` (and any other Core-API client) is now accepted directly; objects and transfer-policy events route through the shared Core API. **Public fullnode JSON-RPC is shut off** (permanent deactivation landed 2026-07-31) — prefer `SuiGrpcClient` or `SuiGraphQLClient` (or your own full node's JSON-RPC).
 

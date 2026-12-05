@@ -2,7 +2,7 @@
 
 **Version 2.5.0**
 
-Complete guide to building production-ready SUI blockchain applications using the sui-dev-agents plugin. Aligned with SUI SDK v2, dApp Kit v2, and Move 2024 Edition.
+Complete guide to building production-ready SUI blockchain applications using the sui-dev-agents plugin. Aligned with SUI SDK v3, dApp Kit v3, and Move 2024 Edition.
 
 ## Table of Contents
 
@@ -314,7 +314,7 @@ Move smart contract development with quality checks.
 **Best for:** Contract implementation
 
 #### `/sui-ts-sdk`
-TypeScript SDK v2 integration — PTB construction, queries, sponsored transactions, BCS encoding.
+TypeScript SDK v3 integration — PTB construction, queries, sponsored transactions, BCS encoding.
 
 **Features:**
 - Programmable Transaction Blocks (PTB)
@@ -519,7 +519,7 @@ Task({
 
 ### Overview
 
-Built-in MCP server (`mcp-server/`) provides 14 tools for on-chain data queries and wallet operations. Uses a single **gRPC client** (`SuiGrpcClient`, `@mysten/sui` SDK v2) for all tools — gRPC-only; the earlier JSON-RPC path has been removed. All responses use `safeStringify` for consistent BigInt handling.
+Built-in MCP server (`mcp-server/`) provides 14 tools for on-chain data queries and wallet operations. Uses a single **gRPC client** (`SuiGrpcClient`, `@mysten/sui` SDK v3) for all tools — gRPC-only; the earlier JSON-RPC path has been removed. All responses use `safeStringify` for consistent BigInt handling.
 
 ### Query Tools (10)
 
@@ -909,4 +909,4 @@ SUI provides three data access methods:
 - `jsonrpc-warn` hook detects deprecated patterns in your code
 - See `skills/sui-frontend/references/grpc-reference.md` for details
 
-**Built for Protocol 124, Move 2024 Edition, SUI SDK v2, dApp Kit v2**
+**Built for Protocol 124, Move 2024 Edition, SUI SDK v3, dApp Kit v3**

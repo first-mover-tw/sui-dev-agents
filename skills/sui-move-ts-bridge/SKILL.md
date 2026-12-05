@@ -7,7 +7,7 @@ description: Use when bridging Move contracts to TypeScript — generating TS ty
 
 > **Scope:** This skill covers Move ↔ TypeScript bridging: type generation, event handling, ABI wrappers. For dApp UI setup and wallet integration, use the `sui-frontend` skill. For PTB construction and SDK client patterns, use the `sui-ts-sdk` skill.
 
-Targets: `@mysten/sui` 2.33.2 (^2.33.2), `@mysten/kiosk` 1.4.17 (^1.2). Tested: 2026-09-30.
+Targets: `@mysten/sui` 3.1.1 (^3.1.1), `@mysten/kiosk` 2.0.4 (^2.0.4). Tested: 2026-12-05.
 
 **Compatibility notes:** As of `@mysten/kiosk@1.4.0`, `KioskCompatibleClient` is typed as `ClientWithCoreApi`, so the kiosk example below now uses `SuiGrpcClient` like the other examples in this skill. **Public fullnode JSON-RPC is shut off** (permanent deactivation landed 2026-07-31) — use `SuiGrpcClient` or `SuiGraphQLClient` (or your own full node's JSON-RPC).
 

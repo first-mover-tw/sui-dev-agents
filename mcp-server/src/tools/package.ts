@@ -9,7 +9,7 @@ export function registerPackageTools(server: McpServer) {
     { packageId: z.string().describe("Package object ID") },
     async ({ packageId }) => {
       const client = getSuiClient();
-      const { response } = await client.movePackageService.getPackage({ packageId });
+      const { response } = await client.movePackageService.getPackage({ packageId, selector: { oneofKind: undefined } });
       const pkg = response.package;
       const summary = (pkg?.modules ?? []).map((mod) => ({
         module: mod.name,
