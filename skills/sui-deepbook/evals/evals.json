@@ -17,7 +17,7 @@
       "id": 3,
       "name": "indexer-ohlcv-fetch",
       "prompt": "I need to fetch 24h OHLCV candles for the DEEP/USDC pool from DeepBook. Should I use the SDK or the indexer? Give me the actual HTTP call.",
-      "expected_output": "Recommends indexer (not SDK) for historical OHLCV; provides correct base URL https://deepbook-indexer.mainnet.mystenlabs.com and the /ohlcv endpoint with pool_id + interval params."
+      "expected_output": "Recommends indexer (not SDK) for historical OHLCV; provides correct base URL https://deepbook-indexer.mainnet.mystenlabs.com and the /ohclv/:pool_name endpoint (upstream spelling 'ohclv', pool name such as DEEP_SUI in the path) with an interval query param (e.g. 1h); must not use /ohlcv or pool_id."
     }
   ]
 }

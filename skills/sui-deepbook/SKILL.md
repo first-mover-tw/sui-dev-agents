@@ -123,7 +123,7 @@ tx.add(
     price: 2.15,                    // quote per base, human units
     quantity: 10,                   // base units, human
     isBid: true,                    // true = buy SUI
-    orderType: OrderType.POST_ONLY, // maker-only; cancels if it would cross
+    orderType: OrderType.POST_ONLY, // maker-only; ABORTS (EPOSTOrderCrossesOrderbook) if it would cross
     selfMatchingOption: SelfMatchingOptions.CANCEL_TAKER,
     payWithDeep: true,              // DEEP fee path (cheapest on supported pools)
   }),
@@ -136,7 +136,7 @@ tx.add(
 - `price`, `quantity` — `number | bigint`, human units (SDK rescales)
 - `isBid` — `true` buy base / `false` sell base
 - `expiration?` — epoch ms; defaults to `MAX_TIMESTAMP`
-- `orderType?` — `NO_RESTRICTION | IMMEDIATE_OR_CANCEL | FILL_OR_KILL | POST_ONLY`
+- `orderType?` — `NO_RESTRICTION | IMMEDIATE_OR_CANCEL | FILL_OR_KILL | POST_ONLY` (`POST_ONLY` **aborts the transaction** with `EPOSTOrderCrossesOrderbook` when the order would cross — nothing is placed, nothing is cancelled; `packages/deepbook/sources/book/order_info.move:435` @ `v9.0.0`)
 - `selfMatchingOption?` — `SELF_MATCHING_ALLOWED | CANCEL_TAKER | CANCEL_MAKER`
 - `payWithDeep?` — `true` (default) uses DEEP fee path
 
@@ -185,14 +185,14 @@ All read methods are on the `DeepBookClient` instance and are async (`Promise<..
 
 ## Move side (writing your own integration module)
 
-Since SUI v1.47, DeepBook is **not** an implicit dependency. Pin it explicitly:
+DeepBook is **not** an implicit dependency. Declare it explicitly:
 
 ```toml
 [dependencies]
-Sui = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/sui-framework", rev = "framework/mainnet" }
-DeepBook = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/deepbook", rev = "main" }
-Token = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/sui-system", rev = "framework/mainnet" }
+deepbook = { mvr = "@deepbook/core" }
 ```
+
+Use the MVR name, not a `git`/`rev = "main"` dependency (a floating `main` pulls whatever upstream merged, not the deployed package). `@deepbook/core` resolves on the MVR registry (`GET https://mainnet.mvr.mystenlabs.com/v1/names/@deepbook/core` → HTTP 200 on 2026-12-05), and the official `MystenLabs/skills` `deepbook-move` skill uses the same line. Do **not** also list `Sui` / `Token` framework git dependencies: the Sui framework is an implicit dependency of the toolchain, and DeepBook's own `Move.toml` pulls its `token` package (`packages/deepbook/Move.toml` @ `v9.0.0`).
 
 Minimal Move call (most teams should use the SDK instead — direct Move integration is for protocol composability):
 
@@ -231,15 +231,15 @@ public fun place_bid<Base, Quote>(
 }
 ```
 
-## SDK subpaths — `/account`, `/sessions`, `/predict` (subpaths exist from deepbook-v3 2.1.3; Predict content needs ≥2.6.1, live testnet ids ≥2.5.0)
+## SDK subpaths — `/account`, `/sessions`, `/predict` (subpaths exist from deepbook-v3 2.1.3; this skill's Predict content targets 3.1.2 — 2.6.4 addresses retired Predict packages)
 
-The 2.1.x line consolidated the separate DeepBook SDKs into subpaths of `@mysten/deepbook-v3`. (The changesets are labelled 2.1.0–2.1.2, but npm went straight from 2.0.1 to **2.1.3** — `npm i @mysten/deepbook-v3@2.1.0` fails with `ETARGET` / "No matching version found". Pin 2.1.3 or later.) **The package root is unchanged** between 2.0.1 and 2.6.4. Verified 2026-09-30 by packing 2.0.1 and 2.6.4 and diffing `dist/`: `dist/utils/constants.mjs` (every hardcoded package id, coin/pool map) is byte-identical, and so are the root barrel `dist/index.d.mts` (same export list) and `dist/client.d.mts` (`DeepBookClient`, incl. `getAccountOrderDetails`) — but a barrel proves nothing alone, so the files it re-exports were diffed too: every root-reachable `.d.mts` is identical except alias renumbering (`_mysten_sui_bcs47` → `_mysten_sui_bcs477`, …), plus `contracts/utils/index.d.mts`, which is purely additive (`MoveTuple`, `ConfigValue`, `RawTransactionArgument`). The only runtime (`.mjs`) diff is a dropped side-effect-free `import "./types/bcs.mjs"` in `dist/index.mjs` and the three `dist/queries/*Queries.mjs` (its target is `export {}`; 2.0.1's `exports` map has only `.`, so consumers cannot import it). No non-additive type change on the root surface was found between 2.0.1 and 2.6.4. New in 2.6.4: `@mysten/sui` peer range `^2.33.1` (2.0.1: `^2.26.2`). Subpaths are separate module graphs, so importing one loads no spot or margin code (the package is also `sideEffects: false` now).
+The 2.1.x line consolidated the separate DeepBook SDKs into subpaths of `@mysten/deepbook-v3`. (The changesets are labelled 2.1.0–2.1.2, but npm went straight from 2.0.1 to **2.1.3** — `npm i @mysten/deepbook-v3@2.1.0` fails with `ETARGET` / "No matching version found". Pin 2.1.3 or later.) **The package root is unchanged** between 2.0.1 and 2.6.4. Verified 2026-09-30 by packing 2.0.1 and 2.6.4 and diffing `dist/`: `dist/utils/constants.mjs` (every hardcoded package id, coin/pool map) is byte-identical, and so are the root barrel `dist/index.d.mts` (same export list) and `dist/client.d.mts` (`DeepBookClient`, incl. `getAccountOrderDetails`) — but a barrel proves nothing alone, so the files it re-exports were diffed too: every root-reachable `.d.mts` is identical except alias renumbering (`_mysten_sui_bcs47` → `_mysten_sui_bcs477`, …), plus `contracts/utils/index.d.mts`, which is purely additive (`MoveTuple`, `ConfigValue`, `RawTransactionArgument`). The only runtime (`.mjs`) diff is a dropped side-effect-free `import "./types/bcs.mjs"` in `dist/index.mjs` and the three `dist/queries/*Queries.mjs` (its target is `export {}`; 2.0.1's `exports` map has only `.`, so consumers cannot import it). No non-additive type change on the root surface was found between 2.0.1 and 2.6.4. New in 2.6.4: `@mysten/sui` peer range `^2.33.1` (2.0.1: `^2.26.2`). Subpaths are separate module graphs, so importing one loads no spot or margin code (the package is also `sideEffects: false` now). **That 2.x-era diff does not carry over to 3.x**: 3.1.2's `dist/utils/constants.mjs` differs from 2.6.4's — core, margin and liquidation package ids rotated on both networks (e.g. mainnet `DEEPBOOK_PACKAGE_ID` `0x0e735f8c…` → `0xbca0cefe…`, `MARGIN_PACKAGE_ID` `0x55ee8099…` → `0x40fa183b…`; diffed 2026-12-05) — and the root barrel was not re-diffed for 3.1.2.
 
 | Subpath | What it is | Status |
 |---|---|---|
 | `@mysten/deepbook-v3/account` | The shared on-chain **account primitive** (`AccountContract`, generated `account` bindings, `Account` / `AccountWrapper` BCS structs). DeepBook's core account wrapper and DeepBook Predict both build on it. | testnet + mainnet ids (2.3.0+) |
 | `@mysten/deepbook-v3/sessions` | Time-limited trading **sessions** over a canonical Account (`SessionsContract`). | testnet + mainnet ids (2.3.0+) |
-| `@mysten/deepbook-v3/predict` | **DeepBook Predict** — a `PredictClient`, normally installed as a client extension (`$extend(predict({network}))`, then `client.predict.{tx,read,decode}`), covering quotes, mint/redeem/claim, PLP requests and a client-side board pricer. | testnet + mainnet ids (2.3.0+) |
+| `@mysten/deepbook-v3/predict` | **DeepBook Predict** — a `PredictClient`, normally installed as a client extension (`$extend(predict({network}))`, then `client.predict.{tx,read,decode}`), covering quotes, queued mints / early sells (`enqueue*`, `plan*`, `waitForOutcome`), settlement claims, PLP requests and a client-side board pricer. | testnet + mainnet ids (2.3.0+) |
 
 Two standalone packages are **superseded** and formally `npm deprecate`d, so installing either now emits a warning: `@mysten/deepbook-account` (final release 0.1.0, *"Deprecated: use @mysten/deepbook-v3/account instead."*) and `@mysten/deepbook-predict` (0.3.0, *"…use @mysten/deepbook-v3/predict instead."*). Both keep working but will not be updated.
 
@@ -263,29 +263,34 @@ Hard limits, straight from the declarations (`dist/sessions.d.mts:54-56`; the `7
 - There is **no bulk on-chain read** of an Account's grants: derive the field id (`deriveSessionsFieldId`), fetch the object, then decode client-side with the *static* methods `SessionsContract.decodeSessions(contents)`, `.activeSessions(grants, nowMs)` and `.expiredSessions(grants, nowMs)` (`dist/sessions.d.mts:231-240`) — statics on the class, not free functions.
 - To reclaim slots, use **`expiredSessions`**, not a hand-rolled filter. `nowMs > expiresAtMs` looks equivalent but leaves the grant expiring exactly *at* `nowMs` occupying a slot forever (the SDK's own warning); `expiredSessions` uses `>=` to match the strict-`<` liveness rule.
 
-`SessionsContract` covers `authorizeSession` / `revokeSession` / `sessionExpirationMs` plus the Predict wrappers (`mintExactQuantity`, `mintExactAmount`, `mintExactCost`, `redeemLive`, `redeemSettled`; `dist/sessions.d.mts:162-227`). `mintExactCost` needs the v2 Sessions/Predict packages. The SDK targets v2 on testnet since 2.6.0 and on mainnet since **2.6.1**, which moved mainnet `packages.predict` → `0x1cacb9bf…` and `sessionsPackageId` → `0xec678aee…` (CHANGELOG 2.6.1, b042290); the docstring's "currently Testnet; Mainnet is still v1" (`dist/sessions.d.mts:191`) predates that and is stale. End-to-end mainnet use is unverified (mainnet trading was paused on 2026-09-30). The **spot** session wrappers are generated and reachable through `sessionsMoveCalls`, but are **not** wrapped on `SessionsContract` — the spot-over-Account workflow is not modelled yet.
+`SessionsContract` covers `authorizeSession` / `revokeSession` / `sessionExpirationMs` plus the Predict wrappers. For trading use the queued wrappers `enqueueExactQuantity`, `enqueueExactAmount`, `enqueueExactCost`, `enqueueRedeemOpen` (`dist/sessions.d.mts:287-324`, target type `SessionsQueuedOrderTarget`). The immediate wrappers `mintExactQuantity`, `mintExactAmount`, `mintExactCost`, `redeemLive` are `@deprecated` — they always abort (`EDelayedExecutionRequired`) through Predict v4 (`dist/sessions.d.mts:200-260`); `redeemSettled` (`:275`) pays only positions the immediate path left in the account, and Predict v5 retires it as well (upstream `delayed-execution.md` @ `v9.0.0`). The recorded Sessions package ids are in `dist/deployments/{testnet,mainnet}.mjs:23` (3.1.2: testnet `0x3bb8b2db…`, mainnet `0x6069298c…`; originals as `sessionsPackageIdV1`). End-to-end mainnet use is unverified (no chain read was made for this revision). The **spot** session wrappers are generated and reachable through `sessionsMoveCalls`, but are **not** wrapped on `SessionsContract` — the spot-over-Account workflow is not modelled yet.
 
-### Predict targets `deepbook-predict-testnet` — assert it
+### Predict deployment ids moved under an unchanged name — assert the package id
 
-`@mysten/deepbook-v3/predict` 2.6.4 addresses deployment **`deepbook-predict-testnet`** (`dist/deployments/testnet.mjs:3-8`, source commit `4d752fb8`) and, since 2.3.0, **`deepbook-predict-mainnet`** (`dist/deployments/mainnet.mjs:3-8`). SDK 2.2.0 moved testnet off `predict-testnet-8-21` to a *separate* deployment with no carried-over accounts, positions or markets (CHANGELOG 2.2.0); **2.5.0 then redeployed it again under the same name** — 2.4.2 records `deepbook-predict-testnet` @ `a928bd2d` (`predict 0x25d075d2…`), 2.5.0 the same name @ `4d752fb8` (`0x59d71119…`), and CHANGELOG 2.5.0 says every Predict package and object id moved. So ids from SDK 2.2–2.4 are dead, and a name-only check would not have caught it — assert the name **and** `sourceCommit` at startup:
+`@mysten/deepbook-v3/predict` 3.1.2 addresses deployment **`deepbook-predict-testnet`** (`dist/deployments/testnet.mjs:3-8`, source commit `4d752fb8`) and **`deepbook-predict-mainnet`** (`dist/deployments/mainnet.mjs:3-8`, `7b169bde`). Those two labels are **identical in 2.6.4 and 3.1.2**, yet every Move-call target changed (testnet `packages.predict` `0x30a03c…` → `0xbb6a1595…`, mainnet `0x1cacb9…` → `0xb0aaafe0…`), so neither the name nor `sourceCommit` detects drift — and an upgrade never changes `sourceCommit` at all. SDK 2.2.0 moved testnet off `predict-testnet-8-21` to a separate deployment, and 2.5.0 redeployed it again under the same name (CHANGELOG 2.2.0, 2.5.0): ids from SDK 2.2–2.4 are dead. Assert the **package id** at startup (`getDeployment` returns labels only; the ids come from `getConfig`):
 
 ```typescript
-import { getDeployment } from '@mysten/deepbook-v3/predict';
+import { getConfig } from '@mysten/deepbook-v3/predict';
 
-const deployment = getDeployment('testnet');
-if (
-  deployment.deployment !== 'deepbook-predict-testnet' ||
-  deployment.sourceCommit !== '4d752fb82d909a821c85bcc5d3963725efb546f4'
-) {
-  throw new Error(`${deployment.deployment}@${deployment.sourceCommit}`);
+// packages.predict of @mysten/deepbook-v3@3.1.2 (dist/deployments/*.mjs). Update on every SDK bump.
+const EXPECTED = {
+  testnet: '0xbb6a1595d6ab45f41658fcb032e0dfb2cd87f2613825a26f5bcbe98d2c8c9ce8',
+  mainnet: '0xb0aaafe0d7ddd754243202fb6337e503be98d8f363f6343a46c59540180be463',
+} as const;
+
+for (const network of ['testnet', 'mainnet'] as const) {
+  const actual = getConfig(network).packages.predict;
+  if (actual !== EXPECTED[network]) throw new Error(`${network}: ${actual}`);
 }
 ```
 
-This design is a **restructure** of the older `predict-testnet-4-16` design, not a version bump: the market root is a per-expiry shared `ExpiryMarket`, user positions live in the shared `account` package's `Account` (as a `predict_account::PredictData` slot), and the SVI oracle moved out into the separate **`propbook`** package — so `PredictManager` and `OracleSVI` no longer exist as `deepbook_predict` types. You still wire the oracle in: `PredictPackages.propbook`, `PredictConfig.objects.oracleRegistry`, and per underlying (`PredictConfig.underlyings` is a `Record` keyed by symbol, not an array) `blockScholesSviStore` / `blockScholesValueStore` / `pythFeed`. Everything priced goes through `expiry_market::load_live_pricer`, which must run in the **same PTB** as the mint or redeem it feeds. Collateral is `quoteCoinType` — `…::usdc::USDC` on both networks (Circle native USDC on mainnet; a mintable test coin that *displays* as DUSDC on testnet) — so read the type from the config, never assume a symbol. Full model, entry points and pitfalls: **[references/predict.md](references/predict.md)**.
+Predict **trading is queued (delayed execution) from package v4**: mainnet is on Predict v5 and testnet on v10 (upstream repo record, `packages/predict/Published.toml` @ `main` `3230fcd3`; no chain read), and the immediate `mint` / `mintAmount` / `mintCost` / `redeem` builders abort with `EDelayedExecutionRequired`. Use `read.planMint` → `tx.enqueuePlan` → `read.waitForOutcome` (see references/predict.md).
+
+This design is a **restructure** of the older `predict-testnet-4-16` design, not a version bump: the market root is a per-expiry shared `ExpiryMarket`, user positions live in the shared `account` package's `Account` (as a `predict_account::PredictData` slot), and the SVI oracle moved out into the separate **`propbook`** package — so `PredictManager` and `OracleSVI` no longer exist as `deepbook_predict` types. You still wire the oracle in: `PredictPackages.propbook`, `PredictConfig.objects.oracleRegistry`, and per underlying (`PredictConfig.underlyings` is a `Record` keyed by symbol, not an array) `blockScholesSviStore` / `blockScholesValueStore` / `pythFeed`. Mints and early sells are queued orders (`deepbook_predict_orders::queue::enqueue_*`) priced at Pyth's signed price for the order's τ — not a same-PTB `load_live_pricer` + `mint_exact_*`. Collateral is `quoteCoinType` — `…::usdc::USDC` on both networks (Circle native USDC on mainnet; a mintable test coin that *displays* as DUSDC on testnet) — so read the type from the config, never assume a symbol. Full model, entry points and pitfalls: **[references/predict.md](references/predict.md)**.
 
 ### Predict config change (2.1.x → 2.6)
 
-`PredictConfig` gains two **required** fields — `coinTypes` (`plp`, `deep`) and `units` (`positionLotSize`, `fixedPointScale`, `quoteCoinDecimals`, `positionQuantityDecimals`). Consumers using the shipped `getConfig(network)` / `TESTNET_CONFIG` are unaffected; anyone hand-building a config for their own deployment must add both. Since 2.6.0 there is also an optional `packages.predictV1` (`dist/predict/config/types.d.mts:7`) and `SessionsConfig.sessionsPackageIdV1` (`dist/sessions.d.mts:20`): the original package ids that struct/event types and dynamic-field keys keep after an upgrade, while `packages.predict` / `sessionsPackageId` are the latest call targets. Supply them for any upgraded deployment — omitted, they fall back to the latest id, which is only correct for a never-upgraded package.
+`PredictConfig` gains two **required** fields — `coinTypes` (`plp`, `deep`) and `units` (`positionLotSize`, `fixedPointScale`, `quoteCoinDecimals`, `positionQuantityDecimals`). Consumers using the shipped `getConfig(network)` / `TESTNET_CONFIG` are unaffected; anyone hand-building a config for their own deployment must add both. Since 2.6.0 there is also an optional `packages.predictV1` (`dist/predict/config/types.d.mts:7`) and `SessionsConfig.sessionsPackageIdV1` (`dist/sessions.d.mts:20`): the original package ids that struct/event types and dynamic-field keys keep after an upgrade, while `packages.predict` / `sessionsPackageId` are the latest call targets. Supply them for any upgraded deployment — omitted, they fall back to the latest id, which is only correct for a never-upgraded package. Since the delayed-execution upgrade the config also records `packages.predictDelayedExecution`, `predictOrders` / `predictOrdersV1`, `predictMath`, `predictCurrentVersion` / `predictOrdersCurrentVersion`, and `objects.orderDesk` / `objects.queueRegistry` (`dist/predict/config/types.d.mts`, `dist/predict/config/{testnet,mainnet}.mjs`). The queued-order builders throw `PredictInputError` on a custom config that omits them.
 
 ## Margin trading
 
@@ -305,19 +310,23 @@ For endpoints and the full indexer-vs-SDK guidance, see
 ## DeepBook Predict
 
 Expiry-based prediction markets — a **separate** Move package, NOT the CLOB (no Pool /
-BalanceManager / order book; trades price against an LP vault). Testnet and mainnet deployments are recorded (2.3.0+); mainnet parity with what this skill verified on testnet is unverified.
-Since deepbook-v3 **2.1.3** the TypeScript client ships in-tree at
-`@mysten/deepbook-v3/predict` (superseding the standalone `@mysten/deepbook-predict`).
-For the object model, PTB shapes, oracle wiring, the asynchronous PLP queue and pitfalls,
-see **[references/predict.md](references/predict.md)** — verified against the
-`deepbook-predict-testnet` Move source at the commit the SDK records (`4d752fb8`).
+BalanceManager / order book; trades price against an LP vault). Testnet and mainnet deployments are
+both recorded in `@mysten/deepbook-v3` 3.1.2 and both run the **queued (delayed-execution)** trading
+line: mints and early sells are placed with `enqueue*`, filled about 800 ms later at Pyth's signed
+price, and followed with `waitForOutcome`; the immediate `mint*` / `redeem` builders abort with
+`EDelayedExecutionRequired`. Whether mainnet trading is currently open is unverified.
+The TypeScript client ships in-tree at `@mysten/deepbook-v3/predict` (superseding the standalone
+`@mysten/deepbook-predict`). For the id table, the queued-order flow, the object model, oracle
+wiring, the asynchronous PLP queue and pitfalls, see **[references/predict.md](references/predict.md)** —
+verified against `MystenLabs/deepbookv3` `v9.0.0` and the 3.1.2 tarball. There is no published
+Predict indexer host (unverified — none published).
 
 ## Best practices
 
 - **Always fund DEEP.** Pools default to DEEP fees. A BalanceManager with zero DEEP can't place orders on most pools — surface this in your UX before order submission.
 - **Use `clientOrderId` as your reconciliation key.** It echoes back in events and order objects; the on-chain `orderId` is generated and not predictable.
 - **Quote first, place second.** For market orders, call `getQuoteQuantityOut` / `getBaseQuantityOut` to compute expected slippage; show the user the worst-case fill.
-- **POST_ONLY for makers.** Use `OrderType.POST_ONLY` for market-making strategies to avoid accidentally crossing the spread and paying taker fees.
+- **POST_ONLY for makers.** Use `OrderType.POST_ONLY` for market-making strategies to avoid accidentally crossing the spread and paying taker fees — but it **aborts** the whole transaction on a cross, so a bot that batches several orders in one PTB loses them all. Core `deepbook` v9 (mainnet package `0xbca0cefe…`, `DEEPBOOK_PACKAGE_ID` in 3.1.2 `dist/utils/constants.mjs:12`; upstream repo record `packages/deepbook/Published.toml` version 9) adds a Move-level alternative, `pool::place_post_only_limit_order(self, balance_manager, trade_proof, client_order_id, price, quantity, is_bid, pay_with_deep, expire_timestamp, clock, ctx) -> Option<OrderInfo>`: it returns `none` instead of aborting when the order would cross (or when nothing rests), so `some` always means the order is resting (`packages/deepbook/sources/pool.move:230`, doc `:213-229` @ `v9.0.0`). It has no `order_type` / `self_matching_option` parameters. **`@mysten/deepbook-v3@3.1.2` does not expose it**: `deepBook.placeLimitOrder` (also with `POST_ONLY`) wraps the generated `placeLimitOrder` (`dist/transactions/deepbook.mjs:18-28`); a `placePostOnlyLimitOrder` binding exists only in the tarball's `src/contracts/deepbook/pool.ts:266` and is not in the compiled `dist/contracts/deepbook/pool.mjs` export list (and `package.json` `exports` publishes only `.`, `./account`, `./sessions`, `./predict`). Use it from your own Move module or a hand-built `tx.moveCall`. v9 also adds public top-of-book reads `pool::best_ask_price` / `best_bid_price(pool, clock) -> Option<u64>` (`pool.move:1407`, `:1417`), usable in devInspect without `get_level2_*`.
 - **Batch in a PTB.** Cancel-and-replace, multi-leg market making, deposit + place — group into one Transaction; the SDK's `tx.add(...)` composition pattern is built for this.
 - **Self-matching policy matters.** If a single BalanceManager runs both sides of a strategy, set `CANCEL_TAKER` (default-allowed self-matches waste fees).
 
