@@ -643,7 +643,7 @@ For the lower-level service clients (`ledgerService`, `transactionExecutionServi
 
 ### Verifying signatures (`@mysten/sui/verify`, sui 3.x options)
 
-Since sui 3.0 the `options` argument of `verifyTransactionSignature`, `isValidTransactionSignature`, `verifyPersonalMessageSignature` and `isValidPersonalMessageSignature` is **required** and is a `VerifyOptions` union: `{ client, address?, checkAddressAliases? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; signer must be `address` itself, zkLogin signatures throw). `{ address }` alone no longer type-checks (`sui@3.1.1` `dist/verify/verify.d.mts:15-31,48,55,72,79`; without either option the helpers fall back to offline and log a warning, `:11`). Use `address`, not `publicKey.toSuiAddress()`, as the account identity: the returned key may belong to an alias.
+Since sui 3.0 the `options` argument of `verifyTransactionSignature`, `isValidTransactionSignature`, `verifyPersonalMessageSignature` and `isValidPersonalMessageSignature` is **required** and is a `VerifyOptions` union: `{ client, address?, checkAddressAliases? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; signer must be `address` itself, zkLogin signatures throw). `{ address }` alone no longer type-checks (`sui@3.1.1` `dist/verify/verify.d.mts:22-31,48,55,72,79`; without either option the helpers fall back to offline and log a warning, `:20`). Use `address`, not `publicKey.toSuiAddress()`, as the account identity: the returned key may belong to an alias.
 
 ```typescript
 import { SuiGrpcClient } from '@mysten/sui/grpc';
