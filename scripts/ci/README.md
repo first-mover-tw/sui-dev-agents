@@ -1,6 +1,6 @@
 # CI checks
 
-Every push / PR to `main` runs `.github/workflows/validate.yml`, which has five jobs. All must pass before merge.
+Every push / PR to `main` runs `.github/workflows/validate.yml`, which has six jobs. All must pass before merge.
 
 | Job | Script | What it enforces |
 |-----|--------|------------------|
@@ -9,6 +9,7 @@ Every push / PR to `main` runs `.github/workflows/validate.yml`, which has five 
 | `check-compat-matrix` | `check-compat-matrix.sh` | The SDK version banner ↔ compat matrix ↔ `snippets/package.json` stay in sync (3-way drift detection) |
 | `check-move-symbols` | `check-move-symbols.sh` | Every fenced ` ```move ` block only names Move framework modules/members that exist in the pinned `sui`/`std`/`sui_system` release |
 | `check-move-build` | `check-move-build.sh` | Every ` ```move ` block that declares a `module` compiles with the real Move compiler at the pinned `sui` version |
+| `check-mcp-bundle` | `check-mcp-bundle.sh` | The MCP server source type-checks, and the committed `mcp-server/bundle/` is byte-for-byte what `src/` and `package-lock.json` build to |
 
 Run any of them locally before pushing:
 
@@ -16,6 +17,8 @@ Run any of them locally before pushing:
 bash scripts/ci/check-skill-consistency.sh   # SKILL_CONSISTENCY_ROOT=<dir> scans <dir>/skills + <dir>/rules
 node --test scripts/ci/tests/check-skill-consistency.test.mjs
 node --test scripts/ci/tests/hooks.test.mjs  # plugin hooks in scripts/hooks, fed stdin JSON; needs jq
+node --test scripts/ci/tests/mcp-bundle.test.mjs  # the shipped MCP server starts alone in an empty directory
+bash scripts/ci/check-mcp-bundle.sh          # npm ci + tsc + rebuild; mcp-server/bundle must match its source
 bash scripts/ci/check-snippets.sh
 node --test scripts/ci/tests/check-skip-imports.test.mjs
 bash scripts/ci/check-compat-matrix.sh
@@ -209,4 +212,4 @@ value and never consumed — plus one block that had been passing without being 
 
 See `skills/sui-compat-matrix/` for the SOP. `check-compat-matrix.sh` enforces that the per-skill `Targets: @mysten/X x.y.z` banner, the matrix rows in `references/sdk-compat-matrix.md`, and the installed versions in `snippets/package.json` agree. `compat-scope.txt` is the skill allowlist.
 
-All scripts are pure Node stdlib / bash — no `npm install` for the checks themselves (only `snippets/` installs the SDKs being type-checked against). They are written against the **Node 20** stdlib as a floor; CI runs them on **Node 24**, which is also what the GitHub Actions runtimes require.
+All scripts are pure Node stdlib / bash — no `npm install` for the checks themselves. Two jobs install packages for what they check: `snippets/` installs the SDKs being type-checked against, and `check-mcp-bundle.sh` runs `npm ci` in `mcp-server/` to rebuild the bundle. They are written against the **Node 20** stdlib as a floor; CI runs them on **Node 24**, which is also what the GitHub Actions runtimes require.
