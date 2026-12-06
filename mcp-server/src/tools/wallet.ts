@@ -189,17 +189,15 @@ export function registerWalletTools(server: McpServer) {
         "the budget must exceed that charge or the tx fails InsufficientGas. " +
         "Default 2 SUI fits a small package; raise it for many modules or a large package, or lower it for a tiny one (charge + normal gas)."
       ),
-      skip_dependency_verification: z.boolean().optional().default(false),
       execute: z.boolean().optional().default(false).describe("Set true to execute after approval"),
     },
-    async ({ package_path, gas_budget, skip_dependency_verification, execute }) => {
+    async ({ package_path, gas_budget, execute }) => {
       const address = getActiveAddress();
       if (!address) {
         return { content: [{ type: "text" as const, text: "Error: No active wallet" }], isError: true };
       }
 
       const buildArgs = ["move", "build", "--dump-bytecode-as-base64", "--path", package_path];
-      if (skip_dependency_verification) buildArgs.push("--skip-dependency-verification");
 
       let buildOutput: { modules: string[]; dependencies: string[] };
       try {
