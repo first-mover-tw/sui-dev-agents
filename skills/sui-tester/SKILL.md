@@ -131,8 +131,11 @@ fun property_price_distribution() {
 ### 5. Gas Benchmarks
 
 ```bash
-sui move test --gas-profile
+sui move test --statistics        # table: time and Gas Used per test
+sui move test --statistics csv    # same data as CSV (name,nanos,gas)
 ```
+
+`Gas Used` is the unit-test VM's meter, not an on-chain fee. On sui 1.85.2 every row carries the same large base value (a one-line test reported `49999995000001`, a 500-iteration loop `49999995000029`), so compare the differences between tests, not the absolute numbers. For what a transaction will actually cost, dry-run it (`sui client call ... --dry-run`, or the `sui_dry_run` MCP tool).
 
 ## Test Coverage
 
@@ -241,7 +244,7 @@ fun test_<function>_when_false() { /* condition = false path */ }
 
 ❌ **Not benchmarking gas costs**
 - **Problem:** Expensive operations drain user funds
-- **Fix:** Run `sui move test --gas-profile`, track gas per operation
+- **Fix:** Run `sui move test --statistics` and compare gas between tests; dry-run real transactions for the actual cost
 
 ❌ **E2E tests without proper wallet setup**
 - **Problem:** Tests fail on wallet connection
