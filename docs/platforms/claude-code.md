@@ -41,5 +41,5 @@ Full plugin support — skills, agents, hooks, commands, rules, and MCP server.
 
 - **SUI CLI** >= 1.69 — `cargo install --locked --git https://github.com/MystenLabs/sui.git sui`
 - **Claude Code** >= 1.0 — `npm install -g @anthropic-ai/claude-code`
-- **Node.js** >= 18, **Rust** (stable), **Git** >= 2.0
+- **Node.js** >= 22 (the MCP server's SDK requires it), **Rust** (stable), **Git** >= 2.0
 - Recommended: [move-analyzer](https://github.com/MystenLabs/sui/tree/main/external-crates/move/crates/move-analyzer), [jq](https://jqlang.github.io/jq/)

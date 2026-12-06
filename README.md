@@ -34,7 +34,7 @@ Rules and skill prompts are portable markdown — works with any AI-powered deve
 
 - **SUI CLI** >= 1.69 — `cargo install --locked --git https://github.com/MystenLabs/sui.git sui`
 - **Claude Code** >= 1.0 — `npm install -g @anthropic-ai/claude-code`
-- **Node.js** >= 18, **Rust** (stable), **Git** >= 2.0
+- **Node.js** >= 22 (the MCP server's SDK requires it), **Rust** (stable), **Git** >= 2.0
 - Recommended: [move-analyzer](https://github.com/MystenLabs/sui/tree/main/external-crates/move/crates/move-analyzer), [jq](https://jqlang.github.io/jq/)
 
 ## 🚀 Quick Start
@@ -165,7 +165,7 @@ Skills can be configured via `.sui-full-stack.json`:
 - **Skills:** `skills/*/SKILL.md` — 27 skill docs
 - **Agents:** `agents/*.md` — 19 agent definitions
 - **Rules:** `rules/**/*.md` — 5 coding conventions
-- **MCP Server:** `mcp-server/` — 14 gRPC tools source
+- **MCP Server:** `mcp-server/` — 14 gRPC tools; ships prebuilt as `mcp-server/bundle/server.mjs`
 - **Examples:** `examples/` — Starter projects
 
 ## 🔗 Integration with CLAUDE.md
