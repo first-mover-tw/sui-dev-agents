@@ -226,15 +226,15 @@ Task Tool → sui-supreme → Analyze Request
 
 ```
 PreToolUse (3)
-├── gas-budget-guard     → Block abnormally large gas budgets
+├── gas-budget-guard     → Ask before publish/upgrade with a 10+ SUI gas budget
 ├── red-team-guard       → Suggest red-team testing before deploy
-└── tx-approval-guard    → Warn when bypassing MCP wallet tools
+└── tx-approval-guard    → Ask before direct `sui client` signing commands
 
 UserPromptSubmit (1)
 └── mainnet-guard        → Warn about mainnet operations
 
 PostToolUse (2)
-├── move-lint            → Auto-verify Move syntax after .move edits
+├── move-lint            → Build the package after .move edits, report errors
 └── jsonrpc-warn         → Warn about removed JSON-RPC patterns
 
 SessionStart (1)
@@ -253,9 +253,9 @@ Stop (1)
     ↓
 [PostToolUse hook triggers]
     ↓
-[move-lint.sh runs sui move build]
+[move-lint.sh reads the file path from stdin JSON, runs sui move build --test]
     ↓
-[Output shown to user]
+[On failure, compiler output is added to Claude's context]
 ```
 
 ### 5. Rules

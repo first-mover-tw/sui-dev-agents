@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/gas-budget-guard.sh",
-            "description": "Block abnormally large gas budget on publish"
+            "description": "Ask before a publish or upgrade with a gas budget of 10 SUI or more"
           },
           {
             "type": "command",
@@ -17,7 +17,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/tx-approval-guard.sh",
-            "description": "Warn when direct sui client transaction commands bypass MCP wallet tools"
+            "description": "Ask before a direct sui client command that signs a transaction"
           }
         ]
       }
@@ -40,12 +40,13 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/move-lint.sh",
-            "description": "Auto-verify Move syntax after editing .move files"
+            "timeout": 120,
+            "description": "Build the Move package after a .move edit and report compile errors"
           },
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/jsonrpc-warn.sh",
-            "description": "Warn if JSON-RPC patterns detected in TypeScript/JavaScript files"
+            "description": "Tell Claude when an edited TypeScript/JavaScript file uses removed JSON-RPC calls"
           }
         ]
       }

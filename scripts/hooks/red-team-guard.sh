@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# PreToolUse hook (Bash): Suggest red-team testing before deploy/publish/upgrade
-# Reads TOOL_INPUT from environment (contains the command string)
+# PreToolUse hook (Bash): before `sui client publish` / `sui client upgrade`, remind Claude
+# that the package can be put through the sui-red-team skill first. Adds context only; it
+# does not decide whether the command runs.
 
-cmd="${TOOL_INPUT_COMMAND:-}"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
-if echo "$cmd" | grep -qE 'sui client (publish|upgrade)'; then
-  echo "WARN: Deploy operation detected. Consider running /sui-red-team before deploying to catch vulnerabilities."
+cmd=$(hook_input_field '.tool_input.command') || exit 1
+[[ -n "$cmd" ]] || exit 0
+
+if sui_client_runs "$cmd" 'publish|upgrade'; then
+  emit_context PreToolUse "Deploy operation detected (sui client publish/upgrade). If this package has not been through adversarial testing yet, consider running the sui-red-team skill before deploying."
 fi
 
 exit 0

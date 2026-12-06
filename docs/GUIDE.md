@@ -545,7 +545,7 @@ Built-in MCP server (`mcp-server/`) provides 14 tools for on-chain data queries 
 | `sui_wallet_call` | Call Move function |
 | `sui_wallet_publish` | Publish Move package |
 
-**Security model:** Wallet tools use dry-run → `PENDING_APPROVAL` → execute flow. The `tx-approval-guard` hook catches any attempt to bypass MCP wallet tools via direct CLI.
+**Security model:** Wallet tools use dry-run → `PENDING_APPROVAL` → execute flow. The `tx-approval-guard` hook asks for confirmation before a direct `sui client` signing command runs. It reads the command text, so it is a reminder, not a sandbox.
 
 ### Configuration
 
@@ -561,22 +561,22 @@ Automatic verification hooks in `hooks/hooks.json`.
 
 | Hook | Trigger | Purpose |
 |------|---------|---------|
-| `gas-budget-guard` | `Bash` with `sui client publish` | Block abnormally large gas budgets |
-| `red-team-guard` | `Bash` with deploy/publish/upgrade | Suggest red-team testing before deploy |
-| `tx-approval-guard` | `Bash` with `sui client` tx commands | Warn when bypassing MCP wallet tools |
+| `gas-budget-guard` | `Bash` with `sui client publish` / `upgrade` and `--gas-budget` of 10 SUI or more | Ask for confirmation before the command runs |
+| `red-team-guard` | `Bash` with `sui client publish` / `upgrade` | Remind Claude that the `sui-red-team` skill can be run first |
+| `tx-approval-guard` | `Bash` with a `sui client` command that signs or broadcasts (`publish`, `upgrade`, `call`, `ptb`, `transfer*`, `pay*`, `send-funds`, ...) | Ask for confirmation; `--dry-run`, `--dev-inspect`, `--preview` and `--serialize-unsigned-transaction` pass without a question |
 
 ### UserPromptSubmit Hook (1)
 
 | Hook | Trigger | Purpose |
 |------|---------|---------|
-| `mainnet-guard` | User mentions mainnet publish/upgrade/deploy | Warn about mainnet operations |
+| `mainnet-guard` | Prompt mentions mainnet together with publish/upgrade/deploy/migrate (English) | Add a pre-flight checklist to Claude's context |
 
 ### PostToolUse Hooks (2)
 
 | Hook | Trigger | Purpose |
 |------|---------|---------|
-| `move-lint` | `Edit`/`Write` on `.move` files | Auto-verify Move syntax |
-| `jsonrpc-warn` | `Edit`/`Write` on `.ts`/`.js` files | Warn about removed JSON-RPC patterns |
+| `move-lint` | `Edit`/`Write` on `.move` files | Run `sui move build --test` on the owning package; on failure, give Claude the compiler output |
+| `jsonrpc-warn` | `Edit`/`Write` on `.ts`/`.tsx`/`.js` files | Tell Claude which lines use removed JSON-RPC calls |
 
 ### SessionStart Hook (1)
 
@@ -591,6 +591,14 @@ Automatic verification hooks in `hooks/hooks.json`.
 | `test-reminder` | Session ends | Remind to run tests if .move files were modified |
 
 **Configuration:** `hooks/hooks.json` — all hook scripts in `scripts/hooks/`
+
+**Requirements and limits:**
+
+- The hook scripts need `bash` and `jq`. Without `jq` a hook reports an error, does nothing, and does not block the tool call. Shells without `bash` (PowerShell-only Windows) are not supported.
+- The Bash guards read the text of the command. A transaction started through a shell variable, an alias, a function or a script file is not seen, and neither is one whose words only appear after the shell has run something (`$'\x70ublish'`, `pub{l,x}ish`, a glob, base64), and `echo "sui client publish"` gets a question it did not need. Detection looks for the words `sui`, `client` and a subcommand in that order, on one line or spread over a multi-line command, so `sui client objects | grep transfer` is asked too, and so is a script that runs `sui client gas` and mentions `publish` further down. A budget passed as a variable (`--gas-budget $BUDGET`) is not checked.
+- A simulation flag only skips the question when the line can be read exactly: plain words, `$NAME` variables, simple quoted strings, output redirections, and `;`, `&&`, `|` between commands. `sudo sui client publish --dry-run`, `bash -c "sui client publish --dry-run"`, a command substitution, a here-string or a trailing comment are asked anyway.
+- Where nobody can answer a confirmation (`claude -p`, background agents), Claude Code treats the question as a denial and shows Claude the reason. Use the MCP wallet tools or `--dry-run` there.
+- `move-lint` runs a real build after each `.move` edit: it writes `build/`, may update `Move.lock`, may fetch dependencies, and is cancelled after 120 seconds. It stays off until the sui client is configured (`~/.sui/sui_config/client.yaml`, or `$SUI_CONFIG_DIR/client.yaml`).
 
 ---
 
@@ -865,6 +873,11 @@ Use gas reports and profiling for optimization.
 Check hooks configuration:
 ```bash
 cat ~/.claude/plugins/sui-dev-agents/hooks/hooks.json
+```
+
+The hook scripts need `jq`. Without it each hook reports an error and does nothing:
+```bash
+jq --version
 ```
 
 ### Rules Not Applied

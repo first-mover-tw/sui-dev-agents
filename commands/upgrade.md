@@ -51,6 +51,7 @@ When invoked, follow these steps:
      --upgrade-capability <upgrade-cap-id> \
      --gas-budget <amount>
    ```
+   The plugin's `tx-approval-guard` hook asks the user to confirm this command. There is no MCP tool for upgrades, so this step needs an interactive session.
 
 7. **Parse upgrade result**:
    - New package ID
