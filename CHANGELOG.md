@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.19.1] - 2026-12-06
+
+### Fixed
+- **The MCP server did not start for anyone who installed the plugin.** `.mcp.json` ran `mcp-server/dist/index.js`, but `dist/` and `node_modules/` are not in the repository, a plugin install runs no build, and no document asked for one. The plugin now ships `mcp-server/bundle/server.mjs`, one file with the server and all of its npm dependencies, and `.mcp.json` runs that. It needs Node.js 22 or newer on `PATH` and nothing else.
+- The server decided whether it was started directly by comparing file names. Any script whose name ended the same way and imported it got a stdio server attached to its own stdin, and on Windows the comparison never matched, so the server exited at once. It now compares whole paths (not tested on Windows).
+
+### Added
+- `npm run bundle` in `mcp-server/` (esbuild, pinned) builds the bundle and `THIRD-PARTY-NOTICES.txt` (the licence of each bundled package, and the copyright notices that exist only as comments in their source files); `mcp-server/package-lock.json` is now tracked so the build is reproducible.
+- CI job `check-mcp-bundle`: type-checks the MCP server (it was not type-checked in CI before), rebuilds the bundle from the lockfile and fails if the committed files differ by a byte. `scripts/ci/tests/mcp-bundle.test.mjs` runs the committed bundle alone in an empty directory and checks that it lists the 14 tools the source registers, does not start when imported, and starts through a symlink.
+
+### Changed
+- `npm run smoke` in `mcp-server/` rebuilds and exercises the shipped bundle instead of the `tsc` output.
+- The Node.js prerequisite is 22 (was 18) in the README and the Claude Code platform guide: `@mysten/sui` 3.x declares it.
+- `docs/GUIDE.md` no longer tells you to copy the plugin's `.mcp.json` into a project; that copy could not start the server.
+
 ## [2.19.0] - 2026-12-06
 
 ### Fixed
