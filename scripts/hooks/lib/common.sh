@@ -15,6 +15,16 @@ export LC_ALL=C
 HOOK_NAME=${0##*/}
 HOOK_NAME=${HOOK_NAME%.sh}
 
+# hook_require_jq
+# Returns 1 with a message on stderr when jq is missing. For hooks that write
+# JSON but read nothing from stdin.
+hook_require_jq() {
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "sui-dev-agents ${HOOK_NAME}: jq not found on PATH, hook skipped (install jq to enable it)" >&2
+    return 1
+  fi
+}
+
 # hook_input_field <jq-path>
 # Prints the field from the JSON on stdin; prints nothing when it is absent.
 # Returns 1 with a message on stderr when jq is missing or stdin is not JSON
@@ -23,10 +33,7 @@ HOOK_NAME=${HOOK_NAME%.sh}
 # hook error and carries on, so a hook that cannot read its input is visible
 # without blocking the user's tool call. (Exit 2 would block it.)
 hook_input_field() {
-  if ! command -v jq >/dev/null 2>&1; then
-    echo "sui-dev-agents ${HOOK_NAME}: jq not found on PATH, hook skipped (install jq to enable it)" >&2
-    return 1
-  fi
+  hook_require_jq || return 1
   local input value
   input=$(cat)
   # (A regex test, not ${input//...}: pattern substitution in bash 3.2, the
@@ -153,6 +160,9 @@ SAFE_CHARS='A-Za-z0-9_@%+=:,./~-'
 #   5. Each piece that is a transaction must start with sui itself, after
 #      optional VAR=value words (not `sudo sui ...`, not `echo sui ...`), have
 #      no bare `--` (it ends option parsing), and have the flag as a word.
+#      The word right after `--publish` or `--upgrade` does not count: those
+#      `sui client ptb` options take it as a path, whatever it looks like, so
+#      `ptb --publish --dry-run` publishes the directory named `--dry-run`.
 #   6. At least one piece must be a transaction: if none is, it was hidden in
 #      something replaced in step 2.
 plain_sui_calls_have_flag() {
@@ -170,6 +180,7 @@ plain_sui_calls_have_flag() {
     grep -qiE "$(sui_tx_regex "$subs")" <<<"$part" || continue
     found=1
     grep -qE "^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]+)*([${SAFE_CHARS}]*/)?sui[[:blank:]]+client[[:blank:]]" <<<"$part" || return 1
+    part=$(sed -E 's/(^|[[:blank:]])--(publish|upgrade)[[:blank:]]+[^[:blank:]]+/ /g' <<<"$part")
     if grep -qE '(^|[[:blank:]])--([[:blank:]]|$)' <<<"$part"; then
       return 1
     fi
@@ -192,4 +203,11 @@ emit_pretool_ask() {
 emit_context() {
   jq -cn --arg event "$1" --arg text "$2" \
     '{hookSpecificOutput: {hookEventName: $event, additionalContext: $text}}'
+}
+
+# emit_system_message <text>
+# Shows a warning to the user. For events whose plain stdout reaches nobody
+# (Stop) when the message is for the person, not an instruction for Claude.
+emit_system_message() {
+  jq -cn --arg text "$1" '{systemMessage: $text}'
 }

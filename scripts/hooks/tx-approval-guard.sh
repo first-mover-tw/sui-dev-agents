@@ -9,8 +9,9 @@ set -euo pipefail
 # In a run with nobody to answer (claude -p, a background agent) Claude Code turns the
 # question into a denial and shows Claude the reason.
 #
-# Simulations pass without a question: --dry-run, --dev-inspect, --preview and
-# --serialize-unsigned-transaction, when the line is made only of plain words, simple
+# Simulations and help pass without a question: --dry-run, --dev-inspect, --preview,
+# --serialize-unsigned-transaction, --help and -h (these subcommands print their help and
+# exit, whatever else is on the line; checked on sui 1.85.2), when the line is made only of plain words, simple
 # variables, simple quoted strings and simple redirections, and every `sui client`
 # transaction on it is its own command with the flag as an argument (see
 # plain_sui_calls_have_flag). Anything less clear asks.
@@ -22,7 +23,7 @@ set -euo pipefail
 
 # Every `sui client` subcommand that signs or broadcasts (sui 1.85.2).
 TX_SUBCOMMANDS='publish|upgrade|call|ptb|transfer|transfer-sui|pay|pay-sui|pay-all-sui|send-funds|merge-coin|split-coin|party-transfer|serialized-tx|serialized-tx-kind|execute-signed-tx|execute-combined-signed-tx|test-publish|test-upgrade'
-SIMULATION_FLAGS='--dry-run|--dev-inspect|--preview|--serialize-unsigned-transaction'
+SIMULATION_FLAGS='--dry-run|--dev-inspect|--preview|--serialize-unsigned-transaction|--help|-h'
 
 cmd=$(hook_input_field '.tool_input.command') || exit 1
 [[ -n "$cmd" ]] || exit 0

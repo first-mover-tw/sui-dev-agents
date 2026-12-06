@@ -68,7 +68,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/test-reminder.sh",
-            "description": "Remind to run tests if .move files were modified"
+            "description": "Remind the user to run tests if .move files were modified"
           }
         ]
       }

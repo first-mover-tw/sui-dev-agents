@@ -302,6 +302,14 @@ test("tx-approval-guard lets simulations through", () => {
     "sui client call --package 0x2 --module m --function f --dev-inspect",
     "sui client ptb --move-call 0x2::m::f --preview",
     "sui client publish --serialize-unsigned-transaction",
+    // help prints and exits, whatever else is on the line
+    "sui client publish --help",
+    "sui client publish --gas-budget 2000000000 --help",
+    "sui client call --package 0x2 --module m --function f -h",
+    "sui client ptb -h",
+    "sui client ptb --publish ./pkg --dry-run",
+    "sui client ptb --move-call 0x2::m::f --publish ./pkg --preview",
+    "sui client ptb --publish --dry-run --dry-run",
     "sui client serialized-tx AAAA --dry-run",
     `sui client call --package 0x2 --module m --function f --args "hello world" 'x' --dry-run`,
     "sui client publish --dry-run 2>&1 | tee out.log",
@@ -415,6 +423,17 @@ test("tx-approval-guard: a simulation flag that the shell does not pass to sui d
     `sui client call --package 0x2 --module m --function f --args "it's fine" --dry-run`,
     "echo 測試 && sui client publish --dry-run",
     "sui client publish --dry-run $1",
+    // help for something else on the line is not help for the transaction
+    "sui client publish --gas-budget 2000000000 ; sui --help",
+    "sui client publish --gas-budget 2000000000 | grep -h x",
+    'sui client call --package 0x2 --module m --function f --args "-h"',
+    "sui client publish --helpful",
+    // ptb's --publish and --upgrade take the next word as a path, even this one
+    "sui client ptb --publish -h --gas-budget 100000000",
+    "sui client ptb --publish --help",
+    "sui client ptb --upgrade -h --gas-budget 100000000",
+    "sui client ptb --publish --dry-run --gas-budget 100000000",
+    "sui client ptb --split-coins gas [1] --upgrade --preview",
     "sui client publish --dry-run *",
     // `>&word` with a non-numeric word is a file name; the flag is part of it
     "sui client call --package 0x2 --module m --function f >&1--dry-run",
@@ -669,6 +688,71 @@ test("move-lint does not run sui before the client is configured", () => {
     assert.equal(f.calls().length, 1);
   } finally {
     f.cleanup();
+  }
+});
+
+// ---------------------------------------------------------------- test-reminder
+
+// A git repository with one committed .move file. /usr/bin goes first on PATH
+// for git: a developer machine can have a broken git earlier on it.
+function gitFixture() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "test-reminder-")));
+  const env = { ...process.env, PATH: `/usr/bin:${process.env.PATH}` };
+  const git = (...args) => {
+    const r = spawnSync("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=t", ...args], { cwd: dir, env, encoding: "utf8" });
+    assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`);
+  };
+  fs.mkdirSync(path.join(dir, "sources"));
+  fs.writeFileSync(path.join(dir, "sources", "a.move"), "module a::a;\n");
+  fs.writeFileSync(path.join(dir, "notes.md"), "notes\n");
+  git("init", "-q", ".");
+  git("add", "sources/a.move", "notes.md");
+  git("commit", "-q", "-m", "init");
+  return { dir, opts: { cwd: dir, env: { PATH: env.PATH } }, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+const stop = { hook_event_name: "Stop", stop_hook_active: false };
+
+test("test-reminder shows the user a reminder when .move files differ from HEAD", () => {
+  const f = gitFixture();
+  try {
+    fs.appendFileSync(path.join(f.dir, "sources", "a.move"), "// edit\n");
+    const r = run("test-reminder.sh", stop, f.opts);
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.json, `stdout is not JSON: ${JSON.stringify(r.stdout)}`);
+    assert.match(r.json.systemMessage, /sui move test/);
+    assert.match(r.json.systemMessage, /sources\/a\.move/);
+    // a note for the person: nothing that makes Claude keep working
+    assert.equal(r.json.decision, undefined);
+    assert.equal(r.json.hookSpecificOutput, undefined);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("test-reminder stays quiet when no .move file changed, outside git, and fails loudly without jq", () => {
+  const f = gitFixture();
+  try {
+    assertSilent(run("test-reminder.sh", stop, f.opts), "clean tree");
+    fs.appendFileSync(path.join(f.dir, "notes.md"), "more\n");
+    assertSilent(run("test-reminder.sh", stop, f.opts), "only a non-Move file changed");
+    fs.appendFileSync(path.join(f.dir, "sources", "a.move"), "// edit\n");
+    const noJq = toolbox(TOOLS.filter((t) => t !== "jq"));
+    try {
+      const r = run("test-reminder.sh", stop, { cwd: f.dir, pathDir: noJq });
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, /jq/);
+      assert.equal(r.stdout, "");
+    } finally {
+      fs.rmSync(noJq, { recursive: true, force: true });
+    }
+  } finally {
+    f.cleanup();
+  }
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), "not-a-repo-"));
+  try {
+    assertSilent(run("test-reminder.sh", stop, { cwd: plain, env: { PATH: `/usr/bin:${process.env.PATH}` } }), "not a git repository");
+  } finally {
+    fs.rmSync(plain, { recursive: true, force: true });
   }
 });
 
