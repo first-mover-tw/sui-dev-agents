@@ -563,7 +563,7 @@ Automatic verification hooks in `hooks/hooks.json`.
 |------|---------|---------|
 | `gas-budget-guard` | `Bash` with `sui client publish` / `upgrade` and `--gas-budget` of 10 SUI or more | Ask for confirmation before the command runs |
 | `red-team-guard` | `Bash` with `sui client publish` / `upgrade` | Remind Claude that the `sui-red-team` skill can be run first |
-| `tx-approval-guard` | `Bash` with a `sui client` command that signs or broadcasts (`publish`, `upgrade`, `call`, `ptb`, `transfer*`, `pay*`, `send-funds`, ...) | Ask for confirmation; `--dry-run`, `--dev-inspect`, `--preview` and `--serialize-unsigned-transaction` pass without a question |
+| `tx-approval-guard` | `Bash` with a `sui client` command that signs or broadcasts (`publish`, `upgrade`, `call`, `ptb`, `transfer*`, `pay*`, `send-funds`, ...) | Ask for confirmation; `--dry-run`, `--dev-inspect`, `--preview`, `--serialize-unsigned-transaction`, `--help` and `-h` pass without a question |
 
 ### UserPromptSubmit Hook (1)
 
@@ -588,7 +588,7 @@ Automatic verification hooks in `hooks/hooks.json`.
 
 | Hook | Trigger | Purpose |
 |------|---------|---------|
-| `test-reminder` | Session ends | Remind to run tests if .move files were modified |
+| `test-reminder` | Claude finishes a turn | Show the user a reminder to run tests if `.move` files differ from `HEAD` |
 
 **Configuration:** `hooks/hooks.json` — all hook scripts in `scripts/hooks/`
 
