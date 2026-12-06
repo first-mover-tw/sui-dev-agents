@@ -10,7 +10,6 @@ docs/superpowers/
 .worktrees/
 deepbook-code-tab.png
 tasks/
-mcp-server/package-lock.json
 mcp-server/pnpm-lock.yaml
 landing/ws-resources.json
 description-optimization-workspace/

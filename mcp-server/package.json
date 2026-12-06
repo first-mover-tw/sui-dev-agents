@@ -3,12 +3,13 @@
   "version": "1.0.0",
   "description": "SUI blockchain MCP server for Claude Code - query tools + agent wallet",
   "type": "module",
-  "main": "dist/index.js",
+  "main": "bundle/server.mjs",
   "scripts": {
     "build": "tsc",
-    "start": "node dist/index.js",
+    "bundle": "node scripts/bundle.mjs",
+    "start": "node bundle/server.mjs",
     "dev": "tsc --watch",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/bundle.mjs && node scripts/smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
@@ -18,6 +19,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "esbuild": "0.28.2",
     "typescript": "^5.7.0"
   }
 }

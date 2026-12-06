@@ -1,8 +1,10 @@
-// Smoke test: spins up the MCP server in-process and calls every tool once (testnet).
+// Smoke test: loads the bundle the plugin ships (bundle/server.mjs), spins up the MCP
+// server in-process and calls every tool once (testnet). `npm run smoke` rebuilds the
+// bundle first, so it never reports on a stale one.
 // Wallet execution tools stop at simulate — nothing is submitted on-chain.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createServer } from '../dist/index.js';
+import { createServer } from '../bundle/server.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 

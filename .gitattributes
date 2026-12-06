@@ -1,0 +1,3 @@
+# Built by `npm run bundle` in mcp-server/. -text: CI compares these files byte for byte
+# with a fresh build, so git must not rewrite their line endings. Collapsed in GitHub diffs.
+mcp-server/bundle/** -text linguist-generated=true
