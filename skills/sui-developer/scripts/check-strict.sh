@@ -27,11 +27,12 @@ echo ""
 # Check 7: Gas optimization analysis
 echo "7️⃣ Analyzing gas usage..."
 
-# Profile gas costs
-if sui move build --test --gas-profile > gas_profile.txt 2>&1; then
+# Per-test gas from the unit-test meter: compare tests with each other, not with on-chain
+# fees. For what a transaction really costs, dry-run it.
+if sui move test --statistics > gas_profile.txt 2>&1; then
     cat gas_profile.txt
 else
-    echo "ℹ️  Gas profiling not available"
+    echo "ℹ️  sui move test --statistics failed; see gas_profile.txt"
 fi
 
 # Identify expensive operations
