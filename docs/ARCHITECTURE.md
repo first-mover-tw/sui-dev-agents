@@ -306,11 +306,11 @@ User writes code → Claude applies rules → Code generated
 
 **Tools:** 10 query tools + 4 wallet tools (14 total)
 
-**Transport:** stdio, auto-loaded via `plugin.json` → `.mcp.json`
+**Transport:** stdio, loaded automatically from the plugin's `.mcp.json`
 
 **Architecture (single gRPC client):**
 ```
-Claude Code → MCP Protocol (stdio) → mcp-server/dist/index.js
+Claude Code → MCP Protocol (stdio) → mcp-server/bundle/server.mjs
                                           ↓
                                     SuiGrpcClient
                                           ↓
@@ -392,8 +392,10 @@ sui-dev-agents/
 │   │   ├── index.ts                   # Server entry, 14 tools
 │   │   ├── client.ts                  # SuiGrpcClient wrapper
 │   │   └── tools/                     # Tool implementations
-│   ├── dist/                          # Compiled output
+│   ├── bundle/                        # What the plugin runs: server.mjs (built, committed)
+│   ├── scripts/                       # bundle.mjs (build), smoke.mjs
 │   ├── package.json
+│   ├── package-lock.json
 │   └── tsconfig.json
 │
 ├── hooks/

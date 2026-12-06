@@ -519,7 +519,7 @@ Task({
 
 ### Overview
 
-Built-in MCP server (`mcp-server/`) provides 14 tools for on-chain data queries and wallet operations. Uses a single **gRPC client** (`SuiGrpcClient`, `@mysten/sui` SDK v3) for all tools — gRPC-only; the earlier JSON-RPC path has been removed. All responses use `safeStringify` for consistent BigInt handling.
+Built-in MCP server (`mcp-server/`) provides 14 tools for on-chain data queries and wallet operations. It ships as one prebuilt file, `mcp-server/bundle/server.mjs`, so there is nothing to install: it needs only Node.js 22 or newer on `PATH`. Uses a single **gRPC client** (`SuiGrpcClient`, `@mysten/sui` SDK v3) for all tools — gRPC-only; the earlier JSON-RPC path has been removed. All responses use `safeStringify` for consistent BigInt handling.
 
 ### Query Tools (10)
 
@@ -658,13 +658,13 @@ Rules are automatically applied by Claude in all SUI projects. They provide:
 
 ### MCP Server (`.mcp.json` + `mcp-server/`)
 
-Built-in MCP server with 14 gRPC tools. Auto-loaded via plugin `mcpServers` field.
+Built-in MCP server with 14 gRPC tools. Loaded automatically from the plugin's `.mcp.json`.
 
-**Custom setup (optional):**
+The plugin runs `mcp-server/bundle/server.mjs`, a single file built from `mcp-server/src/` with all of its npm dependencies inside (their licences are in `THIRD-PARTY-NOTICES.txt` next to it). After changing the source or a dependency, rebuild and commit it:
 ```bash
-cp ~/.claude/plugins/sui-dev-agents/.mcp.json ./
-# Edit to add project-specific MCP servers
+cd mcp-server && npm ci && npm run bundle
 ```
+CI rebuilds the bundle and fails if the committed file differs. The bundle carries the dependency versions in `mcp-server/package-lock.json`; an SDK or MCP security fix reaches users only when the bundle is rebuilt and released.
 
 ### LSP Configuration (`.lsp.json`)
 
