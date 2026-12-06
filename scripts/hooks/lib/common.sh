@@ -1,0 +1,195 @@
+# Shared helpers for the plugin hooks. Sourced by the scripts one level up.
+#
+# Claude Code gives a command hook its input as a single JSON object on stdin
+# (.tool_input.command, .tool_input.file_path, .prompt, ...). It sets no
+# environment variables carrying the tool input or the prompt. A hook that
+# reads the wrong channel gets an empty string, matches nothing and exits 0, which is
+# indistinguishable from "nothing to report" -- so every hook reads its input
+# through hook_input_field, and scripts/ci/tests/hooks.test.mjs feeds each one
+# real stdin JSON.
+
+# Byte-wise text tools: the same character classes on macOS and Linux, and no
+# "illegal byte sequence" failure on unusual input.
+export LC_ALL=C
+
+HOOK_NAME=${0##*/}
+HOOK_NAME=${HOOK_NAME%.sh}
+
+# hook_input_field <jq-path>
+# Prints the field from the JSON on stdin; prints nothing when it is absent.
+# Returns 1 with a message on stderr when jq is missing or stdin is not JSON
+# (empty stdin included: Claude Code always sends an object).
+# Callers exit 1 on that: Claude Code reports a non-zero exit other than 2 as a
+# hook error and carries on, so a hook that cannot read its input is visible
+# without blocking the user's tool call. (Exit 2 would block it.)
+hook_input_field() {
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "sui-dev-agents ${HOOK_NAME}: jq not found on PATH, hook skipped (install jq to enable it)" >&2
+    return 1
+  fi
+  local input value
+  input=$(cat)
+  # (A regex test, not ${input//...}: pattern substitution in bash 3.2, the
+  # /bin/bash on macOS, takes minutes on a 30 KB input.)
+  if ! [[ "$input" =~ [^[:space:]] ]] || ! value=$(jq -r "$1 // empty" 2>/dev/null <<<"$input"); then
+    echo "sui-dev-agents ${HOOK_NAME}: could not parse the hook input on stdin as JSON, hook skipped" >&2
+    return 1
+  fi
+  printf '%s' "$value"
+}
+
+# shell_unquote
+# Filter: removes quotes (with the `$` of `$'...'` and `$"..."`), backslashes
+# and `{ } ,` and lowercases, so that `"sui" client publish`,
+# `s\ui client publish`, `SUI client publish` (macOS file systems are
+# case-insensitive), `sui client pub$''lish`, `sui client {publish,}` and
+# `--gas-budget 1"0000000000"` read the way the shell will run them. Any other
+# `$` stays: `publish$X` must still end the word `publish`. Only used to
+# detect, never to exempt.
+shell_unquote() {
+  sed -e "s/[$]\\([\"']\\)/\\1/g" | tr -d "\"'\\\\{}," | tr 'A-Z' 'a-z'
+}
+
+# join_continuations
+# Filter: removes backslash-newline pairs, as the shell does before it reads a
+# command, so `pub\<newline>lish` is `publish` here too.
+join_continuations() {
+  sed -e ':a' -e '/\\$/{' -e '$!N' -e 's/\\\n//' -e 'ta' -e '}'
+}
+
+# The guards below do not parse shell. They follow two rules instead:
+#
+#   Detection is broad. A line is treated as a transaction when, with quotes and
+#   backslashes removed and case folded, it has the words sui ... client ...
+#   <subcommand> in that order, whatever stands between them. That sees
+#   `bash -c "sui client publish"`, `"sui" client publish`, `SUI client publish`,
+#   `$(command -v sui) client publish`, `sui client 2>&1 publish` and
+#   `sui client --client.config 'a;b.yaml' publish`. The cost is a question for
+#   `echo "sui client publish"` and for `sui client objects | grep transfer`.
+#
+#   Exemption is narrow. A simulation flag only counts when the whole line is
+#   made of things this file can read exactly (see plain_sui_calls_have_flag).
+#   Everything else asks.
+
+# sui_tx_regex <subcommand-alternation>
+sui_tx_regex() {
+  printf '%s' "sui[^[:space:]]*[[:space:]]+(.*[[:space:]])?client[[:space:]]+(.*[[:space:]])?(${1})([^[:alnum:]_-]|\$)"
+}
+
+# sui_client_runs <shell-command> <subcommand-alternation>
+# True when the command runs `sui client <subcommand>` by the detection rule.
+# The whole command is read as one line here, because a newline inside `$( )`,
+# backquotes or a quoted string does not end a command:
+# `sui client $(<newline>) publish` is one publish.
+sui_client_runs() {
+  local flat
+  flat=$(printf '%s\n' "$1" | join_continuations | shell_unquote | tr '\n' ' ')
+  grep -qE "$(sui_tx_regex "$2")" <<<"$flat"
+}
+
+# sui_client_lines <shell-command> <subcommand-alternation> [--rest]
+# Prints, unmodified, every line of the command (continuations joined) that
+# runs `sui client <subcommand>` by the detection rule above. Prints nothing
+# when the words only come together across lines; sui_client_runs is true for
+# those, and callers must not exempt them.
+#
+# With --rest, prints the command with exactly those lines emptied instead:
+# what a caller has not looked at yet.
+#
+# Lines are matched as one stream (line N of the unquoted copy is line N of the
+# original), not one process per line: a 2,000-line heredoc must cost
+# milliseconds. Text goes through variables, not `... | grep -q`: under
+# pipefail a writer killed by SIGPIPE would read as "no match".
+sui_client_lines() {
+  local joined plain numbers n
+  local -a script=()
+  joined=$(printf '%s\n' "$1" | join_continuations)
+  plain=$(shell_unquote <<<"$joined")
+  numbers=$(grep -nE "$(sui_tx_regex "$2")" <<<"$plain" | cut -d: -f1) || true
+  if [[ -z "$numbers" ]]; then
+    if [[ "${3:-}" == --rest ]]; then
+      printf '%s\n' "$joined"
+    fi
+    return 0
+  fi
+  if [[ "${3:-}" == --rest ]]; then
+    for n in $numbers; do
+      script+=(-e "${n}s/.*//")
+    done
+    sed "${script[@]}" <<<"$joined"
+  else
+    for n in $numbers; do
+      script+=(-e "${n}p")
+    done
+    sed -n "${script[@]}" <<<"$joined"
+  fi
+}
+
+# Characters a word may consist of for the exemption: nothing the shell treats
+# specially. (The hyphen is last so the set can sit inside a bracket.)
+SAFE_CHARS='A-Za-z0-9_@%+=:,./~-'
+
+# plain_sui_calls_have_flag <line> <flag-alternation> <subcommand-alternation>
+# True only when every `sui client <subcommand>` on the line is a plain call
+# that carries one of the flags. Used to let simulations (--dry-run and
+# friends) through, so it accepts a small grammar and refuses the rest:
+#
+#   1. A quoted string that mentions sui, client or a subcommand is refused
+#      (`bash -c "sui client publish"`, `"sui" client publish`).
+#   2. $NAME and ${NAME} become "_". So does a double-quoted string of safe
+#      characters and spaces, and a single-quoted string (literal in shell).
+#      A flag inside any of them is gone; text glued to them cannot become one
+#      (`"x"--dry-run` is `_--dry-run`).
+#   3. A simple output redirection goes away with its target (`> out.json`,
+#      `2>/dev/null`, `2>&1`, and so `> --dry-run`). `>&1--dry-run` is not
+#      one: the shell reads that as a file name, so it is left for rule 4.
+#   4. What is left may only be safe-character words, spaces, tabs and ; & |.
+#      (Not other white space: the shell does not split words at a vertical
+#      tab, form feed or carriage return, so `x<VT>--dry-run` is one word.)
+#      Anything else -- a quote that did not pair, a backslash, `$(`, a
+#      backquote, `${X:+...}`, `<`, braces, a comment -- is refused. With only
+#      words and separators left, cutting at ; & | is exactly what the shell
+#      does, so each flag belongs to the command it is written on.
+#   5. Each piece that is a transaction must start with sui itself, after
+#      optional VAR=value words (not `sudo sui ...`, not `echo sui ...`), have
+#      no bare `--` (it ends option parsing), and have the flag as a word.
+#   6. At least one piece must be a transaction: if none is, it was hidden in
+#      something replaced in step 2.
+plain_sui_calls_have_flag() {
+  local line=$1 flags=$2 subs=$3 bare part found=0
+  if grep -qiE "[\"'][^\"']*(sui|client|${subs})[^\"']*[\"']" <<<"$line"; then
+    return 1
+  fi
+  bare=$(printf '%s\n' "$line" | sed -E \
+    -e 's/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/_/g' \
+    -e "s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/_/g" \
+    -e 's/[[:blank:]][0-9]*>&[0-9]+([[:blank:];&|]|$)/ \1/g' \
+    -e "s/[[:blank:]][0-9]*>>?[[:blank:]]*[${SAFE_CHARS}]+/ /g")
+  grep -qE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare" || return 1
+  while IFS= read -r part; do
+    grep -qiE "$(sui_tx_regex "$subs")" <<<"$part" || continue
+    found=1
+    grep -qE "^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]+)*([${SAFE_CHARS}]*/)?sui[[:blank:]]+client[[:blank:]]" <<<"$part" || return 1
+    if grep -qE '(^|[[:blank:]])--([[:blank:]]|$)' <<<"$part"; then
+      return 1
+    fi
+    grep -qE "(^|[[:blank:]])(${flags})([[:blank:]]|\$)" <<<"$part" || return 1
+  done < <(tr ';&|' '\n\n\n' <<<"$bare")
+  [[ $found -eq 1 ]]
+}
+
+# emit_pretool_ask <reason>
+# PreToolUse: have Claude Code ask the user before the tool call runs. The
+# reason is shown in the permission prompt (and to Claude if the call is denied).
+emit_pretool_ask() {
+  jq -cn --arg reason "$1" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $reason}}'
+}
+
+# emit_context <hook-event-name> <text>
+# Adds text to Claude's context next to the tool result. Plain stdout from a
+# PreToolUse or PostToolUse hook does not reach Claude; this does.
+emit_context() {
+  jq -cn --arg event "$1" --arg text "$2" \
+    '{hookSpecificOutput: {hookEventName: $event, additionalContext: $text}}'
+}

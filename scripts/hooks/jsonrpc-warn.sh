@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# PostToolUse hook: Warn if JSON-RPC patterns detected in TS/JS files
+# PostToolUse hook (Edit|Write): after a .ts/.tsx/.js file is edited, tell Claude if it
+# contains raw JSON-RPC calls, with the matching lines.
+#
+# JSON-RPC method names are camelCase after the prefix (sui_getObject, suix_getBalance,
+# sui_executeTransactionBlock). The pattern requires that capital so snake_case names
+# such as this plugin's MCP tools (sui_get_object) do not match.
 
-f="${TOOL_INPUT_FILE_PATH:-}"
-if [[ "$f" == *.ts || "$f" == *.tsx || "$f" == *.js ]]; then
-  if grep -n 'jsonrpc.*2\.0\|sui_get\|suix_get\|sui_execute' "$f" 2>/dev/null; then
-    echo "WARNING: JSON-RPC usage detected. JSON-RPC is deprecated (permanent deactivation 2026-07-31; public endpoints shutting down July 2026). Use @mysten/sui SDK or gRPC instead."
-  fi
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+f=$(hook_input_field '.tool_input.file_path') || exit 1
+case "$f" in
+  *.ts | *.tsx | *.js) ;;
+  *) exit 0 ;;
+esac
+[[ -f "$f" ]] || exit 0
+
+hits=$(grep -m 10 -nE 'jsonrpc.*2\.0|(^|[^[:alnum:]_])suix?_[a-z]+[A-Z]' "$f" | cut -c1-200) || true
+if [[ -n "$hits" ]]; then
+  emit_context PostToolUse "JSON-RPC usage detected in $f. JSON-RPC has been removed: public fullnodes stopped serving it on 2026-07-31 and @mysten/sui 3.x has no working JSON-RPC client. Use SuiGrpcClient (@mysten/sui/grpc) or SuiGraphQLClient (@mysten/sui/graphql) instead. Matching lines:
+$hits"
 fi
 
 exit 0

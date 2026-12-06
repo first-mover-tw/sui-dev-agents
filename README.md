@@ -116,9 +116,11 @@ sui-supreme → sui-core-agent / sui-development-agent / sui-ecosystem-agent
 
 - **PreToolUse** — Gas budget guard, red-team reminder before deploy, tx-approval guard
 - **UserPromptSubmit** — Mainnet operation warning
-- **PostToolUse** — Auto-verify Move syntax, JSON-RPC warning (JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws, and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`)
+- **PostToolUse** — Build the Move package after `.move` edits and report compile errors, JSON-RPC warning (JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws, and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`)
 - **SessionStart** — Show active SUI network
 - **Stop** — Remind to run tests if .move files were modified
+
+Hook scripts need `bash` and `jq`. See [docs/GUIDE.md](docs/GUIDE.md#hooks) for what each one does and its limits.
 
 ## 🌐 Cross-Platform Usage
 

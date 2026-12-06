@@ -30,7 +30,7 @@ All tools follow **dry-run → approve → execute**:
 - **NEVER** execute without showing dry-run summary first
 - **ALWAYS** confirm network (testnet vs mainnet) before executing
 - **ALWAYS** prefer MCP wallet tools over direct `sui client` CLI
-- The `tx-approval-guard` hook warns on direct CLI signing attempts
+- The `tx-approval-guard` hook asks the user to confirm direct CLI signing commands (simulations such as `--dry-run` pass)
 
 ## When to Use This vs dApp Kit
 

@@ -77,7 +77,7 @@ sui client publish --gas-budget 2000000000
 ```
 Requires: security audit, multisig UpgradeCap transfer, rollback plan.
 
-> Why 2 SUI in every stage: P143 charges 1 SUI + 0.01 SUI per module + 0.01 SUI per dependency up front per publish/upgrade, on every network (see the top of this file). The bundled `gas-budget-guard` hook is configured to flag `sui client publish` budgets of 10 SUI or more (11+ digits).
+> Why 2 SUI in every stage: P143 charges 1 SUI + 0.01 SUI per module + 0.01 SUI per dependency up front per publish/upgrade, on every network (see the top of this file). The bundled `gas-budget-guard` hook asks for confirmation when a `sui client publish` or `upgrade` budget is 10 SUI or more (11+ digits).
 
 ## Upgrade Management
 

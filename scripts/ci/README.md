@@ -15,6 +15,7 @@ Run any of them locally before pushing:
 ```bash
 bash scripts/ci/check-skill-consistency.sh   # SKILL_CONSISTENCY_ROOT=<dir> scans <dir>/skills + <dir>/rules
 node --test scripts/ci/tests/check-skill-consistency.test.mjs
+node --test scripts/ci/tests/hooks.test.mjs  # plugin hooks in scripts/hooks, fed stdin JSON; needs jq
 bash scripts/ci/check-snippets.sh
 node --test scripts/ci/tests/check-skip-imports.test.mjs
 bash scripts/ci/check-compat-matrix.sh

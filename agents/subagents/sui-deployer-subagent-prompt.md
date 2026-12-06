@@ -26,4 +26,4 @@ When deploying packages, prefer using the `sui_wallet_publish` MCP tool which pr
 
 Flow: call `sui_wallet_publish` → review dry-run summary → user approves → execute the provided command.
 
-The `tx-approval-guard` hook will warn if direct `sui client publish` is used without going through MCP wallet tools.
+The `tx-approval-guard` hook asks the user to confirm when `sui client publish` is run directly instead of through the MCP wallet tools.

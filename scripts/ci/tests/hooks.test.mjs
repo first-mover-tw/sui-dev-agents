@@ -1,0 +1,757 @@
+// Behaviour tests for the plugin hooks in scripts/hooks/.
+//
+// Claude Code hands a command hook its input as one JSON object on stdin and
+// nothing else: there are no TOOL_INPUT_* or PROMPT environment variables. A
+// hook that reads the wrong channel sees an empty string, matches nothing, and
+// exits 0 -- which looks exactly like "nothing to report". These tests feed
+// each script the JSON it gets in production so that failure mode cannot come
+// back unnoticed.
+//
+// Run: node --test scripts/ci/tests/hooks.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.join(HERE, "..", "..", "..");
+// HOOKS_DIR points the tests at a copy of the scripts (used to check that each
+// test fails when the behaviour it covers is broken on purpose).
+const HOOKS = process.env.HOOKS_DIR ?? path.join(REPO, "scripts", "hooks");
+
+const which = (name) => {
+  const r = spawnSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+};
+const BASH = which("bash");
+
+// A PATH that holds exactly the named tools, so a test can take `jq` or `sui`
+// away without touching the machine.
+const TOOLS = ["cat", "grep", "sed", "tr", "cut", "dirname", "tail", "head", "jq"];
+function toolbox(names, extra = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-toolbox-"));
+  for (const n of names) {
+    const real = which(n);
+    assert.ok(real, `test machine is missing ${n}`);
+    fs.symlinkSync(real, path.join(dir, n));
+  }
+  for (const [name, body] of Object.entries(extra)) {
+    fs.writeFileSync(path.join(dir, name), body, { mode: 0o755 });
+  }
+  return dir;
+}
+
+function run(script, input, { env = {}, pathDir, cwd } = {}) {
+  const childEnv = { ...process.env, ...env };
+  // The variables the old scripts read. Never set by Claude Code; cleared here
+  // so a leftover in the developer's shell cannot make a dead hook look alive.
+  for (const k of ["TOOL_INPUT_COMMAND", "TOOL_INPUT_FILE_PATH", "PROMPT"]) {
+    if (!(k in env)) delete childEnv[k];
+  }
+  if (pathDir) childEnv.PATH = pathDir;
+  const r = spawnSync(BASH, [path.join(HOOKS, script)], {
+    input: typeof input === "string" ? input : JSON.stringify(input),
+    env: childEnv,
+    cwd,
+    encoding: "utf8",
+  });
+  let json = null;
+  try {
+    json = JSON.parse(r.stdout);
+  } catch {
+    /* not every hook prints JSON */
+  }
+  const out = json?.hookSpecificOutput ?? {};
+  return {
+    code: r.status,
+    stdout: r.stdout,
+    stderr: r.stderr,
+    json,
+    event: out.hookEventName,
+    decision: out.permissionDecision,
+    reason: out.permissionDecisionReason,
+    context: out.additionalContext,
+  };
+}
+
+const bash = (command) => ({
+  hook_event_name: "PreToolUse",
+  tool_name: "Bash",
+  tool_input: { command, description: "test" },
+});
+const edit = (file_path) => ({
+  hook_event_name: "PostToolUse",
+  tool_name: "Write",
+  tool_input: { file_path, content: "" },
+});
+const prompt = (text) => ({ hook_event_name: "UserPromptSubmit", prompt: text });
+
+function assertSilent(r, label) {
+  assert.equal(r.code, 0, `${label}: exit ${r.code}, stderr: ${r.stderr}`);
+  assert.equal(r.stdout, "", `${label}: expected no output`);
+}
+function assertAsk(r, label) {
+  assert.equal(r.code, 0, `${label}: exit ${r.code}, stderr: ${r.stderr}`);
+  assert.ok(r.json, `${label}: stdout is not JSON: ${JSON.stringify(r.stdout)}`);
+  assert.equal(r.event, "PreToolUse", label);
+  assert.equal(r.decision, "ask", label);
+  assert.ok(r.reason && r.reason.length > 0, `${label}: no reason`);
+}
+
+const SCRIPTS = [
+  ["gas-budget-guard.sh", bash("sui client publish --gas-budget 99999999999")],
+  ["red-team-guard.sh", bash("sui client publish --gas-budget 2000000000")],
+  ["tx-approval-guard.sh", bash("sui client publish --gas-budget 2000000000")],
+  ["mainnet-guard.sh", prompt("publish this to mainnet")],
+  ["move-lint.sh", edit("/nonexistent/sources/a.move")],
+  ["jsonrpc-warn.sh", edit("/nonexistent/a.ts")],
+];
+
+// ---------------------------------------------------------------- input channel
+
+test("no hook script reads the environment variables Claude Code never sets", () => {
+  const offenders = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/TOOL_INPUT_|\$\{?PROMPT\b/.test(fs.readFileSync(p, "utf8"))) offenders.push(p);
+    }
+  };
+  walk(HOOKS);
+  assert.deepEqual(offenders, []);
+});
+
+test("every script hooks.json points at exists, and move-lint has a timeout", () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(REPO, "hooks", "hooks.json"), "utf8"));
+  const entries = Object.values(cfg.hooks).flat().flatMap((g) => g.hooks);
+  const scripted = entries.filter((h) => h.command.startsWith("${CLAUDE_PLUGIN_ROOT}/"));
+  assert.ok(scripted.length >= 6);
+  for (const h of scripted) {
+    const rel = h.command.replace("${CLAUDE_PLUGIN_ROOT}/", "");
+    assert.ok(fs.existsSync(path.join(REPO, rel)), `${rel} is missing`);
+  }
+  const lint = entries.find((h) => h.command.endsWith("/move-lint.sh"));
+  assert.equal(lint.timeout, 120);
+});
+
+test("a value in the old environment variables is ignored; stdin is the only input", () => {
+  const r = run("gas-budget-guard.sh", bash("ls"), {
+    env: { TOOL_INPUT_COMMAND: "sui client publish --gas-budget 99999999999" },
+  });
+  assertSilent(r, "gas-budget-guard with a stale env var");
+  const m = run("mainnet-guard.sh", prompt("hello"), { env: { PROMPT: "publish to mainnet" } });
+  assertSilent(m, "mainnet-guard with a stale env var");
+});
+
+// ---------------------------------------------------------------- failing loudly
+
+test("without jq every hook exits non-zero (never 2) and names jq on stderr", () => {
+  const dir = toolbox(TOOLS.filter((t) => t !== "jq"));
+  try {
+    for (const [script, input] of SCRIPTS) {
+      const r = run(script, input, { pathDir: dir });
+      assert.notEqual(r.code, 0, `${script} exited 0 without jq`);
+      assert.notEqual(r.code, 2, `${script} would block the tool call`);
+      assert.match(r.stderr, /jq/, `${script} stderr`);
+      assert.equal(r.stdout, "", `${script} stdout`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("unparseable stdin is a visible non-blocking error, not a block and not silence", () => {
+  for (const [script] of SCRIPTS) {
+    const r = run(script, "this is not json");
+    assert.equal(r.code, 1, `${script} exit code`);
+    assert.match(r.stderr, /hook input/, `${script} stderr`);
+    assert.equal(r.stdout, "", `${script} stdout`);
+  }
+});
+
+test("empty stdin is the same visible error: Claude Code always sends an object", () => {
+  for (const [script] of SCRIPTS) {
+    for (const input of ["", "  \n"]) {
+      const r = run(script, input);
+      assert.equal(r.code, 1, `${script} exit code for ${JSON.stringify(input)}`);
+      assert.match(r.stderr, /hook input/, `${script} stderr`);
+      assert.equal(r.stdout, "", `${script} stdout`);
+    }
+  }
+});
+
+test("JSON without the expected field is not an error", () => {
+  for (const [script] of SCRIPTS) {
+    assertSilent(run(script, { hook_event_name: "PreToolUse" }), script);
+    assertSilent(run(script, { tool_input: {} }), script);
+  }
+});
+
+// ---------------------------------------------------------------- gas-budget-guard
+
+test("gas-budget-guard asks at 10 SUI and above, for publish and upgrade", () => {
+  const asks = [
+    "sui client publish --gas-budget 10000000000",
+    "sui client publish --gas-budget=99999999999",
+    'sui client publish --gas-budget "20000000000"',
+    "sui client publish --gas-budget '20000000000'",
+    "sui client publish --gas-budget 010000000000",
+    "sui client publish ./pkg --gas-budget 50000000000 --json",
+    "sui client upgrade --upgrade-capability 0x1 --gas-budget 50000000000",
+    "cd pkg && sui client publish --gas-budget 50000000000",
+    "sui client upgrade \\\n  --upgrade-capability 0x1 \\\n  --gas-budget 50000000000",
+    "sui  client   publish   --gas-budget   50000000000",
+    "sui\tclient\tpublish\t--gas-budget\t50000000000",
+    "sui client test-publish --gas-budget 50000000000",
+    "sui client test-upgrade --gas-budget 50000000000",
+    // spellings the shell and the CLI both accept
+    "sui client publish --gas-budget +10000000000",
+    "sui client publish --gas-budget=+10000000000",
+    'sui client publish --gas-budget "+10000000000"',
+    'sui client publish --gas-budget 1"0000000000"',
+    "sui client publish --gas-budget '1''0000000000'",
+    "sui client publish --gas-budget 1\\0000000000",
+    "sui client publish --gas-budget 10000\\\n000000",
+    '"sui" client publish --gas-budget 50000000000',
+    "SUI client publish --gas-budget 50000000000",
+    // a separator between the subcommand and its budget must not hide the budget
+    "sui client publish 2>&1 --gas-budget 99999999999",
+    'sui client publish "./pkg & co" --gas-budget 99999999999',
+    'sui client publish --json "a;b" --gas-budget 99999999999',
+    "sui client publish --json 'a|b' --gas-budget 99999999999",
+    "sui client 2>&1 publish --gas-budget 99999999999",
+    "sui 2>&1 client publish --gas-budget 99999999999",
+    "sui client --client.config 'a;b.yaml' publish --gas-budget 99999999999",
+    "sui client pub$''lish --gas-budget 99999999999",
+    "sui client publish$NOPE --gas-budget 99999999999",
+    "sui client {publish,} --gas-budget 99999999999",
+    "sui client $(\n) publish --gas-budget 99999999999",
+    // ...so a large budget elsewhere on a publishing command line asks too
+    "sui client publish --gas-budget 2000000000 && othertool --gas-budget 99999999999",
+  ];
+  for (const c of asks) {
+    const r = run("gas-budget-guard.sh", bash(c));
+    assertAsk(r, c);
+    assert.match(r.reason, /10 SUI/, c);
+  }
+});
+
+test("gas-budget-guard stays quiet for budgets under 10 SUI and for other commands", () => {
+  const quiet = [
+    "sui client publish --gas-budget 2000000000",
+    "sui client publish --gas-budget 9999999999",
+    "sui client publish --gas-budget=2000000000",
+    "sui client publish --gas-budget 00000000002",
+    "sui client publish --gas-budget 00000000001",
+    "sui client call --package 0x2 --module m --function f --gas-budget 99999999999",
+    "sui client publish",
+    "sui move build",
+    "ls -la",
+    "othertool --gas-budget 99999999999",
+    "othertool --gas-budget 99999999999; sui client gas",
+    "sui client publish --gas-budget 2000000000 && othertool --gas-budget 9999999999",
+  ];
+  for (const c of quiet) assertSilent(run("gas-budget-guard.sh", bash(c)), c);
+});
+
+// ---------------------------------------------------------------- tx-approval-guard
+
+const TX_SUBCOMMANDS = [
+  "publish", "upgrade", "call", "ptb", "transfer", "transfer-sui", "pay", "pay-sui",
+  "pay-all-sui", "send-funds", "merge-coin", "split-coin", "party-transfer", "serialized-tx",
+  "serialized-tx-kind", "execute-signed-tx", "execute-combined-signed-tx", "test-publish",
+  "test-upgrade",
+];
+
+test("tx-approval-guard asks for every sui client subcommand that signs or broadcasts", () => {
+  for (const sub of TX_SUBCOMMANDS) {
+    const c = `sui client ${sub} --gas-budget 2000000000`;
+    const r = run("tx-approval-guard.sh", bash(c));
+    assertAsk(r, c);
+    assert.match(r.reason, /sui_wallet_/, c);
+  }
+});
+
+test("tx-approval-guard stays quiet for read-only commands", () => {
+  const quiet = [
+    "sui client gas",
+    "sui client objects",
+    "sui client active-env",
+    "sui client active-address",
+    "sui client balance",
+    "sui client switch --env testnet",
+    "sui client tx-block 0xabc",
+    "sui client object 0x5",
+    "sui client verify-source ./publish",
+    "sui client faucet",
+    "sui move build",
+    "sui move test",
+    "git status",
+  ];
+  for (const c of quiet) assertSilent(run("tx-approval-guard.sh", bash(c)), c);
+});
+
+test("tx-approval-guard lets simulations through", () => {
+  const quiet = [
+    "sui client publish --gas-budget 2000000000 --dry-run",
+    "sui client publish --dry-run --gas-budget 2000000000",
+    "sui client call --package 0x2 --module m --function f --dev-inspect",
+    "sui client ptb --move-call 0x2::m::f --preview",
+    "sui client publish --serialize-unsigned-transaction",
+    "sui client serialized-tx AAAA --dry-run",
+    `sui client call --package 0x2 --module m --function f --args "hello world" 'x' --dry-run`,
+    "sui client publish --dry-run 2>&1 | tee out.log",
+    "sui client publish --dry-run > out.json",
+    "sui client publish --dry-run 2>/dev/null",
+    "sui client call --package $PKG --module m --function f --dry-run",
+    "sui client call --package ${PKG} --module m --function f --dry-run",
+    "GAS=1 FOO=\"a b\" sui client publish --dry-run",
+    `sui client call --package 0x2 --module m --function f --args 'say "hi"' --dry-run`,
+    "/opt/homebrew/bin/sui client publish --dry-run",
+    "./sui client publish --dry-run",
+    "cd pkg && sui client publish --dry-run",
+    "cd pkg; sui client publish --dry-run | jq .",
+    "sui client publish --dry-run & wait",
+    "sui client publish --dry-run >> log.txt 2>&1",
+    'sui client publish --dry-run > "out file.json"',
+    "sui client publish --dry-run > $OUT",
+    "sui client publish --dry-run >&2",
+    "sui client publish --dry-run 2>&1; echo ok",
+    "sui client publish\t--dry-run\t2>&1",
+    "sui client publish --dry-run\nsui client call --package 0x2 --module m --function f --dry-run",
+    "cd pkg\nsui client publish --dry-run\necho ok",
+    "sui client gas\nsui client publish --dry-run\nsui client objects",
+    "$HOME/.local/bin/sui client publish --dry-run",
+    "sui client upgrade \\\n  --upgrade-capability 0x1 \\\n  --dry-run",
+  ];
+  for (const c of quiet) assertSilent(run("tx-approval-guard.sh", bash(c)), c);
+});
+
+test("tx-approval-guard: a simulation flag in another command does not exempt this one", () => {
+  const asks = [
+    "sui client publish --gas-budget 2000000000; echo --dry-run",
+    "sui client publish --gas-budget 2000000000 && echo done --dry-run",
+    "echo --dry-run | sui client publish --gas-budget 2000000000",
+    "sui client publish --gas-budget 2000000000\necho --dry-run",
+    "sui client publish --dry-run && sui client publish --gas-budget 2000000000",
+  ];
+  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+});
+
+test("tx-approval-guard: a simulation flag inside a quoted argument does not exempt", () => {
+  const base = "sui client call --package 0x2 --module m --function f --args";
+  const asks = [
+    `${base} "--dry-run"`,
+    `${base} "x --dry-run y"`,
+    `${base} 'x --dry-run y'`,
+    `${base} "a\\" --dry-run \\"b"`,
+    `${base} "x --dev-inspect y"`,
+    `${base} --dry-running`,
+    // a quoted string that itself holds a separator or a newline
+    `${base} "x --dry-run ; y"`,
+    `${base} "x --dry-run\ny"`,
+    `${base} 'x --dry-run | y'`,
+    // a comment is not a flag
+    "sui client publish --gas-budget 2000000000 # --dry-run",
+    // escaped quotes outside a string, and text glued to a string: the shell
+    // passes "--dry-run" (with quotes) and x--dry-run, neither is the flag
+    `${base} \\"--dry-run\\"`,
+    `${base} "x"--dry-run`,
+    `${base} 'x'--dry-run`,
+    // a backslash inside single quotes is literal, so these strings really do
+    // contain the flag text
+    `${base} 'a\\' 'x --dry-run y' 'b\\'`,
+    `${base} \\' 'x --dry-run y' \\'`,
+    `${base} 'C:\\dir\\' 'note: --dry-run was used'`,
+    // the other quote character inside a string must not re-pair the quotes
+    `${base} "a'b" 'x --dry-run y' "c'd"`,
+    `${base} 'a"b' "x --dry-run y" 'c"d'`,
+    `${base} \${X}--dry-run`,
+  ];
+  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+});
+
+test("tx-approval-guard: a simulation flag that the shell does not pass to sui does not exempt", () => {
+  const asks = [
+    // a redirection target, a here-string, an empty substitution
+    "sui client publish --gas-budget 5000000 > --dry-run",
+    "sui client publish --gas-budget 5000000 >> --dry-run",
+    "sui client publish --gas-budget 5000000 <<< --dry-run",
+    "sui client publish --gas-budget 5000000 2> --dry-run",
+    "sui client publish --gas-budget 5000000 $(: --dry-run)",
+    "sui client publish --gas-budget 5000000 `: --dry-run`",
+    "sui client publish --gas-budget 5000000 ${EMPTY:+ --dry-run }",
+    "sui client publish --gas-budget 5000000 $(: --dry-run )",
+    "sui client publish --gas-budget 5000000 `: --dry-run `",
+    "sui client publish --gas-budget 5000000 ${X:+${Y} --dry-run }",
+    // the flag belongs to another program
+    "bash -c 'sui client publish --gas-budget 5000000' --dry-run",
+    "echo $(sui client transfer-sui --to 0x1 --sui-coin-object-id 0x2 --gas-budget 1) --dry-run",
+    "echo $(sui client call --package 0x2 --module m --function f --dry-run)",
+    "echo --dry-run $(sui client publish --gas-budget 2000000000)",
+    'bash -c "sui client publish" --dry-run',
+    "sudo sui client publish --dry-run",
+    // after `--` nothing is an option
+    "sui client publish --gas-budget 5000000 -- --dry-run",
+    "{ sui client publish; } --dry-run",
+    // quotes nested inside an expansion that is itself quoted
+    `sui client call --package 0x2 --module m --function f --args "$(echo "a --dry-run b")"`,
+    'sui client call --package 0x2 --module m --function f --args "`echo "a --dry-run b"`"',
+    `sui client call --package 0x2 --module m --function f --args "\${X:-"a --dry-run b"}"`,
+    // a real simulation next to a transaction hidden in a string
+    'sui client publish --dry-run ; bash -c "sui client publish"',
+    'sui client "publish" --dry-run ; sui client 2>&1 publish',
+    "sui client publish --dry-run | xargs sui client publish",
+    "sui client publish --dry-run ; SUI client publish",
+    // the program is whatever the variable holds
+    "$SUI client publish --dry-run",
+    // anything this cannot read exactly is asked, simulation or not
+    "sui client publish --dry-run <<< x",
+    "sui client publish --dry-run # trailing comment",
+    `sui client call --package 0x2 --module m --function f --args "it's fine" --dry-run`,
+    "echo 測試 && sui client publish --dry-run",
+    "sui client publish --dry-run $1",
+    "sui client publish --dry-run *",
+    // `>&word` with a non-numeric word is a file name; the flag is part of it
+    "sui client call --package 0x2 --module m --function f >&1--dry-run",
+    "sui client publish >&2--dry-run",
+    "sui client ptb --move-call 0x2::m::f >&0--preview",
+    "sui client publish >&12--dry-run",
+    // the shell splits words at space, tab and newline only
+    "sui client call --package 0x2 --module m --function f --args hello\v--dry-run",
+    "sui client call --package 0x2 --module m --function f --args hello\f--dry-run",
+    "sui client call --package 0x2 --module m --function f --args hello\r--dry-run",
+    "sui client call --package 0x2 --module m --function f --args hello\v --dry-run\v x",
+  ];
+  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+});
+
+test("tx-approval-guard reads the command the way the shell will run it", () => {
+  const asks = [
+    '"sui" client publish --gas-budget 5000000',
+    'sui "client" publish',
+    'sui client "publish"',
+    "'sui' 'client' 'publish'",
+    "s\\ui client publish",
+    "sui client pub\\\nlish --gas-budget 5000000",
+    "sui cli\\\nent publish",
+    "SUI client publish",
+    "Sui Client Publish",
+    "$(command -v sui) client publish",
+    "`which sui` client call --package 0x2 --module m --function f",
+    "echo 測試 && sui client publish",
+    // a separator, or something that expands to nothing, between the words
+    "sui client 2>&1 publish --gas-budget 5000000",
+    "sui 2>&1 client publish",
+    "sui client --client.config 'a;b.yaml' publish",
+    "sui client ${X:+;} publish",
+    "sui client $(: ;) call --package 0x2 --module m --function f",
+    // spellings that are still the same word once the shell has expanded them
+    "sui client pub$''lish --gas-budget 5000000",
+    'sui client pub$""lish',
+    "sui client $'publish'",
+    "sui $'client' publish",
+    "sui cli$''ent publish",
+    "sui client {publish,} --gas-budget 5000000",
+    "sui client pub{,}lish",
+    // a newline that does not end the command
+    "sui client $(\n) publish --gas-budget 5000000",
+    "sui client `\n` call --package 0x2 --module m --function f",
+    'sui client --client.config "a\nb.yaml" publish',
+    // ...also when a real simulation stands on a line of its own next to it
+    "sui client publish --dry-run\nsui client $(\n) call --package 0x2 --module m --function f",
+    "sui client publish --dry-run\nsui client --client.config 'a\nb' call --package 0x2 --module m --function f",
+    'sui client --client.config "a\nb.yaml" publish\nsui client publish --dry-run',
+    "sui client $(\nsui client publish --dry-run\n) call --package 0x2 --module m --function f",
+    // a variable glued to the subcommand still ends the word
+    "sui client publish$NOPE --gas-budget 5000000",
+    "sui client publish${X}",
+    "sui client call$1 --package 0x2 --module m --function f",
+    // ...and such a command is never read for flags
+    'sui client --client.config "a\nb.yaml" publish\necho --dry-run',
+    'sui client --client.config "a\nb.yaml" publish --dry-run',
+    // a quote opened on an earlier line (here-doc text, a multi-line string)
+    "cat > notes.txt <<EOF\ndon't\nEOF\nsui client 2>&1 publish ; echo 'done'",
+    'echo "zzz\n" ; sui client 2>&1 call --args "a --dry-run b\nc"',
+  ];
+  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+});
+
+test("tx-approval-guard sees through wrappers, paths, flags and line continuations", () => {
+  const asks = [
+    'bash -c "sui client publish --gas-budget 2000000000"',
+    'bash -c "sui client publish"',
+    "echo $(sui client publish)",
+    "sui\tclient\tpublish",
+    "sui client --json --client.env mainnet upgrade --upgrade-capability 0x1",
+    "sh -c 'sui client call --package 0x2 --module m --function f'",
+    "/opt/homebrew/bin/sui client publish",
+    "cd pkg && sui client publish",
+    "sui client --client.config ./client.yaml publish",
+    "sui client \\\n  publish \\\n  --gas-budget 2000000000",
+    "sui  client   transfer-sui --to 0x1 --sui-coin-object-id 0x2",
+    "echo $(sui client pay-sui --recipients 0x1 --amounts 1 --input-coins 0x2)",
+  ];
+  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+});
+
+test("hook output stays valid JSON when the command has quotes, newlines and backslashes", () => {
+  const c = 'sui client call --args "he said \\"hi\\"" \'single\' \\\n  --gas-budget 99999999999\n# trailing\tcomment';
+  assertAsk(run("tx-approval-guard.sh", bash(c)), "tx-approval-guard");
+  const p = 'sui client publish --gas-budget 99999999999 --json "a\\\\b"\n';
+  assertAsk(run("gas-budget-guard.sh", bash(p)), "gas-budget-guard");
+  const r = run("red-team-guard.sh", bash(p));
+  assert.ok(r.json, "red-team-guard stdout is not JSON");
+});
+
+// ---------------------------------------------------------------- red-team-guard
+
+test("red-team-guard adds context before publish and upgrade without deciding permission", () => {
+  for (const c of ["sui client publish --gas-budget 2000000000", "sui client upgrade --upgrade-capability 0x1", "sui client $(\n) publish", "sui client pub$''lish"]) {
+    const r = run("red-team-guard.sh", bash(c));
+    assert.equal(r.code, 0, c);
+    assert.equal(r.event, "PreToolUse", c);
+    assert.match(r.context, /sui-red-team/, c);
+    assert.equal(r.decision, undefined, c);
+  }
+});
+
+test("red-team-guard stays quiet for everything else", () => {
+  for (const c of ["sui client call --package 0x2 --module m --function f", "sui move build", "ls"]) {
+    assertSilent(run("red-team-guard.sh", bash(c)), c);
+  }
+});
+
+// ---------------------------------------------------------------- mainnet-guard
+
+test("mainnet-guard prints its checklist when the prompt pairs mainnet with a deploy verb", () => {
+  for (const p of ["publish this to mainnet", "mainnet upgrade tonight", "Deploy the package on Mainnet please", "migrate to mainnet", "we are on mainnet now.\nplease publish the package", "I deployed it to mainnet yesterday", "upgrading on mainnet", "plan the mainnet migration"]) {
+    const r = run("mainnet-guard.sh", prompt(p));
+    assert.equal(r.code, 0, p);
+    assert.match(r.stdout, /MAINNET/, p);
+    assert.match(r.stdout, /Gas budget/, p);
+  }
+});
+
+test("mainnet-guard stays quiet otherwise", () => {
+  for (const p of ["what is mainnet?", "publish to testnet", "deploy the frontend", "the mainnet explorer is slow", ""]) {
+    assertSilent(run("mainnet-guard.sh", prompt(p)), JSON.stringify(p));
+  }
+});
+
+// ---------------------------------------------------------------- move-lint
+
+// A stand-in `sui` that records its arguments and fails when told to.
+function moveFixture() {
+  // The directory name has a space, a quote and a command substitution in it:
+  // the path must reach `sui` as one argument and never be evaluated.
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "move-lint-")));
+  const root = path.join(base, "it's a $(touch PWNED) dir");
+  fs.mkdirSync(root);
+  const log = path.join(base, "sui.log");
+  const failFlag = path.join(base, "fail");
+  const fake = `#!/bin/sh
+printf '%s\\n' "$*" >> "$SUI_FAKE_LOG"
+if [ -f "$SUI_FAKE_FAIL" ]; then
+  i=1; while [ $i -le 40 ]; do echo "noise line $i"; i=$((i+1)); done
+  printf '\\033[1;31merror[E01002]\\033[0m: unexpected token "quoted" back\\\\slash\\n'
+  echo "  sources/a.move:3:5"
+  exit 1
+fi
+echo "BUILDING pkg"
+exit 0
+`;
+  const bin = toolbox(TOOLS, { sui: fake });
+  // cwd is the fixture, so a stray evaluation would drop PWNED there.
+  const config = path.join(base, "sui_config");
+  fs.mkdirSync(config);
+  fs.writeFileSync(path.join(config, "client.yaml"), "envs: []\n");
+  const opts = {
+    pathDir: bin,
+    cwd: base,
+    env: { SUI_FAKE_LOG: log, SUI_FAKE_FAIL: failFlag, SUI_CONFIG_DIR: config, HOME: base },
+  };
+  const pkg = path.join(root, "pkg");
+  fs.mkdirSync(path.join(pkg, "sources", "nested"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "Move.toml"), "[package]\nname = \"pkg\"\n");
+  fs.writeFileSync(path.join(pkg, "sources", "a.move"), "module pkg::a;\n");
+  fs.writeFileSync(path.join(pkg, "sources", "nested", "b.move"), "module pkg::b;\n");
+  fs.mkdirSync(path.join(root, "loose"));
+  fs.writeFileSync(path.join(root, "loose", "c.move"), "module x::c;\n");
+  return {
+    root, pkg, bin, failFlag, opts, config,
+    pwned: () => fs.existsSync(path.join(base, "PWNED")),
+    calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []),
+    cleanup: () => {
+      fs.rmSync(base, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    },
+  };
+}
+
+test("move-lint builds the package that owns the edited file and is quiet on success", () => {
+  const f = moveFixture();
+  try {
+    const r = run("move-lint.sh", edit(path.join(f.pkg, "sources", "a.move")), f.opts);
+    assertSilent(r, "successful build");
+    assert.deepEqual(f.calls(), [`move build --test --path ${f.pkg}`]);
+    const n = run("move-lint.sh", edit(path.join(f.pkg, "sources", "nested", "b.move")), f.opts);
+    assertSilent(n, "nested file");
+    assert.equal(f.calls().length, 2);
+    assert.equal(f.calls()[1], `move build --test --path ${f.pkg}`);
+    assert.equal(f.pwned(), false, "the path was evaluated by a shell");
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("move-lint reports a failed build to Claude with the package path and the error", () => {
+  const f = moveFixture();
+  try {
+    fs.writeFileSync(f.failFlag, "");
+    const r = run("move-lint.sh", edit(path.join(f.pkg, "sources", "a.move")), f.opts);
+    assert.equal(r.code, 0);
+    assert.equal(r.event, "PostToolUse");
+    assert.ok(r.json, `stdout is not JSON: ${JSON.stringify(r.stdout)}`);
+    assert.ok(r.context.includes('unexpected token "quoted" back\\slash'), r.context);
+    assert.ok(r.context.includes(`failed for ${f.pkg} after editing `), "context names the package directory");
+    assert.doesNotMatch(r.context, /\u001b/, "colour codes are stripped");
+    // 40 noise lines + 2 error lines = 42; the last 30 start at noise line 13
+    assert.match(r.context, /noise line 13\n/, "keeps the last 30 lines");
+    assert.doesNotMatch(r.context, /noise line 12\n/, "keeps only the last 30 lines");
+    assert.match(r.context, /sources\/a\.move:3:5$/, "ends with the end of the output");
+    assert.equal(f.pwned(), false, "the path was evaluated by a shell");
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("move-lint does nothing for non-Move files, files outside a package, or a missing sui", () => {
+  const f = moveFixture();
+  try {
+    assertSilent(run("move-lint.sh", edit(path.join(f.pkg, "Move.toml")), f.opts), "Move.toml");
+    assertSilent(run("move-lint.sh", edit(path.join(f.pkg, "sources", "a.ts")), f.opts), ".ts");
+    assertSilent(run("move-lint.sh", edit(path.join(f.root, "loose", "c.move")), f.opts), "no Move.toml");
+    assert.deepEqual(f.calls(), []);
+    const noSui = toolbox(TOOLS);
+    try {
+      fs.writeFileSync(f.failFlag, "");
+      assertSilent(run("move-lint.sh", edit(path.join(f.pkg, "sources", "a.move")), { ...f.opts, pathDir: noSui }), "no sui");
+    } finally {
+      fs.rmSync(noSui, { recursive: true, force: true });
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("move-lint does not run sui before the client is configured", () => {
+  // sui answers its own "create a config?" prompt with yes when stdin is
+  // closed: it would generate a wallet and print the recovery phrase.
+  const f = moveFixture();
+  try {
+    fs.writeFileSync(f.failFlag, "");
+    fs.rmSync(path.join(f.config, "client.yaml"));
+    assertSilent(run("move-lint.sh", edit(path.join(f.pkg, "sources", "a.move")), f.opts), "SUI_CONFIG_DIR without client.yaml");
+    // no SUI_CONFIG_DIR: falls back to $HOME/.sui/sui_config, which the fixture does not have
+    const { SUI_CONFIG_DIR, ...env } = f.opts.env;
+    assertSilent(run("move-lint.sh", edit(path.join(f.pkg, "sources", "a.move")), { ...f.opts, env }), "no config under HOME");
+    assert.deepEqual(f.calls(), []);
+    // and with one under HOME it runs
+    fs.mkdirSync(path.join(path.dirname(f.config), ".sui", "sui_config"), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(f.config), ".sui", "sui_config", "client.yaml"), "envs: []\n");
+    const r = run("move-lint.sh", edit(path.join(f.pkg, "sources", "a.move")), { ...f.opts, env });
+    assert.match(r.context ?? "", /unexpected token/);
+    assert.equal(f.calls().length, 1);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// ---------------------------------------------------------------- large inputs
+
+// /bin/bash on macOS is 3.2, where ${var//pattern/} over the whole input takes
+// minutes at this size; a hook that slow is killed by its timeout, which for a
+// guard means the command runs unasked.
+test("every hook handles a 60 KB input in seconds, and still decides correctly", () => {
+  const filler = Array.from({ length: 2000 }, (_, i) => `const line${i} = "value ${i}"; // filler`).join("\n");
+  assert.ok(filler.length > 60000);
+  const heredoc = `cat > out.js <<'EOF'\n${filler}\nEOF`;
+  const timed = (label, fn) => {
+    const t0 = Date.now();
+    const r = fn();
+    const ms = Date.now() - t0;
+    assert.ok(ms < 10000, `${label} took ${ms} ms`);
+    return r;
+  };
+  for (const script of ["gas-budget-guard.sh", "red-team-guard.sh", "tx-approval-guard.sh"]) {
+    assertSilent(timed(script, () => run(script, bash(heredoc))), `${script} on a long heredoc`);
+  }
+  const late = `${heredoc}\nsui client publish --gas-budget 99999999999`;
+  assertAsk(timed("tx late", () => run("tx-approval-guard.sh", bash(late))), "publish after a long heredoc");
+  assertAsk(timed("gas late", () => run("gas-budget-guard.sh", bash(late))), "budget after a long heredoc");
+  // one very long segment with the match at its start (a writer cut off by
+  // grep -q must not read as "no match")
+  const longLine = `sui client publish --gas-budget 99999999999 --json ${"x".repeat(200000)}`;
+  assertAsk(timed("tx long line", () => run("tx-approval-guard.sh", bash(longLine))), "200 KB single command");
+  assertAsk(timed("gas long line", () => run("gas-budget-guard.sh", bash(longLine))), "200 KB single command");
+
+  const bigEdit = { ...edit("/nonexistent/notes.md"), tool_input: { file_path: "/nonexistent/notes.md", content: filler }, tool_response: { content: filler } };
+  assertSilent(timed("jsonrpc-warn", () => run("jsonrpc-warn.sh", bigEdit)), "jsonrpc-warn on a large edit");
+  assertSilent(timed("move-lint", () => run("move-lint.sh", bigEdit)), "move-lint on a large edit");
+  const r = timed("mainnet-guard", () => run("mainnet-guard.sh", prompt(`${filler}\nplease deploy this\nto mainnet`)));
+  assert.match(r.stdout, /MAINNET/);
+});
+
+// ---------------------------------------------------------------- jsonrpc-warn
+
+function withFile(name, body, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jsonrpc-warn-"));
+  const p = path.join(dir, name);
+  fs.writeFileSync(p, body);
+  try {
+    return fn(p);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+const RPC_BODY = "const url = 'x';\nawait fetch(url, { body: JSON.stringify({ \"jsonrpc\": \"2.0\", method: 'sui_getObject' }) });\n";
+
+test("jsonrpc-warn tells Claude which lines use JSON-RPC, and that it is removed", () => {
+  for (const name of ["a.ts", "a.tsx", "a.js"]) {
+    withFile(name, RPC_BODY, (p) => {
+      const r = run("jsonrpc-warn.sh", edit(p));
+      assert.equal(r.code, 0, name);
+      assert.ok(r.json, `${name}: stdout is not JSON: ${JSON.stringify(r.stdout)}`);
+      assert.equal(r.event, "PostToolUse", name);
+      assert.ok(r.context.includes('"jsonrpc": "2.0"'), `${name}: quotes survive`);
+      assert.match(r.context, /removed/i, name);
+      assert.match(r.context, /(^|\n)2:/, `${name}: line number of the match`);
+      assert.match(r.context, /SuiGrpcClient/, name);
+      assert.doesNotMatch(r.context, /deprecated|shutting down/i, name);
+    });
+  }
+});
+
+test("jsonrpc-warn recognises each JSON-RPC method family", () => {
+  for (const m of ["sui_getObject", "suix_getBalance", "sui_executeTransactionBlock", "sui_multiGetObjects", "suix_queryEvents"]) {
+    withFile("a.ts", `const method = "${m}";\n`, (p) => {
+      const r = run("jsonrpc-warn.sh", edit(p));
+      assert.match(r.context ?? "", /(^|\n)1:/, m);
+    });
+  }
+});
+
+test("jsonrpc-warn stays quiet for clean files, other file types and missing files", () => {
+  withFile("clean.ts", "import { SuiGrpcClient } from '@mysten/sui/grpc';\n", (p) =>
+    assertSilent(run("jsonrpc-warn.sh", edit(p)), "clean file"));
+  withFile("notes.md", RPC_BODY, (p) => assertSilent(run("jsonrpc-warn.sh", edit(p)), "markdown"));
+  // snake_case names are this plugin's MCP tools, not JSON-RPC methods
+  const mcp = 'server.tool("sui_get_object", ...);\nserver.tool("sui_dry_run", ...);\nconst t = "sui_wallet_publish";\n';
+  withFile("tools.ts", mcp, (p) => assertSilent(run("jsonrpc-warn.sh", edit(p)), "MCP tool names"));
+  assertSilent(run("jsonrpc-warn.sh", edit("/nonexistent/dir/a.ts")), "missing file");
+});
