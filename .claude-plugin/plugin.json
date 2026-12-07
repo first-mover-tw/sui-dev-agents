@@ -21,6 +21,17 @@
   ],
   "skills": "./skills/",
   "commands": "./commands/",
+  "mcpServers": {
+    "sui-dev-mcp": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp-server/bundle/server.mjs"
+      ],
+      "env": {
+        "SUI_NETWORK": "testnet"
+      }
+    }
+  },
   "agents": [
     "./agents/sui-supreme.md",
     "./agents/sui-core-agent.md",

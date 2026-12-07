@@ -656,9 +656,9 @@ Rules are automatically applied by Claude in all SUI projects. They provide:
 
 ## Developer Tools
 
-### MCP Server (`.mcp.json` + `mcp-server/`)
+### MCP Server (`mcp-server/`)
 
-Built-in MCP server with 14 gRPC tools. Loaded automatically from the plugin's `.mcp.json`.
+Built-in MCP server with 14 gRPC tools. Loaded automatically from `mcpServers` in the plugin manifest (`.claude-plugin/plugin.json`). The repository has no `.mcp.json` at its root on purpose: Claude Code would read one as project configuration when you open the repository itself, where `${CLAUDE_PLUGIN_ROOT}` has no value. To run the plugin from a working tree, MCP server included, start Claude Code with `claude --plugin-dir <path to the repository>`.
 
 The plugin runs `mcp-server/bundle/server.mjs`, a single file built from `mcp-server/src/` with all of its npm dependencies inside (their licences are in `THIRD-PARTY-NOTICES.txt` next to it). After changing the source or a dependency, rebuild and commit it:
 ```bash
