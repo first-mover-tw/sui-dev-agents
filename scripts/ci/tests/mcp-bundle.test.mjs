@@ -79,12 +79,25 @@ function toolsInSource() {
   return names.sort();
 }
 
-test(".mcp.json starts a file that is in the repository", () => {
-  const cfg = JSON.parse(fs.readFileSync(path.join(REPO, ".mcp.json"), "utf8"));
-  const server = cfg.mcpServers["sui-dev-mcp"];
+test("the plugin manifest starts a file that is in the repository", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO, ".claude-plugin", "plugin.json"), "utf8"));
+  const server = manifest.mcpServers?.["sui-dev-mcp"];
+  assert.ok(server, ".claude-plugin/plugin.json does not declare the sui-dev-mcp server");
   assert.equal(server.command, "node");
   assert.deepEqual(server.args, ["${CLAUDE_PLUGIN_ROOT}/mcp-server/bundle/server.mjs"]);
   assert.ok(fs.existsSync(SERVER), "mcp-server/bundle/server.mjs is missing");
+});
+
+// Claude Code reads a .mcp.json at the root of a directory it is opened in as
+// that project's own MCP config. There ${CLAUDE_PLUGIN_ROOT} has no value, so
+// the server fails to start for anyone who opens this repository to work on
+// the plugin. The server is declared in the plugin manifest instead, which is
+// only read when the repository is loaded as a plugin.
+test("the repository root has no .mcp.json", () => {
+  assert.ok(
+    !fs.existsSync(path.join(REPO, ".mcp.json")),
+    "a root .mcp.json is loaded as project config, where ${CLAUDE_PLUGIN_ROOT} is unset; declare the server in .claude-plugin/plugin.json",
+  );
 });
 
 test("the bundle answers initialize from an empty directory", async () => {

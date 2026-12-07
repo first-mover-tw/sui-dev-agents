@@ -306,7 +306,7 @@ User writes code → Claude applies rules → Code generated
 
 **Tools:** 10 query tools + 4 wallet tools (14 total)
 
-**Transport:** stdio, loaded automatically from the plugin's `.mcp.json`
+**Transport:** stdio, loaded automatically from `mcpServers` in the plugin manifest (`.claude-plugin/plugin.json`)
 
 **Architecture (single gRPC client):**
 ```
@@ -326,7 +326,7 @@ Claude Code → MCP Protocol (stdio) → mcp-server/bundle/server.mjs
 **Purpose:** IDE and tooling integration
 
 **Location:**
-- `.mcp.json` - MCP server config (auto-loaded by plugin)
+- `.claude-plugin/plugin.json` (`mcpServers`) - MCP server config (auto-loaded by plugin)
 - `.lsp.json` - move-analyzer LSP config
 
 **Usage:** LSP config can be copied to project root for IDE integration
@@ -437,7 +437,6 @@ sui-dev-agents/
 │   ├── GUIDE.md
 │   └── ARCHITECTURE.md
 │
-├── .mcp.json                          # MCP server config
 ├── .lsp.json                          # LSP config
 ├── README.md
 ├── CHANGELOG.md
