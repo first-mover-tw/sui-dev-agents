@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Opening this repository itself in Claude Code showed a failed `sui-dev-mcp` server. The server was declared in a `.mcp.json` at the repository root, which Claude Code also reads as the project's own MCP configuration, where `${CLAUDE_PLUGIN_ROOT}` has no value. It is now declared under `mcpServers` in `.claude-plugin/plugin.json`, which is read only when the repository is loaded as a plugin. Nothing changes for an installed plugin: same server, same 14 tools.
+
+### Changed
+- The SDK upgrade SOP in `/sui-compat-matrix` has a step for the MCP server: bump the dependency in `mcp-server/`, rebuild the committed bundle and release it. Without it an SDK bump left the MCP server on the old version.
+
 ## [2.19.1] - 2026-12-06
 
 ### Fixed

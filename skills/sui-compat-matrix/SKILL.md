@@ -64,8 +64,17 @@ Immediately below, an optional `**Compatibility notes:**` paragraph holds peer /
 6. **Update banner**: `Tested:` version + date in each affected skill. If breaking changes exist, update the `Compatibility notes:` prose.
 7. **Update matrix**: edit the corresponding rows in `references/sdk-compat-matrix.md` (Tested + Last verified).
 8. **Update README header**: the alignment line at the top of `README.md` states CLI version / protocol / `@mysten/sui` minor — keep it in sync when those move (not CI-checked; this is the step that gets forgotten).
-9. **Verify**: `node scripts/ci/check-compat-matrix.mjs` — must exit 0.
-10. Commit.
+9. **Rebuild the MCP server bundle** — only when `@mysten/X` is a dependency in `mcp-server/package.json` (today: `@mysten/sui`). The plugin ships the server as a committed bundle that carries the versions in `mcp-server/package-lock.json`, and no step above touches it:
+   ```bash
+   cd mcp-server
+   npm install @mysten/X@A.B.D          # moves package.json + package-lock.json
+   npm run bundle                       # rebuilds bundle/ (server.mjs + THIRD-PARTY-NOTICES.txt)
+   cd .. && bash scripts/ci/check-mcp-bundle.sh
+   ```
+   Optional, on a machine whose `sui` CLI has an active testnet address holding SUI: `npm run smoke` in `mcp-server/` rebuilds the bundle and calls every tool once against testnet (the wallet tools stop at simulation). Without such a wallet the `sui_wallet_*` cases fail for a reason that has nothing to do with the bump.
+   Commit `package.json`, `package-lock.json` and `bundle/` together. CI fails when the lockfile moved without a rebuild; it does not notice an MCP server left on the old version. Users get the new version in the MCP server only once the rebuilt bundle is released. The same rebuild applies to a security fix in any other `mcp-server/` dependency.
+10. **Verify**: `node scripts/ci/check-compat-matrix.mjs` — must exit 0.
+11. Commit.
 
 ## Adding a new SDK-using skill
 
