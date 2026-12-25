@@ -7,10 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-25
+
 ### Fixed
+- **The Walrus quick start installed the wrong program.** `cargo install walrus-cli` fetches an unrelated third-party crate, not the Walrus CLI. If you ran it, remove it with `cargo uninstall walrus-cli`. The skill now uses `suiup install walrus`. The steps after it did not work either: `walrus config` and `walrus upload` do not exist, the image host does not resolve, and the browser example called a missing module and never sent its transaction. All are replaced, and the browser example is now type-checked in CI.
+- **DeepBook Predict on `@mysten/deepbook-v3` 3.1.x is retired on both networks.** `sui-deepbook` pinned 3.1.2 and its package ids. It now targets 3.5.0 (minimum 3.2.0 on testnet, 3.4.0 on mainnet) with the current ids.
+- `sui-deepbook` said nothing restricts which pools a session key can reach. Spot orders are limited to an on-chain pool allowlist; Predict orders are not.
+- `sui-deepbook` limited `payWithDeep: false` to some pools. Any pool accepts it, at 1.25 times the taker fee, and it forfeits the staker discount.
+- `sui-developer` said ML-DSA-65 signatures do not work on mainnet. They do since Protocol 145, except inside a legacy-format multisig.
+- A publish or upgrade budget below the minimum plus the publish charge is refused with `GasBudgetTooLow` before execution, not with `InsufficientGas`. Corrected in the skills and in the MCP publish tool's description.
+- `scripts/protocol-version-check.sh` could not work: it called a `sui` subcommand that does not exist and fell back to JSON-RPC. It now asks GraphQL and takes the expected version from the README. `check-standard.sh` runs `sui move lint` instead of the nonexistent `sui move analyze`.
+- MemWal reference: bulk calls do accept `idempotencyKey`, and the SDK ignores `walrusEpochs`.
 - Opening this repository itself in Claude Code showed a failed `sui-dev-mcp` server. The server was declared in a `.mcp.json` at the repository root, which Claude Code also reads as the project's own MCP configuration, where `${CLAUDE_PLUGIN_ROOT}` has no value. It is now declared under `mcpServers` in `.claude-plugin/plugin.json`, which is read only when the repository is loaded as a plugin. Nothing changes for an installed plugin: same server, same 14 tools.
 
+### Added
+- **MemWal memories expire.** The reference now says how long the hosted relayer stores data (15 epochs, about 30 weeks, from an on-chain sample), that it does not renew, and what happens at expiry.
+- Protocol 145–147: `sui::coin_regulation` with a compiled example and migration limits, the 0.25 SUI charge for mutable `0xcf`/`0xfa` inputs, type-instantiation gas, the secp256r1 key rule, and the publish charge owed on early errors.
+- gRPC `ListObjects`, `BatchGetBalances` and `at_checkpoint`.
+- `@mysten/sui` 3.2.0: `FrozenAddress` withdrawals (3.1.x throws when it decodes one), `MLDSA65Keypair`, `Secp384r1Keypair` (devnet only), and `MultiSigSigner`.
+- Seal key-server operators need a Sui full node at v1.83.1 or later from `seal-v0.6.17`.
+
 ### Changed
+- Baseline: Sui CLI v1.86+, Protocol 147, mainnet v1.86.1. SDK pins: `@mysten/sui` 3.2.0, `dapp-kit-core` 2.0.6, `dapp-kit-react` 3.0.6, `deepbook-v3` 3.5.0, `wallet-standard` 0.23.0, `suins` 3.0.6, and `enoki`, `kiosk`, `seal`, `walrus`, `zksend` 2.0.6. The MCP server bundle is rebuilt on `@mysten/sui` 3.2.0.
+- The freshness watcher compares the products listed on docs.sui.io/sui-stack instead of a header that changes on every rebuild. The `sagat` source is gone.
 - The SDK upgrade SOP in `/sui-compat-matrix` has a step for the MCP server: bump the dependency in `mcp-server/`, rebuild the committed bundle and release it. Without it an SDK bump left the MCP server on the old version.
 
 ## [2.19.1] - 2026-12-06
