@@ -2231,7 +2231,7 @@ test("no agent is told to use a tool that subagents never receive", () => {
 });
 test("every file that routes a deployment says mainnet runs in the main conversation", () => {
   for (const f of ["agents/sui-deployer-subagent.md", "agents/sui-supreme.md", "agents/sui-development-agent.md",
-    "skills/sui-deployer/SKILL.md", "skills/sui-full-stack/SKILL.md"]) {
+    "skills/sui-deployer/SKILL.md", "skills/sui-full-stack/SKILL.md", "agents/sui-core-agent.md"]) {
     const hit = fs.readFileSync(path.join(REPO, f), "utf8").split("\n").some((l) => /mainnet/i.test(l) && /main conversation/i.test(l));
     assert.ok(hit, f);
   }

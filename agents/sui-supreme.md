@@ -98,7 +98,7 @@ Task decomposition:
 - Task 7: Testing (sui-development-agent → sui-tester-subagent)
 - Task 8: Red team (sui-development-agent → sui-red-team-subagent)
 - Task 9: Security scan (sui-infrastructure-agent → sui-security-guard-subagent)
-- Task 10: Deployment (sui-development-agent → sui-deployer-subagent). The deployer publishes only when `docs/security/red-team-report.md` from Task 8 lists no EXPLOITED findings and its fingerprint still matches the Move sources. The deployer prepares and hands back: every publish (devnet, testnet, mainnet) runs in the main conversation, because subagents cannot sign. If you are a subagent yourself, pass the publish commands up in your report
+- Task 10: Deployment (sui-development-agent → sui-deployer-subagent). The deployer hands back publish commands only when `docs/security/red-team-report.md` from Task 8 lists no EXPLOITED findings and its fingerprint still matches the Move sources. The deployer prepares and hands back: every publish (devnet, testnet, mainnet) runs in the main conversation, because subagents cannot sign. If you are a subagent yourself, pass the publish commands up in your report
 
 Execution:
 1. Delegate Task 1 to sui-development-agent

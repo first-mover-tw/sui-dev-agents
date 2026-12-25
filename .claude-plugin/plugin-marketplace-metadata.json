@@ -2,7 +2,7 @@
   "name": "sui-dev-agents",
   "displayName": "SUI Dev Agents",
   "description": "Complete SUI blockchain development toolkit with SDK v3 support, dApp Kit v3, skills, agents, commands, hooks, MCP server, and rules for Move smart contracts, frontend integration, testing, and deployment",
-  "longDescription": "SUI Dev Agents provides a comprehensive toolkit for building production-ready SUI blockchain applications. Includes 27 skills, 19 orchestration agents, 9 commands, 8 auto hooks, 5 rule files, and a built-in MCP server with 15 gRPC tools. Covers the complete development lifecycle: architecture planning, Move smart contract development, adversarial security testing (Red Team), on-chain contract analysis (Decompile), frontend integration with SDK v3 and dApp Kit v3, comprehensive testing with coverage analysis, agent wallet operations, multi-network deployment, and ecosystem integrations (Kiosk, zkLogin, DeepBook, Walrus, SuiNS, etc.). All gRPC-native — no JSON-RPC dependency.",
+  "longDescription": "SUI Dev Agents provides a comprehensive toolkit for building production-ready SUI blockchain applications. Includes 27 skills, 19 orchestration agents, 9 commands, 9 auto hooks,5 rule files, and a built-in MCP server with 15 gRPC tools. Covers the complete development lifecycle: architecture planning, Move smart contract development, adversarial security testing (Red Team), on-chain contract analysis (Decompile), frontend integration with SDK v3 and dApp Kit v3, comprehensive testing with coverage analysis, agent wallet operations, multi-network deployment, and ecosystem integrations (Kiosk, zkLogin, DeepBook, Walrus, SuiNS, etc.). All gRPC-native — no JSON-RPC dependency.",
   "author": {
     "name": "Ramon Liao",
     "url": "https://x.com/RamonLiaoYC"
@@ -47,7 +47,7 @@
     "27 skills for SUI development",
     "19 hierarchical orchestration agents",
     "9 commands for fast operations",
-    "8 auto hooks across 5 event types",
+    "9 auto hooks across 5 event types",
     "Built-in MCP server with 15 gRPC tools",
     "Agent wallet with dry-run → approve → execute flow",
     "Adversarial security testing (Red Team, 10-round default)",
