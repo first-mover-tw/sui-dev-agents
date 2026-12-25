@@ -146,6 +146,8 @@ agent=$(hook_field '.agent_id') || exit 1
 # (The size comes first: nothing else may run on a command over it.)
 if ((${#cmd} > SUI_MAX_COMMAND_BYTES)); then
   check_oversized
+elif ! hook_require_awk; then
+  exit 1
 elif sui_tx_needs_decision "$cmd" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS"; then
   check_signing
 fi
