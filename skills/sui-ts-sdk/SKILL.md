@@ -392,7 +392,7 @@ tx.setSender('0xSenderAddress');
 
 > **Address-balance gas + expiration (`@mysten/sui` ≥2.22.1):** when a transaction uses address-balance gas (explicit empty gas payment) **and** a preset gas budget — i.e. backend gas selection is skipped (`doGasSelection` is false: `dist/grpc/core.mjs:551`, same in `dist/graphql/core.mjs`) — with no expiration set, gRPC/GraphQL resolution auto-sets a `ValidDuring` expiration from the simulation's effects epoch (`minEpoch` = that epoch, `maxEpoch` = epoch + 1, a random nonce, and the chain identifier from `client.core.getChainIdentifier()`; `dist/client/address-balance-transaction-expiration.mjs:3-18`, called at `dist/grpc/core.mjs:577`). Explicitly set expirations — including `{ None: true }` — are preserved, and kind-only resolution / backend gas selection paths (budget or payment unset) are unaffected. This behavior is active on this skill's tested pin (3.2.0); only ≤2.22.0 synthesizes no expiration. (Clients without their own resolver plugin fall back to `dist/client/core-resolver.mjs`, which is not what `SuiGrpcClient` / `SuiGraphQLClient` use.)
 
-> **`Validity` expiration (new in `@mysten/sui` 2.28.0):** `TransactionExpiration` gains a fourth member next to `None` / `Epoch` / `ValidDuring` — the union is now `"Epoch" | "None" | "ValidDuring" | "Validity"` (`dist/transactions/Transaction.d.mts:117`). Shape (`dist/transactions/data/v2.d.mts:20-31`):
+> **`Validity` expiration (new in `@mysten/sui` 2.28.0):** `TransactionExpiration` gains a fourth member next to `None` / `Epoch` / `ValidDuring` — the union is now `"Epoch" | "None" | "ValidDuring" | "Validity"` (`dist/transactions/Transaction.d.mts:113-136`). Shape (`dist/transactions/data/v2.d.mts:20-31`):
 >
 > ```
 > Validity: {
@@ -406,7 +406,7 @@ tx.setSender('0xSenderAddress');
 > }
 > ```
 >
-> `setExpiration()` is **unchanged** — `dist/transactions/Transaction.d.mts:84` is still `setExpiration(expiration?: InferInput<typeof TransactionExpiration> | null): void`, so `Validity` goes through the existing entry point; there is no new method.
+> `setExpiration()` is **unchanged** — `dist/transactions/Transaction.d.mts:103` is still `setExpiration(expiration?: InferInput<typeof TransactionExpiration> | null): void`, so `Validity` goes through the existing entry point; there is no new method.
 >
 > **Accepted on mainnet from P137:** the `allowed_proposers` protocol flag was devnet-only at P136 and has been on for mainnet and testnet since P137 (`sui-protocol-config/src/lib.rs:4760` @ `mainnet-v1.80.1`); with it off, a `Validity` transaction is rejected at signing (`crates/sui-types/src/transaction.rs:3417-3427`). On mainnet/testnet before P137 it is still rejected (devnet/localnet/self-hosted chains already had it on at P136, `lib.rs:4736-4738`). Only set `allowedProposers` from a simulate result for the current epoch — a proposer set naming another epoch is ignored (`transaction.rs:3431-3432`).
 >
@@ -414,7 +414,7 @@ tx.setSender('0xSenderAddress');
 >
 > Only the **restore** side throws: `expirationFromV1` (`:116-118`) raises `Unknown transaction expiration in v1 transaction data: ...` on a variant it does not recognize. (The matching arm in `expirationToV1` sits behind `satisfies never` and is unreachable in practice.) Anything that rehydrates a transaction from v1 JSON must handle the throw.
 >
-> Related: the Protocol 136 (live on mainnet since P137) PTB `TxContext` restrictions surface as **`CommandArgumentError_CommandArgumentErrorKind.INVALID_TX_CONTEXT = 20`** (`dist/grpc/proto/sui/rpc/v2/execution_status.d.mts:713-715`). Two things to get right, both of which `tsc` rejects otherwise: it is **not** a member of the `ExecutionStatus` message, and it is **not** a named export of `@mysten/sui/grpc` — reach it through the `GrpcTypes` namespace (snippet below). See the sui-developer skill.
+> Related: the Protocol 136 (live on mainnet since P137) PTB `TxContext` restrictions surface as **`CommandArgumentError_CommandArgumentErrorKind.INVALID_TX_CONTEXT = 20`** (`dist/grpc/proto/sui/rpc/v2/execution_status.d.mts:714-721`). Two things to get right, both of which `tsc` rejects otherwise: it is **not** a member of the `ExecutionStatus` message, and it is **not** a named export of `@mysten/sui/grpc` — reach it through the `GrpcTypes` namespace (snippet below). See the sui-developer skill.
 
 Reading the Protocol 136 `InvalidTxContext` code:
 
