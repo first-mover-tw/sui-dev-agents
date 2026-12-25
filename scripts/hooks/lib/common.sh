@@ -45,6 +45,35 @@ hook_input_field() {
   printf '%s' "$value"
 }
 
+# hook_read_input
+# For hooks that need several fields: reads stdin once into HOOK_INPUT, with the
+# same failure contract as hook_input_field. Call it directly, not in $( ).
+HOOK_INPUT=""
+hook_read_input() {
+  hook_require_jq || return 1
+  HOOK_INPUT=$(cat)
+  if ! [[ "$HOOK_INPUT" =~ [^[:space:]] ]] || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$HOOK_INPUT"; then
+    echo "sui-dev-agents ${HOOK_NAME}: could not parse the hook input on stdin as JSON, hook skipped" >&2
+    return 1
+  fi
+}
+
+# hook_field <jq-path>
+# Prints the field from HOOK_INPUT; prints nothing when it is absent.
+hook_field() {
+  local value
+  value=$(jq -r "$1 // empty" 2>/dev/null <<<"$HOOK_INPUT") || return 1
+  printf '%s' "$value"
+}
+
+# one_line [max]
+# Filter: control characters and newlines become spaces, output cut to max bytes
+# (default 200). For text the model supplied, before it goes into hook output.
+# (The trailing cat drains the pipe: no SIGPIPE upstream under pipefail.)
+one_line() {
+  tr '[:cntrl:]' ' ' | { head -c "${1:-200}"; cat >/dev/null; }
+}
+
 # shell_unquote
 # Filter: removes quotes (with the `$` of `$'...'` and `$"..."`), backslashes
 # and `{ } ,` and lowercases, so that `"sui" client publish`,
@@ -197,6 +226,13 @@ emit_pretool_ask() {
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $reason}}'
 }
 
+# emit_pretool_deny <reason>
+# PreToolUse: refuse the tool call; the reason is shown to Claude.
+emit_pretool_deny() {
+  jq -cn --arg reason "$1" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
+}
+
 # emit_context <hook-event-name> <text>
 # Adds text to Claude's context next to the tool result. Plain stdout from a
 # PreToolUse or PostToolUse hook does not reach Claude; this does.
@@ -210,4 +246,111 @@ emit_context() {
 # (Stop) when the message is for the person, not an instruction for Claude.
 emit_system_message() {
   jq -cn --arg text "$1" '{systemMessage: $text}'
+}
+
+# Which network would a `sui client` command sign for? The env alias is only a
+# name, so the node is asked for its chain id. Anything short of a clean answer
+# is "unknown", which callers treat like mainnet.
+SUI_CHAIN_MAINNET=35834a8a
+SUI_CHAIN_TESTNET=4c78adac
+
+# All sui calls of one hook share this deadline (hooks.json allows 30 s).
+SUI_DEADLINE_AT=""
+
+# sui_read <sui-arguments...>
+# Runs sui and puts its stdout in SUI_OUT. Returns 1 when sui fails, 2 when the
+# deadline passes. Built-ins only (no `timeout` on macOS). A late sui is left
+# running, never killed (it writes client.yaml); it and the subshell waiting for
+# it have stderr redirected, so they do not keep the hook's pipes open.
+sui_read() {
+  local secs=${SUI_HOOK_DEADLINE_SECS:-8} left line status=""
+  SUI_OUT=""
+  [[ "$secs" =~ ^[0-9]+$ ]] || secs=8
+  [[ -n "$SUI_DEADLINE_AT" ]] || SUI_DEADLINE_AT=$((SECONDS + 10#$secs))
+  left=$((SUI_DEADLINE_AT - SECONDS))
+  ((left > 0)) || return 2
+  while IFS= read -r -t "$left" line; do
+    # The last line carries the exit status: bash 3.2 cannot wait for a process
+    # substitution, and its `read -t` does not tell a timeout from end of file.
+    if [[ "$line" == sui-exit=* ]]; then
+      status=${line#sui-exit=}
+      break
+    fi
+    SUI_OUT+="$line"$'\n'
+    left=$((SUI_DEADLINE_AT - SECONDS))
+    ((left > 0)) || break
+  done < <(
+    exec 2>/dev/null
+    set +e
+    # `n` answers the "create a new wallet?" prompt of a fresh install.
+    echo n | sui "$@"
+    printf '\nsui-exit=%s\n' "${PIPESTATUS[1]}"
+  )
+  if [[ -z "$status" ]]; then
+    ((SECONDS < SUI_DEADLINE_AT)) && return 1
+    return 2
+  fi
+  [[ "$status" == 0 ]] || return 1
+}
+
+# net_mark_unknown <why>
+net_mark_unknown() {
+  NET_CLASS=unknown
+  NET_WHY=$1
+}
+
+# net_read <sui-arguments...>
+# sui_read that records why the network is unknown when it fails.
+net_read() {
+  local rc=0
+  sui_read "$@" || rc=$?
+  case $rc in
+    1) net_mark_unknown "sui client failed" ;;
+    2) net_mark_unknown "sui did not answer in time" ;;
+  esac
+  return $rc
+}
+
+# sui_net_resolve [alias]
+# Always returns 0 and sets NET_ALIAS, NET_CHAIN (8 hex or empty), NET_SIGNER
+# (or empty), NET_CLASS (open | mainnet | unknown) and NET_WHY (empty unless
+# unknown). Call it directly, not in $( ).
+sui_net_resolve() {
+  local line hex='^Hex: ([0-9a-f]{8})$' address='^0x[0-9a-f]{64}$'
+  local -a env_flag=()
+  NET_ALIAS=${1:-} NET_CHAIN="" NET_SIGNER="" NET_CLASS=open NET_WHY=""
+  if ! command -v sui >/dev/null 2>&1; then
+    net_mark_unknown "sui not found"
+    return 0
+  fi
+  if [[ -n "$NET_ALIAS" ]]; then
+    env_flag=(--client.env "$NET_ALIAS")
+  elif net_read client active-env; then
+    while IFS= read -r line; do
+      [[ -z "$line" ]] || NET_ALIAS=$line
+    done <<<"$SUI_OUT"
+  fi
+  # (${a[@]+...}: bash 3.2 calls an empty array unbound under `set -u`.)
+  if [[ -z "$NET_WHY" ]] && net_read client ${env_flag[@]+"${env_flag[@]}"} chain-identifier; then
+    while IFS= read -r line; do
+      if [[ "$line" =~ $hex ]]; then
+        NET_CHAIN=${BASH_REMATCH[1]}
+      fi
+    done <<<"$SUI_OUT"
+    [[ -n "$NET_CHAIN" ]] || net_mark_unknown "unexpected chain-identifier output"
+  fi
+  # Last, so a slow answer here cannot use up the time the chain id needs. A
+  # missing signer does not make the network unknown.
+  if sui_read client ${env_flag[@]+"${env_flag[@]}"} active-address; then
+    while IFS= read -r line; do
+      if [[ "$line" =~ $address ]]; then
+        NET_SIGNER=$line
+      fi
+    done <<<"$SUI_OUT"
+  fi
+  if [[ "$NET_CHAIN" == "$SUI_CHAIN_MAINNET" ]]; then
+    NET_CLASS=mainnet
+  elif [[ -n "$NET_CHAIN" && "$NET_ALIAS" == *[Mm][Aa][Ii][Nn]* ]]; then
+    net_mark_unknown "alias says mainnet but the chain is $NET_CHAIN"
+  fi
 }
