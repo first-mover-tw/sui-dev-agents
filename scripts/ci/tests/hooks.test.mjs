@@ -1313,3 +1313,32 @@ test("join_continuations joins exactly the lines the shell continues", () => {
   assert.equal(join(""), "");
   assert.equal(join("x".repeat(20000) + "\\\ny\n"), "x".repeat(20000) + "y\n");
 });
+test("tx-approval-guard: a simulation exempts only when every sui client call has a literal subcommand", () => {
+  const D = "sui client publish --dry-run";
+  for (const c of [
+    `${D}; sui client "pub"lish`,
+    `${D} && sui client $CMD`,
+    `${D}; sui client 'pub'lish`,
+    `${D}\nsui client \${X} --gas-budget 1`,
+    `${D}; sui client $_`,
+    `sui client publish --help; sui client p'ublish'`,
+    `${D}; s"ui" client "pub"lish`,
+    `${D}; sui cli"ent" "pub"lish`,
+    `${D}\ntime s'u'i client "pub"lish`,
+    `${D}; $SUI client "pub"lish`,
+  ]) {
+    const main = guard(c);
+    assertAsk(main, c);
+    assert.match(main.reason, /^NETWORK UNKNOWN/, c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.deepEqual(sub.calls, [], c);
+  }
+  for (const c of [
+    `${D}; sui client objects`,
+    `${D} && sui client gas`,
+    `${D}\nsui client --client.env testnet gas`,
+    `${D}; echo "done: ok" 'x'`,
+    `FOO="a b" BAR='c' /opt/homebrew/bin/sui client publish --dry-run`,
+  ]) assertSilent(guard(c, { sub: true }), c);
+});

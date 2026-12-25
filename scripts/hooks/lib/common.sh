@@ -174,19 +174,31 @@ SAFE_CHARS='A-Za-z0-9_@%+=:,./~-'
 # The start of a plain `sui client` call: optional VAR=value words, then sui itself.
 SUI_CALL_START="^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]+)*([${SAFE_CHARS}]*/)?sui[[:blank:]]+client[[:blank:]]+"
 
-# plain_sui_bare <line> <subcommand-alternation> <mark>
+# A `sui client` call whose env (if named) and subcommand are literal words: never a
+# variable or a string in either place.
+SUI_LITERAL_CALL="sui[[:blank:]]+client([[:blank:]]+--client\\.env[[:blank:]]+[A-Za-z0-9_][A-Za-z0-9._-]*)?[[:blank:]]+[a-z][a-z0-9-]*([[:blank:]].*)?"
+
+# plain_sui_bare <line> <subcommand-alternation> <mark> [keep]
 # Steps 1-4 of the grammar below: prints the line with variables and simple
 # strings replaced by <mark> and simple redirections removed. Returns 1 when the
 # line is not made only of things that can be read exactly. Several lines at once
-# work the same way: all of them have to pass.
+# work the same way: all of them have to pass. With "keep", a simple string without
+# blanks leaves its content after the mark (`s"ui"` is <mark> between s and ui).
 plain_sui_bare() {
   local line=$1 subs=$2 mark=$3 bare
+  local strings="s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/${mark}/g" first
+  first=$strings
+  local variables='s/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/'"${mark}"'/g'
+  if [[ "${4:-}" == keep ]]; then
+    variables='s/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/'"${mark}"'\1\2/g'
+    first="s/\"([${SAFE_CHARS}]*)\"|'([${SAFE_CHARS}]*)'/${mark}\\1\\2/g"
+  fi
   if grep -qiE "[\"'][^\"']*(sui|client|${subs})[^\"']*[\"']" <<<"$line"; then
     return 1
   fi
   bare=$(printf '%s\n' "$line" | sed -E \
-    -e 's/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/'"${mark}"'/g' \
-    -e "s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/${mark}/g" \
+    -e "$variables" \
+    -e "$first" -e "$strings" \
     -e 's/[[:blank:]][0-9]*>&[0-9]+([[:blank:];&|]|$)/ \1/g' \
     -e "s/[[:blank:]][0-9]*>>?[[:blank:]]*[${SAFE_CHARS}]+/ /g")
   if grep -qvE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare"; then
@@ -264,6 +276,22 @@ sui_too_large_to_read() {
   ((count > SUI_MAX_SIGNING_PIECES))
 }
 
+# sui_subcommands_literal <cmd> <subcommand-alternation>
+# True when every `sui client` call on the lines that mention one has a literal
+# subcommand. A simulation flag on one call says nothing about `sui client "pub"lish`
+# next to it, which the detection rule does not count as a transaction.
+sui_subcommands_literal() {
+  local lines bare pieces others
+  lines=$(sui_client_lines "$1" '[^[:space:]]+')
+  [[ -n "$lines" ]] || return 0
+  bare=$(plain_sui_bare "$lines" "$2" @ keep) || return 1
+  pieces=$(tr ';&|' '\n\n\n' <<<"$bare")
+  others=$(grep -vE "^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]+)*([${SAFE_CHARS}]*/)?${SUI_LITERAL_CALL}\$" <<<"$pieces") || return 0
+  # Is one of the rest a `sui client` call all the same, once the marks are gone?
+  others=$(tr -d '@' <<<"$others")
+  ! grep -qiE 'sui[^[:space:]]*[[:space:]]+(.*[[:space:]])?client([[:space:]]|$)' <<<"$others"
+}
+
 # sui_tx_needs_decision <cmd> <subcommand-alternation> <simulation-flags>
 # True when the command signs and is not wholly a whitelisted simulation (or is too
 # large to tell).
@@ -287,7 +315,10 @@ sui_tx_needs_decision() {
   # command must not spell another one across lines next to them
   # (`sui client publish --dry-run` on one line, `sui client $(<newline>) call` below).
   rest=$(sui_client_lines "$cmd" "$subs" --rest)
-  sui_client_runs "$rest" "$subs"
+  if sui_client_runs "$rest" "$subs"; then
+    return 0
+  fi
+  ! sui_subcommands_literal "$cmd" "$subs"
 }
 
 # sui_readable_env <cmd> <subcommand-alternation>
@@ -306,14 +337,13 @@ sui_readable_env() {
   local start="^[[:blank:]]*sui[[:blank:]]+client"
   local pin="[[:blank:]]+--client\.env[[:blank:]]+"
   local name="[A-Za-z0-9_][A-Za-z0-9._-]*"
-  local call="sui[[:blank:]]+client(${pin}${name})?[[:blank:]]+[a-z][a-z0-9-]*([[:blank:]].*)?"
   local chdir="cd[[:blank:]]+[${SAFE_CHARS}]+[[:blank:]]*"
   joined=$(printf '%s\n' "$1" | join_continuations)
   bare=$(plain_sui_bare "$joined" "$2" @) || return 1
   # (Variables, not pipelines: grep -q stopping early would fail the writer under
   # pipefail and turn "found something else" into success.)
   pieces=$(tr ';&|' '\n\n\n' <<<"$bare")
-  if grep -qvE "^[[:blank:]]*(${call}|${chdir})?\$" <<<"$pieces"; then
+  if grep -qvE "^[[:blank:]]*(${SUI_LITERAL_CALL}|${chdir})?\$" <<<"$pieces"; then
     return 1
   fi
   calls=$(grep -E "${start}" <<<"$pieces") || return 1

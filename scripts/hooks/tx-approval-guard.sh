@@ -40,7 +40,8 @@ set -euo pipefail
 # exit, whatever else is on the line; checked on sui 1.85.2), when the line is made only of plain words, simple
 # variables, simple quoted strings and simple redirections, and every `sui client`
 # transaction on it is its own command with the flag as an argument (see
-# plain_sui_calls_have_flag). Anything less clear asks.
+# plain_sui_calls_have_flag), and every `sui client` call on those lines has a literal
+# subcommand (see sui_subcommands_literal). Anything less clear asks.
 #
 # This is a reminder, not a sandbox: it reads the command text, so a transaction hidden
 # behind a shell variable, an alias, a script file or an obfuscated program name is not seen.
