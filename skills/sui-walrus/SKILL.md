@@ -81,21 +81,29 @@ For crash-recoverable uploads use `writeBlobFlow` / `writeFilesFlow` (see the pa
 ### Install Walrus CLI
 
 ```bash
-# Install Walrus CLI
-cargo install walrus-cli
+# Install Walrus CLI (official releases, via suiup)
+suiup install walrus
 
-# Configure network
-walrus config --network testnet
+# Download the client config (contexts: testnet = default, mainnet)
+curl --create-dirs https://docs.wal.app/setup/client_config.yaml \
+  -o ~/.config/walrus/client_config.yaml
 ```
 
 ### Upload Blob
 
 ```bash
-# Upload file to Walrus
-walrus upload myimage.png
+# The active Sui wallet needs testnet SUI first (https://faucet.sui.io).
+# Exchange some of it for testnet WAL, which pays for storage:
+walrus get-wal --context testnet
 
-# Returns blob ID: bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi
+# Upload file to Walrus (--epochs is how long it is stored: a number or `max`)
+walrus store myimage.png --epochs 3 --context testnet
+
+# Prints the blob ID, 43 characters of URL-safe base64, e.g.
+# lpaKP5mQir2fr9ZUbXcDMf1y0yQCQZnM4G0ILZetveY
 ```
+
+A blob ID is a u256 shown as URL-safe base64, not an IPFS CID.
 
 ### Store Blob ID in Move
 
@@ -107,12 +115,12 @@ module nft::metadata {
     public struct NFT has key, store {
         id: UID,
         name: String,
-        walrus_blob_id: vector<u8>,  // Store blob ID
+        walrus_blob_id: String,  // 43-char base64url blob ID, stored as a string
     }
 
     public fun create_nft(
         name: String,
-        walrus_blob_id: vector<u8>,
+        walrus_blob_id: String,
         ctx: &mut TxContext
     ): NFT {
         NFT {
@@ -122,11 +130,15 @@ module nft::metadata {
         }
     }
 
-    public fun metadata_url(nft: &NFT): String {
-        // Construct Walrus URL. `append` mutates in place and returns (), so build
-        // the string in a local and return that.
-        let mut url = string::utf8(b"walrus://");
-        url.append(string::utf8(nft.walrus_blob_id));
+    /// `aggregator` is the base URL, e.g.
+    /// "https://aggregator.walrus-testnet.walrus.space". Passed in so that
+    /// no gateway host is fixed in the package.
+    public fun metadata_url(nft: &NFT, aggregator: String): String {
+        // `append` mutates in place and returns (), so build the string in a
+        // local and return that.
+        let mut url = aggregator;
+        url.append(string::utf8(b"/v1/blobs/"));
+        url.append(nft.walrus_blob_id);
         url
     }
 }
@@ -172,7 +184,7 @@ async function uploadNFTMetadata(file: File, signer) {
 
 ```tsx
 function NFTImage({ blobId }: { blobId: string }) {
-  const url = `https://walrus-testnet.storage/${blobId}`;
+  const url = `https://aggregator.walrus-testnet.walrus.space/v1/blobs/${blobId}`;
 
   return <img src={url} alt="NFT" />;
 }
@@ -180,16 +192,15 @@ function NFTImage({ blobId }: { blobId: string }) {
 
 ## Best Practices
 
-- Store blob ID (32 bytes) in Move, not full URL
+- Store the blob ID (43-character base64url string) in Move, not full URL
 - Upload metadata and images separately
-- Use IPFS CID format for compatibility
 - Implement retry logic for uploads
 - Cache blob IDs for quick access
 
 ## Common Mistakes
 
 ❌ **Storing full URL in Move contract**
-- **Problem:** URLs change, wastes storage (200+ bytes vs 32 bytes)
+- **Problem:** URLs change, wastes storage (200+ bytes vs 43 bytes)
 - **Fix:** Store only blob ID, construct URL in frontend
 
 ❌ **No retry logic on upload failure**
