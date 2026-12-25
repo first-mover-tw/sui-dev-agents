@@ -5,12 +5,13 @@
 // 'page' -> Last-Modified/hash, or a named content fingerprint when the headers lie;
 // 'endpoint' -> one scalar from a live service's JSON (the deployment, not the repo).
 export const SOURCES = [
-  // Header-based markers are useless here: docs.sui.io rotates Last-Modified AND
-  // ETag on every CDN rebuild, so this source produced two consecutive false drifts
-  // (2026-09-03, 2026-09-04) with byte-identical release content. Fingerprint the
-  // release list instead — see PAGE_FINGERPRINTS['sui-release-notes'].
+  // Header-based markers are useless for both docs.sui.io pages: the site rotates
+  // Last-Modified AND ETag on every CDN rebuild, which gave release-notes two
+  // consecutive false drifts (2026-09-03, 2026-09-04) with byte-identical release
+  // content. Fingerprint the release list and the Sui Stack links instead — see
+  // PAGE_FINGERPRINTS.
   { id: 'docs-release-notes', label: 'docs.sui.io/release-notes', kind: 'page', fingerprint: 'sui-release-notes', url: 'https://docs.sui.io/references/release-notes' },
-  { id: 'docs-sui-stack',     label: 'docs.sui.io/sui-stack',     kind: 'page', url: 'https://docs.sui.io/sui-stack' },
+  { id: 'docs-sui-stack',     label: 'docs.sui.io/sui-stack',     kind: 'page', fingerprint: 'sui-stack', url: 'https://docs.sui.io/sui-stack' },
   { id: 'sui',                label: 'MystenLabs/sui',                repo: 'MystenLabs/sui',                kind: 'release' },
   // ts-sdks monorepo stopped cutting GitHub releases (frozen at Apr 2026) — watch npm directly.
   // kind 'npm' -> marker = space-joined pkg@latest list; drifts when ANY tracked SDK publishes.
@@ -27,7 +28,6 @@ export const SOURCES = [
   { id: 'move-book',          label: 'MystenLabs/move-book',          repo: 'MystenLabs/move-book',          kind: 'commit', branch: 'main' },
   { id: 'mysten-skills',      label: 'MystenLabs/skills',             repo: 'MystenLabs/skills',             kind: 'commit', branch: 'main' },
   { id: 'move-code-review',   label: 'MystenLabs/move-code-review-skill', repo: 'MystenLabs/move-code-review-skill', kind: 'commit', branch: 'main' },
-  { id: 'sagat',              label: 'MystenLabs/sagat',              repo: 'MystenLabs/sagat',              kind: 'commit', branch: 'main' },
   { id: 'sui-stack-messaging',label: 'MystenLabs/sui-stack-messaging',repo: 'MystenLabs/sui-stack-messaging',kind: 'commit', branch: 'main' },
   // Deliberately NOT `kind: 'commit'` on `dev`: that branch moves dozens of commits
   // between any change to the material this repo cites, so a HEAD marker drifted on

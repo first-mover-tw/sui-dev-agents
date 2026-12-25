@@ -58,6 +58,16 @@ export const PAGE_FINGERPRINTS = {
     const digest = await sha256Short(`${ids.join(',')}|${uniqueProtocols.join(',')}`)
     return `${ids[0]}/${ids.length} p${uniqueProtocols[uniqueProtocols.length - 1]} ${digest}`
   },
+  // Which pages the Sui Stack index links to: link count + a digest over the
+  // sorted unique paths, so nav reshuffles and repeated links stay quiet.
+  'sui-stack': async (html) => {
+    const paths = [...new Set([...html.matchAll(/href=(["'])(\/sui-stack\/[^"']*)\1/g)]
+      .map(m => m[2].replace(/[?#].*$/, '').replace(/\/+$/, ''))
+      .filter(path => path !== '/sui-stack'))].sort()
+    // Floor: the index links to about 13 pages. Far fewer means the markup moved.
+    if (paths.length < 8) return null
+    return `${paths.length} ${await sha256Short(paths.join(','))}`
+  },
 }
 
 // Walk a dotted path with own-property checks only, and refuse to return a
