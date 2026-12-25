@@ -22,8 +22,10 @@ if [ $# -gt 0 ]; then
 else
     command -v sui > /dev/null 2>&1 ||
         die "sui CLI not found; pass a network: mainnet|testnet|devnet"
-    # stdin closed: without a client config, sui would otherwise prompt
-    NETWORK=$(sui client active-env 2> /dev/null < /dev/null) ||
+    # Without a client config sui asks whether to create one, and takes EOF as
+    # yes: it writes a keystore and prints its recovery phrase. Answer no. A
+    # here-string rather than a pipe: no SIGPIPE if sui never reads it.
+    NETWORK=$(sui client active-env 2> /dev/null <<< n) ||
         die "'sui client active-env' failed; pass a network: mainnet|testnet|devnet"
 fi
 
@@ -32,7 +34,12 @@ case "$NETWORK" in
     mainnet) URL="https://graphql.mainnet.sui.io/graphql" ;;
     testnet) URL="https://graphql.testnet.sui.io/graphql" ;;
     devnet) URL="https://graphql.devnet.sui.io/graphql" ;;
-    *) die "unknown environment '$NETWORK'; expected mainnet|testnet|devnet" ;;
+    *)
+        # NETWORK may be whatever sui printed; repeat only a plain short name
+        [[ "$NETWORK" =~ ^[A-Za-z0-9._-]{1,32}$ ]] ||
+            die "unrecognised output; expected mainnet|testnet|devnet"
+        die "unknown environment '$NETWORK'; expected mainnet|testnet|devnet"
+        ;;
 esac
 
 # The expected version is the `Protocol N` on line 3 of the repo README.
@@ -49,7 +56,8 @@ REPLY=$(curl -sS --max-time 15 \
     "$URL") || die "request to $URL failed"
 
 CURRENT=$(printf '%s' "$REPLY" | grep -oE '"protocolVersion":[0-9]+[},]' | head -n 1 | sed 's/[^0-9]//g')
-[ -n "$CURRENT" ] || die "no protocol version in the reply from $URL"
+# more than 9 digits is not a version, and 2^63 and up would break the comparison
+[ -n "$CURRENT" ] && [ ${#CURRENT} -le 9 ] || die "no protocol version in the reply from $URL"
 
 echo "Current Protocol Version: $CURRENT"
 echo "Expected Protocol Version: $EXPECTED"
