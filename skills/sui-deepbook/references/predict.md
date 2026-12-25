@@ -180,7 +180,8 @@ LIVE            now < expiry, not settled
         │                         different one aborts. Gated only on version (NOT on the
         │                         valuation lock), so it is callable after expiry too
         ▼
-NO-TRADE WINDOW  expiry - now <= no_trade_window_ms → enqueue_* refuses (EPastCutoff);
+NO-TRADE WINDOW  expiry - τ <= no_trade_window_ms → enqueue_* refuses (EPastCutoff);
+        │        τ = the order's price time, ~800 ms after placement (launch default).
         │        quotes still succeed. Settlement paths stay open
         ▼
 EXPIRED-UNSETTLED   now >= expiry — no Pricer obtainable
@@ -331,8 +332,8 @@ Source lines are `packages/<pkg>/sources/…` at `v9.0.0` unless marked.
 
 | Function | Status | Notes | Source |
 |---|---|---|---|
-| `mint_exact_quantity`, `mint_exact_amount`, `mint_exact_cost` | **retired — `abort EDelayedExecutionRequired` (13) on Predict package v4+** | signatures kept; `@deprecated` SDK builders `tx.mint` / `mintAmount` / `mintCost` | `expiry_market.move:697-751`, const `:89` |
-| `redeem_live` | **retired — aborts `EDelayedExecutionRequired` on v4+** | early exit is `enqueue_redeem_open` | `expiry_market.move:756-770` |
+| `mint_exact_quantity`, `mint_exact_amount`, `mint_exact_cost` | **retired — `abort EDelayedExecutionRequired` (13) from code version 4** | signatures kept; `@deprecated` SDK builders `tx.mint` / `mintAmount` / `mintCost` | `expiry_market.move:697-751`, const `:89` |
+| `redeem_live` | **retired — aborts `EDelayedExecutionRequired` from code version 4** | early exit is `enqueue_redeem_open` | `expiry_market.move:756-770` |
 | `redeem_settled`, `redeem_settled_permissionless` | **v4 still paid pre-cutover account positions; v5 aborts `EDelayedExecutionRequired`** — so SDK `tx.claimSettled` (which builds `redeem_settled`) aborts too (3.5.0 docstring says otherwise: stale) | a queued fill never enters the account; settlement pays its Open record via `settle_step` / `pay_open` | `expiry_market.move:773-803`; `docs/concepts/delayed-execution.md` "cutover" bullets |
 | `enqueue_exact_quantity` | `(queue, market, wrapper, auth, desk, config, propbook_registry, pyth, bs_values, bs_svi, lower_tick, higher_tick, quantity, max_cost, max_probability, root, clock, ctx) → u64` record id | `quantity % 10_000 == 0`; ticks on the admission grid | `predict_orders/queue.move:275` |
 | `enqueue_exact_amount` / `enqueue_exact_cost` | same shape, sized at τ under `max_premium` / `max_cost`, with `min_quantity` | `max_cost` must be finite | `queue.move:328` / `:382` |
@@ -467,7 +468,7 @@ snapshot stage → value_expiry×N → finish_flush   → mints/burns PLP at the
    **`toGeneratedConfig(cfg)`**, which returns `{predictPackageId, predictPackageIdV1,
    accountPackageId, accountPackageIdLatest, protocolConfig, poolVault, registry, oracleRegistry, accountRegistry}`
    (`dist/predict/config/generated.mjs:4-15`), and its queued-order sibling `toOrdersConfig(cfg)`
-   (adds `predictOrdersPackageId`, `predictOrdersPackageIdV1`, `orderDesk`, `queueRegistry`). Do not
+   (adds `predictOrdersPackageId`, `predictOrdersPackageIdV1`, `predictMathPackageId`, `orderDesk`, `queueRegistry`). Do not
    hand-roll those mappings — getting `predictPackageIdV1` wrong is exactly pitfall 11.
 
    A raw `tx.moveCall` you write yourself gets none of that: pass the shared
@@ -494,7 +495,9 @@ recompiled. Separately, the underlying Move constants restart at 0 in every modu
 `EMissingExpiryValuation` (plp, `plp/plp.move:46`) and `ERequestNotFound` (lp_book,
 `plp/lp_book.move:16`) are both `0` — so a raw source
 constant is ambiguous too. `PredictInputError` is thrown client-side before submission (lot size,
-tick alignment).
+tick alignment). `PredictPreflightError` is a queued-order builder's refusal, also raised before any
+transaction is built: branch on its `.code` (`'past-cutoff'`, `'queue-full'`, `'fee'`, `'min-premium'`,
+`'entry-band'`, …; full list in `dist/predict/errors.d.mts:60-91`).
 
 `EValuationInProgress` means *retry later*, not permanent failure.
 

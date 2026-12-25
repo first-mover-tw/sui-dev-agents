@@ -4,7 +4,7 @@ set -euo pipefail
 # PreToolUse hook (Bash): ask before a publish or upgrade with a very large gas budget.
 # Threshold is 11+ digits of MIST (>= 10 SUI). Since Protocol 143 every Publish/Upgrade is
 # charged 1 SUI + 0.01 SUI/module + 0.01 SUI/dependency up front, so any valid budget is
-# above 1 SUI (10 digits): lib.rs:5087-5090, pre_execution.rs:7-35 @ mainnet-v1.85.2.
+# above 1 SUI (10 digits): crates/sui-types/src/gas/pre_execution.rs:18-39 @ mainnet-v1.86.1.
 # Accepts `--gas-budget N`, `--gas-budget=N`, `+N` (the CLI parses it), quoted or escaped
 # digits and leading zeros. A budget passed through a shell variable is not visible here.
 #

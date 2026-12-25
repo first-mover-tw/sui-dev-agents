@@ -13,10 +13,7 @@
     "sui-walrus-subagent",
     "sui-zklogin-subagent",
     "sui-passkey-subagent",
-    "sui-oracle-subagent",
     "sui-deepbook-subagent",
-    "sui-nft-protocol-subagent",
-    "sui-multisig-subagent",
     "sui-move-ts-bridge-subagent"
   ],
   "reports_to": [
@@ -33,10 +30,7 @@
     "sui-walrus",
     "sui-zklogin",
     "sui-passkey",
-    "sui-oracle",
     "sui-deepbook",
-    "sui-nft-protocol",
-    "sui-multisig",
     "sui-move-ts-bridge"
   ],
   "prompt_template": "./sui-ecosystem-agent-prompt.md"

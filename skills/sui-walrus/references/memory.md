@@ -147,8 +147,7 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
 - **`remember` returns a job, not a memory.** It resolves with `{ job_id }` (202 Accepted). Await
   `waitForRememberJob(job_id)` for the terminal state, or use `rememberAndWait(text)`. Drive your own
   polling/UI with `getRememberStatus(jobId)` (`pending|running|uploaded|done|failed|not_found`).
-  Whitespace-only `text` is rejected `400 Text cannot be empty` (`src/routes/remember.rs:1124`, `src/routes/analyze.rs:332`; previously accepted
-  and left to time out).
+  Whitespace-only `text` is rejected `400 Text cannot be empty` (`src/routes/remember.rs:1124`, `src/routes/analyze.rs:332`).
 - **Use the object form of `recall`.** `recall({ query, limit?, namespace?, maxDistance?, topK?, maxTokens?, truncationStrategy?, countTokens?, scoringWeights?, sort?, onDropped? })`.
   The positional `recall(query, limit, namespace)` is `@deprecated` (easy to misread as
   `recall(query, namespace)`, which throws `TypeError` in 0.1.15). `topK` and `limit` are aliases; `topK` wins if both are set.

@@ -265,10 +265,11 @@ The plugin is configured via `.claude-plugin/plugin.json`:
 ```json
 {
   "name": "sui-dev-agents",
-  "version": "1.0.0",
-  "description": "Comprehensive SUI Move development toolkit",
-  "agents_dir": "agents",
-  "skills_dir": "skills"
+  "version": "<release>",
+  "skills": "./skills/",
+  "commands": "./commands/",
+  "mcpServers": { "sui-dev-mcp": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/mcp-server/bundle/server.mjs"] } },
+  "agents": ["./agents/sui-supreme.md", "..."]
 }
 ```
 

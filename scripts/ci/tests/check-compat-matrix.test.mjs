@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,9 +17,9 @@ function makeFixture() {
   return root;
 }
 
-function run(root) {
+function run(root, script = SCRIPT) {
   try {
-    const stdout = execFileSync('node', [SCRIPT, '--root', root], { encoding: 'utf8' });
+    const stdout = execFileSync('node', [script, '--root', root], { encoding: 'utf8' });
     return { code: 0, stdout, stderr: '' };
   } catch (e) {
     return { code: e.status, stdout: e.stdout?.toString() ?? '', stderr: e.stderr?.toString() ?? '' };
@@ -34,6 +34,11 @@ test('exits 0 on empty scope', () => {
     '| Skill | Package | Kind | Tested | Accepted | Last verified | Notes-tag |\n|---|---|---|---|---|---|---|\n');
   const r = run(root);
   assert.equal(r.code, 0, r.stderr || r.stdout);
+  assert.match(r.stdout, /compat matrix OK \(0 rows checked\)/);
+  // Through a symlink it must run too, not exit 0 having checked nothing.
+  const link = join(root, 'link.mjs');
+  symlinkSync(SCRIPT, link);
+  assert.match(run(root, link).stdout, /compat matrix OK/);
 });
 
 import { parseBanner } from '../check-compat-matrix.mjs';

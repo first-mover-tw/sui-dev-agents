@@ -20,8 +20,8 @@ const SCRIPT = `/bin/bash '${path.join(REPO, "scripts", "check-sui-env.sh")}'`;
 
 // Scripts that stop without a config, and the sui calls they make with one
 const STOPPERS = [
-  ["skills/sui-deployer/scripts/deploy-devnet.sh", ["client active-env", "client publish"]],
-  ["skills/sui-deployer/scripts/deploy-testnet.sh", ["client active-env", "client publish"]],
+  ["skills/sui-deployer/scripts/deploy-devnet.sh", ["client active-env", "client chain-identifier", "client publish"]],
+  ["skills/sui-deployer/scripts/deploy-testnet.sh", ["client active-env", "client chain-identifier", "client publish"]],
   ["skills/sui-developer/scripts/check-fast.sh", ["move build", "move lint"]],
   ["skills/sui-tester/scripts/run-tests.sh", ["move test", "move test", "move coverage"]],
   ["scripts/gas-report.sh", ["move test"]],
@@ -60,11 +60,13 @@ echo "$1 $2" >> "$HOME/calls"
 case "$2" in
   active-env) echo testnet ;;
   active-address) echo 0xabc ;;
+  chain-identifier) echo "Hex: 4c78adac" ;;
   gas) echo "0x1 2000000000" ;;
   envs) printf 'top border\\n| testnet | https://example.invalid |\\n' ;;
 esac
 `;
-const onEnv = (env) => CONFIGURED.replace("echo testnet", `echo '${env}'`);
+const onEnv = (env, chain = "echo 'Hex: 4c78adac'") =>
+  CONFIGURED.replace("echo testnet", `echo '${env}'`).replace("echo \"Hex: 4c78adac\"", chain);
 
 function run(command, stub, input) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "check-sui-env-"));
@@ -116,7 +118,7 @@ for (const [name, command, expected] of STOPPERS) {
     });
   }
   test(`${name}: with a config, does its work`, () => {
-    const stub = name === "deploy-devnet.sh" ? onEnv("devnet") : CONFIGURED;
+    const stub = name === "deploy-devnet.sh" ? onEnv("devnet", "echo 'Hex: 0badc0de'") : CONFIGURED;
     const r = run(command, stub, "");
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(r.calls, ["client active-address", ...expected]);
@@ -133,9 +135,39 @@ for (const network of ["devnet", "testnet"]) {
       assert.deepEqual(r.calls, ["client active-address", "client active-env"]);
       assert.match(r.out, new RegExp(`not '${network}'`));
       assert.match(r.out, new RegExp(`sui client switch --env ${network}`));
+      assert.match(r.out, new RegExp(`sui client new-env --alias ${network} --rpc https://fullnode.${network}.sui.io:443`));
+    });
+  }
+  // An environment is only an alias for a URL: "testnet" can point at mainnet.
+  const wrong = [["mainnet", "echo 'Hex: 35834a8a'"], ["unreadable", "exit 1"], ["empty", ":"]];
+  wrong.push(network === "testnet" ? ["another chain", "echo 'Hex: 0badc0de'"] : ["testnet", "echo 'Hex: 4c78adac'"]);
+  for (const [what, chain] of wrong) {
+    test(`${name}: the ${network} alias answers with chain "${what}": publishes nothing`, () => {
+      const r = run(command, onEnv(network, chain), "");
+      assert.equal(r.code, 1, r.out);
+      assert.deepEqual(r.calls, ["client active-address", "client active-env", "client chain-identifier"]);
+      assert.match(r.out, /Nothing was published/);
     });
   }
 }
+
+test("check-standard.sh and check-strict.sh run from a package directory", () => {
+  for (const n of ["check-standard.sh", "check-strict.sh"]) {
+    const r = run(`/bin/bash '${path.join(REPO, "skills", "sui-developer", "scripts", n)}'`, CONFIGURED, "");
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(r.calls.slice(0, 3), ["client active-address", "move build", "move lint"], n);
+  }
+});
+
+test("check-fast.sh, check-standard.sh and check-strict.sh fail when the package does not compile", () => {
+  const stub = CONFIGURED + '[ "$1 $2" = "move build" ] && { echo "error[E01]: bad"; exit 1; }\nexit 0\n';
+  for (const n of ["check-fast.sh", "check-standard.sh", "check-strict.sh"]) {
+    const r = run(`/bin/bash '${path.join(REPO, "skills", "sui-developer", "scripts", n)}'`, stub, "");
+    assert.equal(r.code, 1, `${n}: ${r.out}`);
+    assert.match(r.out, /Compilation failed/, n);
+    assert.doesNotMatch(r.out, /checks passed/, n);
+  }
+});
 
 test("check-sui-env.sh: a failing gas or envs query is reported, not shown as data", () => {
   for (const [sub, message] of [
@@ -208,6 +240,6 @@ test("every shipped script that runs sui is covered by the tests above", () => {
   assert.deepEqual(found.sort(), covered.sort());
   for (const n of viaCheckFast) {
     const src = fs.readFileSync(path.join(REPO, "skills", "sui-developer", "scripts", n), "utf8");
-    assert.match(src.split("sui move")[0], /\.\/check-(fast|standard)\.sh \|\| exit 1/);
+    assert.match(src.split("sui move")[0], /\/check-(fast|standard)\.sh" \|\| exit 1/);
   }
 });

@@ -19,5 +19,5 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${MCP_SERVER_DIR:-$ROOT/mcp-server}"
 
 npm ci --no-audit --no-fund --loglevel=error
-npx tsc --noEmit
+npx --no-install tsc --noEmit
 node scripts/bundle.mjs --check

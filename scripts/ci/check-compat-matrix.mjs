@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Verifies banner ↔ matrix ↔ snippets/package.json consistency.
 // See docs/superpowers/specs/2026-05-21-sui-compat-matrix-design.md
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -219,10 +220,12 @@ async function main() {
   const failures = checkRules(inputs);
   for (const f of failures) console.log(f);
   if (failures.length > 0) printSummary(inputs);
+  else console.log(`compat matrix OK (${inputs.matrix.length} rows checked)`);
   return failures.length === 0 ? 0 : 1;
 }
 
 // Only auto-run when invoked directly (not when imported by tests)
-if (fileURLToPath(import.meta.url) === process.argv[1]) {
+// realpath: node resolves symlinks in import.meta.url but not in argv[1].
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   main().then(code => process.exit(code)).catch(e => { console.error(e); process.exit(2); });
 }

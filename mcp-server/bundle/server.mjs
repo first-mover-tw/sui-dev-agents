@@ -63679,9 +63679,9 @@ if (process.env.SUI_NETWORK && !Object.keys(GRPC_URLS).includes(process.env.SUI_
     `Invalid SUI_NETWORK "${process.env.SUI_NETWORK}": expected one of ${Object.keys(GRPC_URLS).join(", ")}`
   );
 }
-if (process.env.SUI_GRPC_URL && !/^https?:\/\//.test(process.env.SUI_GRPC_URL)) {
+if (process.env.SUI_GRPC_URL && !(/^https?:\/\//i.test(process.env.SUI_GRPC_URL) && URL.canParse(process.env.SUI_GRPC_URL))) {
   throw new Error(
-    `Invalid SUI_GRPC_URL "${process.env.SUI_GRPC_URL}": must start with http:// or https://, e.g. https://fullnode.testnet.sui.io:443`
+    `Invalid SUI_GRPC_URL "${process.env.SUI_GRPC_URL}": must be a full http:// or https:// URL, e.g. https://fullnode.testnet.sui.io:443`
   );
 }
 var grpcClient = new SuiGrpcClient({

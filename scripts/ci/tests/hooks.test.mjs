@@ -548,7 +548,8 @@ test("red-team-guard stays quiet for everything else", () => {
 // ---------------------------------------------------------------- mainnet-guard
 
 test("mainnet-guard prints its checklist when the prompt pairs mainnet with a deploy verb", () => {
-  for (const p of ["publish this to mainnet", "mainnet upgrade tonight", "Deploy the package on Mainnet please", "migrate to mainnet", "we are on mainnet now.\nplease publish the package", "I deployed it to mainnet yesterday", "upgrading on mainnet", "plan the mainnet migration"]) {
+  for (const p of ["publish this to mainnet", "mainnet upgrade tonight", "Deploy the package on Mainnet please", "migrate to mainnet", "we are on mainnet now.\nplease publish the package", "I deployed it to mainnet yesterday", "upgrading on mainnet", "plan the mainnet migration",
+    "幫我部署到主網", "把合約發布到 mainnet", "主網升級", "發佈上主網", "deploy 到主網", "主网部署", "发布到主网", "升级 mainnet 合约", "遷移到主網", "主網上線"]) {
     const r = run("mainnet-guard.sh", prompt(p));
     assert.equal(r.code, 0, p);
     assert.match(r.stdout, /MAINNET/, p);
@@ -557,7 +558,8 @@ test("mainnet-guard prints its checklist when the prompt pairs mainnet with a de
 });
 
 test("mainnet-guard stays quiet otherwise", () => {
-  for (const p of ["what is mainnet?", "publish to testnet", "deploy the frontend", "the mainnet explorer is slow", ""]) {
+  for (const p of ["what is mainnet?", "publish to testnet", "deploy the frontend", "the mainnet explorer is slow", "",
+    "主網是什麼？", "部署到測試網", "升級 testnet 合約", "主網瀏覽器很慢"]) {
     assertSilent(run("mainnet-guard.sh", prompt(p)), JSON.stringify(p));
   }
 });
@@ -806,7 +808,7 @@ function withFile(name, body, fn) {
 const RPC_BODY = "const url = 'x';\nawait fetch(url, { body: JSON.stringify({ \"jsonrpc\": \"2.0\", method: 'sui_getObject' }) });\n";
 
 test("jsonrpc-warn tells Claude which lines use JSON-RPC, and that it is removed", () => {
-  for (const name of ["a.ts", "a.tsx", "a.js"]) {
+  for (const name of ["a.ts", "a.tsx", "a.js", "a.jsx", "a.mts", "a.cts", "a.mjs", "a.cjs"]) {
     withFile(name, RPC_BODY, (p) => {
       const r = run("jsonrpc-warn.sh", edit(p));
       assert.equal(r.code, 0, name);
@@ -826,6 +828,20 @@ test("jsonrpc-warn recognises each JSON-RPC method family", () => {
     withFile("a.ts", `const method = "${m}";\n`, (p) => {
       const r = run("jsonrpc-warn.sh", edit(p));
       assert.match(r.context ?? "", /(^|\n)1:/, m);
+    });
+  }
+});
+
+test("jsonrpc-warn recognises the removed SDK client", () => {
+  // @mysten/sui 3.x still resolves this import and types it as any, so tsc does not object;
+  // the constructor throws at runtime.
+  for (const line of [
+    "import { SuiJsonRpcClient } from '@mysten/sui/jsonRpc';",
+    'const m = await import("@mysten/sui/jsonRpc");',
+    "const client = new SuiJsonRpcClient({ network: 'testnet' });",
+  ]) {
+    withFile("a.ts", `${line}\n`, (p) => {
+      assert.match(run("jsonrpc-warn.sh", edit(p)).context ?? "", /(^|\n)1:/, line);
     });
   }
 });
