@@ -47,7 +47,7 @@ function toolbox(names, extra = {}) {
   return dir;
 }
 
-function run(script, input, { env = {}, pathDir, cwd } = {}) {
+function run(script, input, { env = {}, pathDir, cwd, timeout } = {}) {
   const childEnv = { ...process.env, ...env };
   // The variables the old scripts read. Never set by Claude Code; cleared here
   // so a leftover in the developer's shell cannot make a dead hook look alive.
@@ -59,6 +59,7 @@ function run(script, input, { env = {}, pathDir, cwd } = {}) {
     input: typeof input === "string" ? input : JSON.stringify(input),
     env: childEnv,
     cwd,
+    timeout,
     encoding: "utf8",
   });
   let json = null;
@@ -142,10 +143,10 @@ function withSui(sui, extraTools = []) {
     calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []) };
 }
 // Runs a guard with a fake sui. sui: fakeSui options, or null for "sui not installed".
-function guard(command, { sub = false, sui = {}, cwd, script = "tx-approval-guard.sh", input } = {}) {
+function guard(command, { sub = false, sui = {}, cwd, script = "tx-approval-guard.sh", input, timeout } = {}) {
   const box = withSui(sui);
   const payload = input ?? { ...bash(command), cwd: cwd ?? os.tmpdir() };
-  const r = run(script, sub ? asSubagent(payload) : payload, { env: box.env, pathDir: box.dir, cwd });
+  const r = run(script, sub ? asSubagent(payload) : payload, { env: box.env, pathDir: box.dir, cwd, timeout });
   const calls = box.calls();
   fs.rmSync(box.dir, { recursive: true, force: true });
   return { ...r, calls };
@@ -1900,8 +1901,11 @@ test("a script next to other sui commands: one decision, the strictest", () => {
   assert.match(switched.reason, /^NETWORK UNKNOWN/);
 });
 test("a text tool that fails while a script is looked at does not let it run", () => {
-  const cwd = scriptDir({ "ship.sh": SIGNS });
-  for (const tool of ["awk", "sed", "tr", "grep", "wc"]) {
+  const second = "sui client publish --dry-run; sui client call --package 0x1";
+  const dashes = "sui client publish -- --dry-run";
+  const cwd = scriptDir({ "ship.sh": SIGNS, "second.sh": `#!/bin/bash\n${second}\n`, "dashes.sh": `#!/bin/bash\n${dashes}\n` });
+  for (const [command, tool] of ["./ship.sh", "./second.sh", "./dashes.sh", second, dashes]
+    .flatMap((c) => ["awk", "sed", "tr", "grep", ...(c.startsWith("./") ? ["wc"] : [])].map((t) => [c, t]))) {
     const stubTools = [...TOOLS, "sleep", "wc"].filter((t) => t !== tool);
     // fails on the FAIL_AT-th call only, and counts the calls
     const stub = `#!/bin/sh\necho x >> "$COUNT"\nn=$('${which("grep")}' -c x "$COUNT")\n[ "$n" = "$FAIL_AT" ] && exit 2\nexec '${which(tool)}' "$@"\n`;
@@ -1909,15 +1913,93 @@ test("a text tool that fails while a script is looked at does not let it run", (
     const count = path.join(dir, "count");
     const at = (sub, failAt) => {
       fs.rmSync(count, { force: true });
-      const input = { ...bash("./ship.sh"), cwd };
+      const input = { ...bash(command), cwd };
       return run("tx-approval-guard.sh", sub ? asSubagent(input) : input,
         { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null", COUNT: count, FAIL_AT: String(failAt) } });
     };
     for (const sub of [false, true]) {
-      (sub ? assertDeny : assertAsk)(at(sub, 0), `${tool}: healthy`);
+      (sub ? assertDeny : assertAsk)(at(sub, 0), `${command} ${tool}: healthy`);
       const calls = fs.readFileSync(count, "utf8").trim().split("\n").length;
-      for (let n = 1; n <= calls; n++) (sub ? assertDeny : assertAsk)(at(sub, n), `${tool} call ${n}/${calls} sub=${sub}`);
+      for (let n = 1; n <= calls; n++) (sub ? assertDeny : assertAsk)(at(sub, n), `${command} ${tool} call ${n}/${calls} sub=${sub}`);
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function assertDecided(commands, cwd) {
+  const missed = commands.filter((c) => guard(c, { cwd }).decision !== "ask" || guard(c, { cwd, sub: true }).decision !== "deny");
+  assert.deepEqual(missed, []);
+}
+function assertQuiet(commands, cwd) {
+  const spoke = commands.filter((c) => guard(c, { cwd, sub: true }).stdout !== "");
+  assert.deepEqual(spoke, []);
+}
+test("an option cluster does not hide the script a shell runs", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS, "rc": "" });
+  assertDecided(["bash -euo pipefail ship.sh", "bash -eo pipefail ship.sh", 'bash -euo pipefail -c "./ship.sh"',
+    'bash -ce "echo hi; ./ship.sh"', "bash --rcfile rc ship.sh", "bash --init-file rc ship.sh"], cwd);
+});
+test("a script reached through a change of directory is found", () => {
+  const cwd = scriptDir({ "contracts/go.sh": SIGNS, "contracts/deploy.sh": "#!/bin/bash\nsui move build\n" });
+  assertDecided(["(cd contracts && ./go.sh)", "cd contracts || exit 1; ./go.sh", "cd contracts || exit 1\n./go.sh",
+    "pwd && cd contracts && ./go.sh", "echo x; cd contracts && ./go.sh", 'bash -c "cd contracts && ./go.sh"',
+    "pushd contracts && ./go.sh"], cwd);
+  assertQuiet(["cd contracts && ./deploy.sh", "pwd && cd contracts && ./deploy.sh"], cwd);
+});
+test("a script started by a launcher is found", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS });
+  assertDecided(["timeout 60 ./ship.sh", "gtimeout -s KILL 60 ./ship.sh", "nice ./ship.sh", "nice -n 5 ./ship.sh",
+    "nice -5 ./ship.sh", "xargs ./ship.sh", "xargs -n 1 ./ship.sh"], cwd);
+});
+test("a file a shell or source is told to run is read whatever its name", () => {
+  const cwd = scriptDir({ "noshebang": "sui client publish\n", "notes.txt": "sui client publish\n" });
+  assertDecided(["bash noshebang", "source noshebang", ". ./noshebang", "sudo bash noshebang"], cwd);
+  assertQuiet(["grep bash notes.txt", "./notes.txt"], cwd);
+});
+const manyScripts = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`s${i}.sh`, "#!/bin/bash\necho ok\n"]));
+test("text in a heredoc that only looks like a path is not refused", () => {
+  const cwd = scriptDir({ "skills/sui-deployer/SKILL.md": "x\n" });
+  const commit = (body) => `git commit -m "$(cat <<'EOF'\nfix: it\n\n${body}\nEOF\n)"`;
+  const paths = Array.from({ length: 21 }, (_, i) => `- \`src/file${i + 1}.ts\``).join("\n");
+  assertQuiet([commit("Merged \`origin/mainnet\` into the branch."), commit("See \`skills/sui-deployer\` for the flow."),
+    `cat > report.md <<'EOF'\n${paths}\nEOF`], cwd);
+});
+test("more scripts than can be read are not waved through", () => {
+  const cwd = scriptDir(manyScripts(21));
+  const c = Array.from({ length: 21 }, (_, i) => `./s${i}.sh`).join("; ");
+  const main = guard(c, { cwd });
+  assertAsk(main, "21 scripts");
+  const sub = guard(c, { cwd, sub: true });
+  assertDeny(sub, "21 scripts");
+  for (const r of [main, sub]) {
+    assert.match(r.reason, /more script files than can be read/);
+    assert.doesNotMatch(r.reason, /name says/);
+  }
+});
+test("a pipe named like a script is not opened", () => {
+  const cwd = scriptDir({});
+  const fifo = path.join(cwd, "pipe.sh");
+  assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+  try {
+    assertSilent(guard("bash pipe.sh", { cwd, timeout: 5000 }), "fifo");
+  } finally {
+    // lets a reader that was left waiting on the pipe go
+    try { fs.closeSync(fs.openSync(fifo, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)); } catch { /* nobody is reading */ }
+  }
+});
+test("a simulation does not exempt a script whose other call has a variable subcommand", () => {
+  const cwd = scriptDir({ "sim.sh": "#!/bin/bash\nsui client publish --dry-run\nsui client $SUB --package 0x1\n" });
+  assertDecided(["./sim.sh"], cwd);
+});
+test("a subagent is refused a signing script next to a switch without any lookup", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS });
+  const r = guard("sui client switch --env testnet && ./ship.sh", { cwd, sub: true });
+  assertDeny(r, "switch then script");
+  assert.deepEqual(r.calls, []);
+});
+test("nested changes of directory are followed, and too many of them are not waved through", () => {
+  const dirs = Array.from({ length: 21 }, (_, i) => `d${i}`);
+  const cwd = scriptDir({ "a/b/go.sh": SIGNS, "ok.sh": "#!/bin/bash\necho ok\n",
+    ...Object.fromEntries(dirs.map((d) => [`${d}/x`, ""])) });
+  assertDecided(["cd a && cd b && ./go.sh", `${dirs.map((d) => `cd ${d}`).join("; ")}; ./ok.sh`], cwd);
 });
