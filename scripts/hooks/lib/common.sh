@@ -418,6 +418,212 @@ sui_large_gas_budget() {
   grep -qE -- '--gas-budget[[:space:]=]+\+?0*[1-9][0-9]{10,}' <<<"$plain"
 }
 
+# Script files. A command can sign through a file it runs, so the files are looked at
+# too (one level deep: what a script runs in turn is not followed).
+
+# A script file over this size is not read.
+SUI_MAX_SCRIPT_BYTES=262144
+
+# Where a command can start: the start of the command or after an operator or a quote,
+# then any wrappers, shell keywords and VAR=value words.
+SUI_AT_COMMAND=$'(^|[;&|(){}`"\'\n])[[:space:]]*(((sudo|env|time|nohup|exec|command|then|do|else|elif|if|while|until|!)[[:space:]]+(-[^[:space:]]*[[:space:]]+([^-[:space:]/.][^[:space:]/]*[[:space:]]+)?)*)|([A-Za-z_][A-Za-z0-9_]*\\+?=[^[:space:]]*[[:space:]]+))*'
+# What a command that may run a script file holds: a shell's name anywhere, or in
+# command position `source`, `.`, `eval`, or a word with "/" or a script suffix.
+SUI_SHELL_WORD=$'(^|[^A-Za-z0-9_.-])([Bb][Aa]|[Zz])?[Ss][Hh]($|[[:space:]"\'<>;&|)])'
+SUI_SCRIPT_WORD="${SUI_AT_COMMAND}"$'((source|eval|\\.)[[:space:]]|("[^"]*|\'[^\']*|[^[:space:];&|()<>"\']*)(/|\\.(ba|z)?sh))'
+
+# script_possible <cmd>
+# Built-ins only: false means script_candidates would find nothing, so that a command
+# without a script costs no process.
+script_possible() {
+  [[ "$1" =~ $SUI_SHELL_WORD || "$1" =~ $SUI_SCRIPT_WORD ]]
+}
+
+# script_words
+# Filter: the words of a command (continuations joined) that run a script, one
+# "W<word>" line each, after "D<dir>" when the command starts with `cd <dir>`. It does
+# not parse shell: quotes keep a word together, and where that may hide a command
+# (a heredoc, an unpaired quote, `-c`, `eval`, a substitution inside quotes) the text
+# is read a second time with the quotes ignored.
+script_words() {
+  awk '
+  function emit(x) {
+    if (x == "" || x ~ /\n/ || (x in seen)) return
+    seen[x] = 1
+    print "W" x
+  }
+  function endword(   x, b) {
+    if (!have) return
+    x = w; w = ""; have = 0
+    if (redir) { redir = 0; return }
+    if (!blind) {
+      if (lead == 0) lead = (x == "cd") ? 1 : 3
+      else if (lead == 1) { dir = x; lead = 2 }
+      else lead = 3
+    }
+    b = x
+    sub(/.*\//, "", b)
+    if (interp) {
+      if (optval) { optval = 0; return }
+      if (x ~ /^[-+]./) {
+        if (x ~ /^-[A-Za-z]*c$/) { again = 1; interp = 0; cmdpos = 1; inline = 1 }
+        else if (x ~ /^[-+][oO]$/) optval = 1
+        return
+      }
+      emit(x); interp = 0; cmdpos = 0
+      return
+    }
+    if (inline) {
+      inline = 0
+      # A whole command in one string is not a path: the second reading takes it apart.
+      if (x ~ /[ \t\n]/) { cmdpos = 0; return }
+    }
+    if (cmdpos) {
+      if (wrapval) { wrapval = 0; return }
+      if (x ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) return
+      if (wrapper && x ~ /^-/) { if (x ~ /^-[ug]$/) wrapval = 1; return }
+      if (b ~ /^(sudo|env|time|nohup|exec|command)$/) { wrapper = 1; return }
+      if (x ~ /^(then|do|else|elif|if|while|until|!|\{|\})$/) return
+      cmdpos = 0
+      if (x == "." || x == "source") { interp = 1; return }
+      if (x == "eval") again = 1
+      if (x ~ /\// || x ~ /\.(sh|bash|zsh)$/) emit(x)
+    }
+    if (tolower(b) ~ /^(bash|sh|zsh)$/) interp = 1
+  }
+  function separator(c, following) {
+    endword()
+    if (!blind && lead == 2 && (c == ";" || c == "\n" || (c == "&" && following == "&"))) print "D" dir
+    if (!blind) lead = 3
+    cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = 0; wrapval = 0; redir = 0
+  }
+  function add(c) {
+    # (No path is this long, and appending without end takes quadratic time.)
+    if (length(w) < 4096) w = w c
+    have = 1
+  }
+  function read_line(text,   chars, n, i, c, d) {
+    n = split(text, chars, "")
+    chars[++n] = "\n"
+    comment = 0
+    for (i = 1; i <= n; i++) {
+      c = chars[i]; d = (i < n) ? chars[i + 1] : ""
+      if (comment) { if (c == "\n") { comment = 0; separator(c, d) } continue }
+      if (quote != "") {
+        if (c == quote) quote = ""
+        else if (quote == "\"" && c == "\\" && d ~ /["\\$`]/) { add(d); i++ }
+        else {
+          if (quote == "\"" && (c == "`" || (c == "$" && d == "("))) again = 1
+          add(c)
+        }
+      }
+      else if (c == "\"" || c == sq) {
+        sub(/\$$/, "", w)
+        if (!blind) { quote = c; have = 1 }
+      }
+      else if (c == "\\") { if (!blind && d != "\n" && d != "") { add(d); i++ } }
+      else if (c == " " || c == "\t" || c == "\r") endword()
+      else if (c == "#" && !have) comment = 1
+      else if (c == "<" || c == ">") {
+        if (w ~ /^[0-9]+$/) { w = ""; have = 0 }
+        endword()
+        redir = 1
+        if (c == "<" && d == "<") again = 1
+        while (i < n && chars[i + 1] ~ /[<>&|]/) i++
+      }
+      else if (c == "&" && d == ">") endword()
+      else if (c ~ /[;&|()`\n]/) separator(c, d)
+      else add(c)
+    }
+  }
+  function start() {
+    w = ""; have = 0; quote = ""; lead = 0
+    cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = 0; wrapval = 0; redir = 0
+  }
+  BEGIN { sq = sprintf("%c", 39); start() }
+  { lines[NR] = $0; read_line($0) }
+  END {
+    if (quote != "") again = 1
+    endword()
+    if (!again) exit
+    blind = 1
+    start()
+    for (i = 1; i <= NR; i++) read_line(lines[i])
+    endword()
+  }'
+}
+
+# script_candidates <cmd> <cwd>
+# Prints one absolute path per line for each word that runs a script: the word after
+# bash, sh or zsh anywhere, or after `source`, `.`, and a word with "/" or a script
+# suffix, in command position. Returns 1 when a tool fails.
+script_candidates() {
+  local cwd=$2 found line word dir=""
+  found=$(printf '%s\n' "$1" | join_continuations | script_words) || return 1
+  while IFS= read -r line; do
+    word=${line:1}
+    if [[ "$word" == "~/"* ]]; then
+      word=$HOME/${word:2}
+    fi
+    case $line in
+      D*)
+        dir=$word
+        [[ "$dir" == /* ]] || dir=$cwd/$dir
+        ;;
+      W*)
+        if [[ "$word" == /* ]]; then
+          printf '%s\n' "$word"
+          continue
+        fi
+        # After `cd <dir>`: whichever of the two exists, or the one in <dir>.
+        if [[ -n "$dir" ]] && [[ -e "$dir/$word" || ! -e "$cwd/$word" ]]; then
+          printf '%s\n' "$dir/$word"
+        fi
+        if [[ -z "$dir" || -e "$cwd/$word" ]]; then
+          printf '%s\n' "$cwd/$word"
+        fi
+        ;;
+    esac
+  done <<<"$found"
+}
+
+# script_signs <path> <subcommand-alternation> <simulation-flags>
+# 0: a shell script with a line that signs and is not a whitelisted simulation.
+# 1: readable, and not that. 2: missing, unreadable or over SUI_MAX_SCRIPT_BYTES.
+# 3: a tool failed, so it cannot be told.
+# The file is read line by line: as one line, words of different commands would meet.
+script_signs() {
+  local path=$1 subs=$2 flags=$3 size first="" content plain lines line rc=0
+  local suffix='\.(ba|z)?sh$' shebang='^#!(.*[/[:blank:]])?(ba|z)?sh([[:space:]]|$)'
+  [[ -f "$path" && -r "$path" ]] || return 2
+  size=$(wc -c <"$path") || return 3
+  [[ "$size" =~ ^[[:blank:]]*[0-9]+[[:blank:]]*$ ]] || return 3
+  ((size <= SUI_MAX_SCRIPT_BYTES)) || return 2
+  if [[ ! "$path" =~ $suffix ]]; then
+    IFS= read -r -n 256 first <"$path" || true
+    [[ "$first" =~ $shebang ]] || return 1
+  fi
+  content=$(join_continuations <"$path") || return 3
+  plain=$(shell_unquote <<<"$content") || return 3
+  grep -qE "$(sui_tx_regex "$subs")" <<<"$plain" || rc=$?
+  case $rc in
+    0) ;;
+    1) return 1 ;;
+    *) return 3 ;;
+  esac
+  # (Too many `sui client` calls to read one by one: taken to sign.)
+  if sui_too_large_to_read "$content" '[^[:space:]]+'; then
+    return 0
+  fi
+  lines=$(sui_client_lines "$content" "$subs") || return 3
+  [[ -n "$lines" ]] || return 3
+  while IFS= read -r line; do
+    plain_sui_calls_have_flag "$line" "$flags" "$subs" || return 0
+  done <<<"$lines"
+  sui_subcommands_literal "$content" "$subs" || return 0
+  return 1
+}
+
 # emit_pretool_ask <reason>
 # PreToolUse: have Claude Code ask the user before the tool call runs. The
 # reason is shown in the permission prompt (and to Claude if the call is denied).
