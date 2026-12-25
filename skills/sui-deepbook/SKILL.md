@@ -329,7 +329,7 @@ wiring, the asynchronous PLP queue and pitfalls, see **[references/predict.md](r
 verified against the 3.5.0 tarball and `MystenLabs/deepbookv3` tags `predict-v6.0.0` / `predict-orders-v3.0.0` (older sections still cite `v9.0.0`). There is no published
 Predict indexer host (unverified — none published).
 
-Official counterparts (`MystenLabs/skills@a9fa7c73`): `deepbook-overview/` (contract info, pool and coin tables) and `deepbook-move/` (calling DeepBook from Move; MVR dependency; upstream spells it `{ mvr = "@deepbook/core" }`, which `sui` 1.86.1 rejects, use `{ r.mvr = "@deepbook/core" }`).
+Official counterparts (`MystenLabs/skills@e0b80b8d`): `deepbook-overview/` (contract info, pool and coin tables) and `deepbook-move/` (calling DeepBook from Move; MVR dependency; upstream spells it `{ mvr = "@deepbook/core" }`, which `sui` 1.86.1 rejects, use `{ r.mvr = "@deepbook/core" }`).
 
 ## Best practices
 

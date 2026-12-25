@@ -87,6 +87,28 @@ Summary: {exploited} exploits / {suspicious} suspicious / {defended} defended
 Confidence: {confidence}% (based on round coverage)
 ```
 
+### Where the report goes
+
+Write the report to `docs/security/red-team-report.md` under the project root (where `docs/specs/` lives, not inside the package directory), replacing the previous one. Start it with three lines:
+
+```
+Date: <YYYY-MM-DD>
+Package: <path from the project root to the directory that holds Move.toml; "." if that is the root>
+Sources: <fingerprint>
+```
+
+The fingerprint is a SHA-256 over `Move.toml` and every `.move` file under `sources/`. Run this in the package directory after the last round:
+
+```bash
+[ -f Move.toml ] && { cat Move.toml; find sources -type f -name '*.move' | LC_ALL=C sort | while IFS= read -r f; do echo "$f"; cat "$f"; done; } | shasum -a 256 | cut -d' ' -f1
+```
+
+`sha256sum` prints the same value where `shasum` is missing. The command needs no git repository, and its result changes when a source file is edited, added, renamed or removed, or when `Move.toml` changes. It prints nothing when run outside the package directory; an empty `Sources:` line is not a fingerprint.
+
+Only a full run writes the file. Re-running one round after a fix shows whether that fix holds, but it says nothing about the other rounds: leave the report as it is and do a full run before deployment.
+
+Deployment reads this file, not a summary passed along in a prompt. It goes ahead only when the file exists, `Package:` is the package being deployed, the fingerprint recomputed in that directory equals `Sources:`, and the report lists no EXPLOITED findings. A different fingerprint means the code changed after the run: run red-team again.
+
 ### Confidence Calculation
 
 - 5 rounds → 40%
@@ -140,8 +162,8 @@ Category: **Access Control (#1)** — an unauthenticated trust anchor — often 
 ## Integration with Other Skills
 
 - After red-team: Run `sui-security-guard` for static analysis complement
-- Before deployment: `sui-deployer` should check red-team report
-- Fix cycle: Exploit found → fix → re-run that specific round to verify
+- Before deployment: whoever starts `sui-deployer` checks `docs/security/red-team-report.md` first (see "Where the report goes")
+- Fix cycle: Exploit found → fix → re-run that specific round to verify → full run before deployment (a single round does not rewrite the report)
 
 ## Common Mistakes
 

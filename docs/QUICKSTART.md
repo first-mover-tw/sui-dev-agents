@@ -311,7 +311,7 @@ cat ~/.claude/plugins/sui-dev-agents/skills/sui-full-stack/skill.md
 ls ~/.claude/plugins/sui-dev-agents/commands/
 
 # Check agent hierarchy
-cat ~/.claude/plugins/sui-dev-agents/agents/README.md
+cat ~/.claude/plugins/sui-dev-agents/docs/agents/README.md
 
 # Tool selection guide
 /sui-tools-guide

@@ -5,8 +5,8 @@ deps are ranges, not pins. The relayer reports a runtime compatibility contract 
 (`minSupportedSdk`, below).
 
 **Checked 2026-12-25 against relayer build `7cdfa5dece409796968585b35be5cebe385abde3`** (what
-`https://relayer.memory.walrus.xyz/health` returned that day; it equals upstream `MystenLabs/MemWal`
-`main` HEAD). Server-side claims below were read from source at that commit unless a bullet says otherwise;
+`https://relayer.memory.walrus.xyz/health` returned that day; it equals upstream `MystenLabs/walrus-memory`
+`main` HEAD; the repo was `MystenLabs/MemWal` until it was renamed, and the npm package and plugin keep the `memwal` name). Server-side claims below were read from source at that commit unless a bullet says otherwise;
 `*.rs` paths are relative to `services/server/`.
 
 ## Memories expire — read this before storing anything you need to keep
@@ -50,8 +50,8 @@ doc states; and (3) **TypeScript detail verified against the published `.d.ts`**
 
 | Canonical upstream source | Read it for |
 | --- | --- |
-| `MystenLabs/MemWal` → `SKILL.md` (repo root) | The agent-facing API reference: entry points, response shapes, namespace + restore semantics, config, troubleshooting |
-| `MystenLabs/MemWal` → `.claude-plugin/marketplace.json` | The **official Claude Code plugin** (`memwal` — MemWal MCP + lifecycle hooks). Prefer installing it over hand-wiring proactive recall/save. `.agents/plugins/` is the Codex equivalent |
+| `MystenLabs/walrus-memory` → `SKILL.md` (repo root) | The agent-facing API reference: entry points, response shapes, namespace + restore semantics, config, troubleshooting |
+| `MystenLabs/walrus-memory` → `.claude-plugin/marketplace.json` | The **official Claude Code plugin** (`memwal` — MemWal MCP + lifecycle hooks). Prefer installing it over hand-wiring proactive recall/save. `.agents/plugins/` is the Codex equivalent |
 | <https://docs.wal.app/walrus-memory/llms.txt> | Machine-readable docs index (`llms-full.txt` for the expanded corpus) |
 | <https://memory.walrus.xyz> | Docs site and account dashboard |
 
@@ -238,8 +238,8 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   and `dev`). `dev` is not necessarily what runs: on 2026-12-05 it was 10 commits ahead of the deployed
   build; on 2026-12-25 it has nothing on top (ancestor of `main`, same tree). `relayerVersion` /
   `version` stay at constant `0.1.0` — not a freshness signal. Resolve a new `build.commit` with
-  `gh api repos/MystenLabs/MemWal/commits/<sha>/branches-where-head` and
-  `gh api repos/MystenLabs/MemWal/compare/<branch>...<sha>`.
+  `gh api repos/MystenLabs/walrus-memory/commits/<sha>/branches-where-head` and
+  `gh api repos/MystenLabs/walrus-memory/compare/<branch>...<sha>`.
 - **A cold delegate key without `x-account-id` gets `401`** (build 7cdfa5de, 2026-12-25; behaviour unchanged
   since 2026-09-30, now merged and documented upstream). The relayer does not scan `AccountRegistry`: it
   resolves from its delegate-key cache, the signed `x-account-id` header, or a server-side

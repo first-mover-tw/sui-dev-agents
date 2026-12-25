@@ -195,4 +195,4 @@ public fun safe_subtract(a: u64, b: u64): u64 {
 6. **Missing capability checks** - Don't forget to use the capability parameter
 7. **Incorrect ability usage** - Understand key/store/copy/drop implications
 
-Official counterparts (`MystenLabs/skills@a9fa7c73`): `onchain-randomness/` for `Random` (0x8) usage and the `public_random` lint (keep randomness consumers private `entry`, create the generator inside the function); `move-security/` for capability-as-second-parameter, revocation and event-per-privileged-action checks.
+Official counterparts (`MystenLabs/skills@e0b80b8d`): `onchain-randomness/` for `Random` (0x8) usage and the `public_random` lint (keep randomness consumers private `entry`, create the generator inside the function); `move-security/` for capability-as-second-parameter, revocation and event-per-privileged-action checks.

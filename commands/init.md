@@ -24,7 +24,7 @@ When invoked, follow these steps:
    - Add description if provided
    - Set edition = "2024" (`2024.beta` is the older spelling)
    - Leave `[dependencies]` free of `Sui` / `MoveStdlib` (implicit framework dependencies; `sui move new` on 1.85.2 generates an empty `[dependencies]`)
-   - Configure addresses section
+   - Leave out `[addresses]`: the package `name` is the named address the modules use (`module <name>::...`), and `sui move new` no longer generates the section
 
 4. **Create additional structure**:
    ```

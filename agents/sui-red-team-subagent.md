@@ -26,7 +26,7 @@ Baseline: SUI CLI v1.86+ / Protocol 147 (mainnet v1.86.1, December 2026). Introd
    d. Execute: `sui move test "red_team_round_{N}"`
    e. Classify result: EXPLOITED / SUSPICIOUS / DEFENDED
    f. Delete test file (unless `--keep-tests`)
-4. **Generate report** with all findings
+4. **Generate report** with all findings and write it to `docs/security/red-team-report.md` under the project root, starting with the `Date:`, `Package:` and `Sources:` lines the skill describes under "Where the report goes"
 5. **Report results** to parent agent
 6. If EXPLOITED findings exist, recommend running `sui-developer-subagent` for fixes
 

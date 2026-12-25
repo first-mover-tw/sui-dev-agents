@@ -41,12 +41,12 @@ Delegate to sui-developer-subagent and sui-frontend-subagent, then sui-move-ts-b
 ### Phase 3: Testing (sui-tester)
 Delegate to sui-tester-subagent
 - Execute test strategy (unit → integration → E2E)
-- Delegate to sui-red-team-subagent for adversarial attack rounds
+- Delegate to sui-red-team-subagent for adversarial attack rounds; it writes `docs/security/red-team-report.md`. Run it again after any later change to the contracts
 - Request a security scan from sui-security-guard-subagent
 - Output: Test results, coverage report
 
 ### Phase 4: Deployment (sui-deployer)
-Only if the red-team report has no EXPLOITED findings: delegate to sui-deployer-subagent
+Delegate to sui-deployer-subagent and tell it to run its red-team report check first: it publishes only when `docs/security/red-team-report.md` names this package, lists no EXPLOITED findings and its fingerprint still matches the Move sources. If it reports that the check failed, go back to Phase 3 and run sui-red-team-subagent
 - Deploy to devnet → testnet → mainnet
 - Verify deployment
 - Output: Package IDs, deployment report

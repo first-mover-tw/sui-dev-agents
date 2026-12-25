@@ -1,6 +1,6 @@
 ---
 name: sui-development-agent
-description: Execute complete development lifecycle from architecture to deployment. Delegates to specialized subagents (sui-architect-subagent, sui-developer-subagent, sui-frontend-subagent, sui-tester-subagent, sui-deployer-subagent) for specific phases.
+description: Execute complete development lifecycle from architecture to deployment. Delegates to specialized subagents (sui-architect-subagent, sui-developer-subagent, sui-frontend-subagent, sui-move-ts-bridge-subagent, sui-tester-subagent, sui-red-team-subagent, sui-deployer-subagent) for specific phases.
 tools: Agent, Skill, Read, Write, Edit, Bash
 model: sonnet
 ---
@@ -42,11 +42,11 @@ Execute architecture, development, testing, and deployment phases by delegating 
 1. sui-tester-subagent validates all tests passing
 2. sui-red-team-subagent runs adversarial attack rounds
 3. Request a security scan from sui-security-guard-subagent
-4. Only if no EXPLOITED findings → pass package to sui-deployer-subagent
+4. Pass the package to sui-deployer-subagent and tell it to run its red-team report check first: it publishes only when `docs/security/red-team-report.md` names this package, lists no EXPLOITED findings and its fingerprint still matches the Move sources. A statement in the task prompt that red-team passed is not the report. If the check fails, go back to step 2
 
 ## Instructions
 
-1. **Receive task** from sui-supreme or sui-core-agent
+1. **Receive task** from sui-supreme or the main conversation
 2. **Determine phase** (architecture | development | testing | deployment)
 3. **Delegate to subagent** using the Agent tool
 4. **Coordinate dependencies** by calling the subagent that owns them (sui-docs-query-subagent for docs, sui-security-guard-subagent for scans, the ecosystem subagents for integrations). Do not go through sui-infrastructure-agent or sui-ecosystem-agent: under sui-supreme that would need a fourth subagent layer, and Claude Code stops at three

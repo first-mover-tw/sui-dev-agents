@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.5] - 2026-12-25
+
+### Fixed
+- **A project built by following `sui-supreme`'s own example was deployed without red-team testing.** The complete-project example and the development agent's list of subagents left out `sui-red-team-subagent` and `sui-move-ts-bridge-subagent`, and the `sui-full-stack` skill had no red-team step. All three now run red-team after the tests, and so do the skill's phase reference and examples. The red-team report is now saved to `docs/security/red-team-report.md` with a fingerprint of the Move sources it covered. When an orchestrating agent starts the deployer subagent, the deployer publishes only if that file exists, the fingerprint still matches and no EXPLOITED findings are listed; otherwise red-team runs first.
+- **`sui-seal` could not be loaded by strict skill loaders.** Its description contained `: `, which is not valid YAML. Claude Code repaired it by itself; `npx skills` and skill-validator rejected the file. CI now parses the frontmatter of every skill, agent and command with a strict YAML parser.
+- `.claude-plugin/README.md` listed 18 skills and three subagents that do not exist (`sui-suins-subagent`, `sui-nautilus-subagent`, `sui-seal-subagent`), and described Nautilus as a bridge and Seal as sealed-bid auctions. It now lists the 27 skills and 14 subagents the plugin has.
+- Category agents named callers that cannot reach them under Claude Code's three-layer limit (`sui-development-agent` "from sui-core-agent", `sui-ecosystem-agent` "from sui-development-agent", `sui-infrastructure-agent` "to all other agents"). They now name `sui-supreme` and the main conversation.
+- The starter examples and `/init` no longer write an `[addresses]` section. The package name is the named address, and `sui move new` on CLI 1.86.1 does not generate the section. The three starters build without it on 1.86.1.
+
+### Changed
+- Pointers to the official skills cite `MystenLabs/skills@e0b80b8d` (15 commits after the previous pin). The cited folders and claims were re-checked at that commit.
+- The Walrus Memory reference and the freshness watcher use the repository's new name, `MystenLabs/walrus-memory`. The npm package and the Claude Code plugin are still called `memwal`.
+- `agents/README.md`, `agents/USAGE.md` and `agents/EXAMPLES.md` moved to `docs/agents/`. `claude plugin validate` reported them as agents with no frontmatter.
+
 ## [2.20.4] - 2026-12-25
 
 ### Fixed

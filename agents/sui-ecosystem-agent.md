@@ -28,7 +28,7 @@ There is no dedicated subagent for these; use the skill named here: multisig →
 
 ## Coordination Pattern
 
-### Request from sui-development-agent
+### Request from sui-supreme
 ```json
 {
   "integrations_needed": ["kiosk", "walrus"],

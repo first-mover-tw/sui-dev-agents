@@ -16,7 +16,7 @@ This is the main orchestrator skill that guides you through the entire SUI devel
 3. **Phase 2**: Smart Contract Development (`sui-developer`)
 4. **Phase 3**: Frontend Development (`sui-frontend`) - Optional
 5. **Phase 4**: Integration (`sui-move-ts-bridge`)
-6. **Phase 5**: Testing (`sui-tester`)
+6. **Phase 5**: Testing (`sui-tester`, then `sui-red-team`)
 7. **Phase 6**: Deployment (`sui-deployer`)
 8. **Phase 7**: Documentation Generation - Optional
 
@@ -74,9 +74,11 @@ sui-full-stack --stage testing
 - Move unit/integration tests, frontend tests, E2E tests
 - Gas benchmarks
 - Auto-fix failing tests (max 5 retries)
+- Call `sui-red-team` once the tests pass. It writes `docs/security/red-team-report.md`
 
 ### Phase 6: Deployment
 
+- Start only when `docs/security/red-team-report.md` lists no EXPLOITED findings and its `Sources:` fingerprint equals the one recomputed for the package now (the command is in the `sui-red-team` skill, under "Where the report goes"). Otherwise go back to Phase 5 and run `sui-red-team`
 - Call `sui-deployer` with network selection
 - Devnet (automated), Testnet (confirmation), Mainnet (strict checks)
 - Record Package ID, update frontend `.env`
@@ -113,6 +115,7 @@ This skill orchestrates:
 | `sui-frontend` | 3 | Frontend setup |
 | `sui-move-ts-bridge` | 4 | Type generation |
 | `sui-tester` | 5 | Comprehensive testing |
+| `sui-red-team` | 5 | Adversarial testing before deployment |
 | `sui-deployer` | 6 | Multi-network deployment |
 | `sui-tools-guide` | All | Tool selection |
 | `sui-indexer` | 4 | Custom data pipelines (optional) |
