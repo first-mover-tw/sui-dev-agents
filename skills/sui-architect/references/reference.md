@@ -581,7 +581,7 @@ Create custom templates in:
 
 ### With sui-docs-query
 
-When the spec touches an ecosystem component (Kiosk, SuiNS, DeepBook, …), use the **sui-docs-query** skill (Context7 MCP) to pull current best practices — e.g. "transfer policy best practices" — and fold the findings into the relevant section of the spec.
+When the spec touches an ecosystem component (Kiosk, SuiNS, DeepBook, …), use the **sui-docs-query** skill to pull current best practices — e.g. "transfer policy best practices" — and fold the findings into the relevant section of the spec.
 
 ### With sui-developer
 

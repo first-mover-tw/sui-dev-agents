@@ -459,14 +459,13 @@ Decentralized storage integration.
 
 ## Agents
 
-Agents are used for complex multi-step orchestration via the Task tool.
+Agents are used for complex multi-step orchestration via the Agent tool.
 
 ### Agent Hierarchy
 
 ```
 sui-supreme
-├── sui-core-agent
-│   └── sui-full-stack-subagent
+├── sui-core-agent          (runs the sui-full-stack skill; calls the phase subagents below directly)
 ├── sui-infrastructure-agent
 │   ├── sui-docs-query-subagent
 │   └── sui-security-guard-subagent
@@ -488,7 +487,7 @@ sui-supreme
 
 **Example 1: Complete Project Build**
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-supreme",
   prompt: "Build a DeFi AMM with DeepBook integration",
   description: "DeFi AMM complete build"
@@ -497,7 +496,7 @@ Task({
 
 **Example 2: Specific Development Phase**
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-development-agent",
   prompt: "Implement staking contract with time-locks",
   description: "Staking contract"
@@ -506,7 +505,7 @@ Task({
 
 **Example 3: Ecosystem Integration**
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-ecosystem-agent",
   prompt: "Add Walrus storage for NFT metadata",
   description: "Walrus integration"

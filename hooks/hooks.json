@@ -6,17 +6,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/gas-budget-guard.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/gas-budget-guard.sh",
             "description": "Ask before a publish or upgrade with a gas budget of 10 SUI or more"
           },
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/red-team-guard.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/red-team-guard.sh",
             "description": "Suggest red-team testing before deploy/publish/upgrade"
           },
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/tx-approval-guard.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/tx-approval-guard.sh",
             "description": "Ask before a direct sui client command that signs a transaction"
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/mainnet-guard.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/mainnet-guard.sh",
             "description": "Warn when mainnet publish/upgrade/deploy is mentioned"
           }
         ]
@@ -39,13 +39,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/move-lint.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/move-lint.sh",
             "timeout": 120,
             "description": "Build the Move package after a .move edit and report compile errors"
           },
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/jsonrpc-warn.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/jsonrpc-warn.sh",
             "description": "Tell Claude when an edited TypeScript/JavaScript file uses removed JSON-RPC calls"
           }
         ]
@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/test-reminder.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/test-reminder.sh",
             "description": "Remind the user to run tests if .move files were modified"
           }
         ]

@@ -1,7 +1,7 @@
 ---
 name: sui-ecosystem-agent
 description: Integrate with SUI ecosystem services (Kiosk, Walrus, zkLogin, DeepBook, etc.). Provides integration patterns and code by delegating to specialized ecosystem subagents.
-tools: Task, Skill, Read, Write
+tools: Agent, Skill, Read, Write
 model: sonnet
 ---
 
@@ -22,6 +22,9 @@ Provide integration patterns and code for SUI ecosystem tools (Kiosk, Walrus, zk
 | OAuth authentication | sui-zklogin-subagent | sui-zklogin |
 | WebAuthn auth | sui-passkey-subagent | sui-passkey |
 | DEX integration | sui-deepbook-subagent | sui-deepbook |
+| Full integration | sui-move-ts-bridge-subagent | sui-move-ts-bridge |
+
+There is no dedicated subagent for these; use the skill named here: multisig → `sui-ts-sdk` (signing) and `sui-deployer` (publishing from a multisig address); oracle feeds → `sui-docs-query`; NFT and other object design → `sui-architect`.
 
 ## Coordination Pattern
 
@@ -46,7 +49,7 @@ Provide integration patterns and code for SUI ecosystem tools (Kiosk, Walrus, zk
 
 1. **Receive integration request**
 2. **Determine required integrations** from request or spec
-3. **Request docs** from sui-infrastructure-agent for each integration
+3. **Request docs** from sui-docs-query-subagent for each integration (call it directly, not through sui-infrastructure-agent: under sui-supreme that would need a fourth subagent layer, and Claude Code stops at three)
 4. **Delegate to subagents** for implementation
-5. **Coordinate code sharing** with development-agent
+5. **Coordinate code sharing** with sui-developer-subagent and sui-frontend-subagent directly
 6. **Report completion** with integration artifacts

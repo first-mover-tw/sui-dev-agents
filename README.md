@@ -1,6 +1,6 @@
 # SUI Dev Agents
 
-**v2.20.3** — An open-source toolkit built for the SUI community to streamline blockchain development. Provides skills, agents, commands, hooks, rules, and a built-in **MCP Server** for on-chain queries + agent wallet. Aligned with **SUI CLI v1.86+** (Protocol 147, mainnet v1.86.1), **SUI SDK v3** (`@mysten/sui` 3.2.x), **dApp Kit v3** (`@mysten/dapp-kit-react` / `@mysten/dapp-kit-core`), **Move 2024 Edition**, and **gRPC transport** (JSON-RPC shut down on public fullnodes — permanently deactivated 2026-07-31). Integrates [MystenLabs/skills](https://github.com/MystenLabs/skills) as source of truth (it replaces `MystenLabs/sui-dev-skills`, which was retired on 2026-11-02).
+**v2.20.4** — An open-source toolkit built for the SUI community to streamline blockchain development. Provides skills, agents, commands, hooks, rules, and a built-in **MCP Server** for on-chain queries + agent wallet. Aligned with **SUI CLI v1.86+** (Protocol 147, mainnet v1.86.1), **SUI SDK v3** (`@mysten/sui` 3.2.x), **dApp Kit v3** (`@mysten/dapp-kit-react` / `@mysten/dapp-kit-core`), **Move 2024 Edition**, and **gRPC transport** (JSON-RPC shut down on public fullnodes — permanently deactivated 2026-07-31). Integrates [MystenLabs/skills](https://github.com/MystenLabs/skills) as source of truth (it replaces `MystenLabs/sui-dev-skills`, which was retired on 2026-11-02).
 
 Works with **Claude Code** (full plugin) and other AI development tools (rules-only) — see [Platform Guides](docs/platforms/).
 
@@ -36,6 +36,7 @@ Rules and skill prompts are portable markdown — works with any AI-powered deve
 - **Claude Code** >= 1.0 — `npm install -g @anthropic-ai/claude-code`
 - **Node.js** >= 22 (the MCP server's SDK requires it), **Rust** (stable), **Git** >= 2.0
 - Recommended: [move-analyzer](https://github.com/MystenLabs/sui/tree/main/external-crates/move/crates/move-analyzer), [jq](https://jqlang.github.io/jq/)
+- Optional: the official [Sui docs MCP server](https://docs.sui.io/getting-started/sui-mcp-server), which `/sui-docs-query` uses when it is connected — `claude mcp add --transport http sui-docs https://sui.mcp.kapa.ai` (browser sign-in on first use)
 
 ## 🚀 Quick Start
 
@@ -83,7 +84,7 @@ Red Team simulates real attack vectors against your Move contracts — reentranc
 
 ### 🛠️ Utilities
 
-`/sui-docs-query` (SUI/Move docs lookup via Context7 MCP) · `/sui-wallet` (agent/headless wallet ops via MCP tools)
+`/sui-docs-query` (SUI/Move docs lookup: package-bundled docs, the official Sui docs MCP server, docs.sui.io markdown) · `/sui-wallet` (agent/headless wallet ops via MCP tools)
 
 ### 🔌 MCP Server + Agent Wallet
 

@@ -1,3 +1,8 @@
+---
+name: mcp-status
+description: Check the SUI MCP server connection and list its tools
+---
+
 # mcp-status
 
 Check the status of the SUI MCP server and available tools.

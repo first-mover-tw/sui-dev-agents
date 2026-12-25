@@ -157,7 +157,7 @@ User → /sui-architect → Skill Handler → Multi-step Workflow
 
 **Location:** `agents/*.md`
 
-**Invocation:** Via Task tool
+**Invocation:** Via Agent tool
 
 **Agent Hierarchy:**
 
@@ -195,7 +195,7 @@ sui-supreme (Supreme Orchestrator)
 
 **Flow:**
 ```
-Task Tool → sui-supreme → Analyze Request
+Agent tool → sui-supreme → Analyze Request
                 ↓
            ┌────────────────────┐
            │   Category Agent   │
@@ -495,7 +495,7 @@ Complete project output
 Complex orchestration:
 
 ```
-Task({
+Agent({
   subagent_type: "sui-supreme",
   prompt: "Build NFT marketplace"
 })
@@ -597,7 +597,7 @@ Clear Separation
 Easy Discovery
   → /sui-dev-agents:tab shows commands
   → /sui-tab shows skills
-  → Task tool for agents
+  → Agent tool for agents
 
 Gradual Learning
   → Start with examples

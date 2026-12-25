@@ -326,7 +326,7 @@ Generate complete module structure from architecture spec:
 const spec = readSpec("docs/specs/project-spec.md")
 
 // Query latest Move patterns first — invoke the `sui-docs-query` skill
-// (routes to Context7 MCP) with "Move module structure best practices"
+// with "Move module structure best practices"
 
 // Generate modules
 for (const module of spec.modules) {
@@ -357,7 +357,7 @@ const ADMIN_KEY: address = @0x123;
 public struct AdminCap has key { id: UID }
 ```
 
-To detect deprecations, check current API/version behavior via the **sui-docs-query** skill (Context7 MCP) before flagging functions as deprecated.
+To detect deprecations, check current API/version behavior via the **sui-docs-query** skill before flagging functions as deprecated.
 
 ### 3. Frontend Integration
 
@@ -365,7 +365,7 @@ For TypeScript type generation from Move ABI, event design for frontends, and co
 
 ### 4. Best Practices Enforcement
 
-Query and apply latest Move best practices via the **sui-docs-query** skill (Context7 MCP), then check code against them:
+Query and apply latest Move best practices via the **sui-docs-query** skill, then check code against them:
 
 ```text
 // Check code against practices

@@ -368,7 +368,7 @@ Official counterparts (`MystenLabs/skills@a9fa7c73`): `deepbook-overview/` (cont
 
 ## Discovery
 
-Need current contract addresses, indexer endpoints, or Predict launch status? Use the **sui-docs-query** skill (Context7 MCP) — e.g. "v3 mainnet contract-information balance manager package id".
+Need current contract addresses, indexer endpoints, or Predict launch status? Use the **sui-docs-query** skill — e.g. "v3 mainnet contract-information balance manager package id".
 
 Reference URLs (canonical, check for updates):
 - Protocol: https://docs.sui.io/onchain-finance/deepbookv3/deepbook

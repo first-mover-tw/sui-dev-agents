@@ -125,7 +125,7 @@ const client = new SuiGrpcClient({
 
 This skill is invoked by `sui-full-stack` after Phase 2 (contracts) and Phase 3 (frontend).
 
-For the latest dApp Kit transaction-building patterns, use the **sui-docs-query** skill (Context7 MCP).
+For the latest dApp Kit transaction-building patterns, use the **sui-docs-query** skill.
 
 ## Common Mistakes
 

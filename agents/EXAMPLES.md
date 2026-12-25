@@ -9,7 +9,7 @@ Real-world examples of using the SUI agent system.
 ### Step 1: Invoke sui-supreme
 
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-supreme",
   prompt: `Build a complete NFT marketplace with:
 - Fixed-price listings
@@ -75,7 +75,7 @@ Task({
 **Scenario:** Add auction functionality to existing NFT marketplace.
 
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-development-agent",
   prompt: "Add auction module to existing NFT marketplace. Spec: docs/specs/marketplace-spec.md",
   description: "Add auction feature"
@@ -96,7 +96,7 @@ Task({
 ### Step 1: Run security scan
 
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-infrastructure-agent",
   prompt: "Scan contracts/ directory for vulnerabilities (strict mode)",
   description: "Security audit"
@@ -122,7 +122,7 @@ Task({
 ### Step 2: Fix vulnerabilities
 
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-development-agent",
   prompt: "Fix security issues in contracts/listing.move line 45: use safe_add",
   description: "Security fixes"
@@ -132,7 +132,7 @@ Task({
 ### Step 3: Re-scan
 
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-infrastructure-agent",
   prompt: "Re-scan contracts/ after security fixes",
   description: "Re-scan"
@@ -149,12 +149,12 @@ Task({
 
 ```typescript
 const [walrusDocs, zkLoginDocs] = await Promise.all([
-  Task({
+  Agent({
     subagent_type: "sui-infrastructure-agent",
     prompt: "Query Walrus integration guide and API",
     description: "Walrus docs"
   }),
-  Task({
+  Agent({
     subagent_type: "sui-infrastructure-agent",
     prompt: "Query zkLogin setup guide and OAuth flow",
     description: "zkLogin docs"
@@ -166,14 +166,14 @@ const [walrusDocs, zkLoginDocs] = await Promise.all([
 
 ```typescript
 // Backend first
-Task({
+Agent({
   subagent_type: "sui-ecosystem-agent",
   prompt: "Integrate Walrus for NFT metadata storage",
   description: "Walrus integration"
 });
 
 // Then auth
-Task({
+Agent({
   subagent_type: "sui-ecosystem-agent",
   prompt: "Add zkLogin authentication",
   description: "zkLogin integration"
@@ -184,57 +184,10 @@ Task({
 
 ## Example 5: Monitoring Agent Progress
 
-**Track agent execution in real-time:**
+`sui-supreme` records progress in `.claude/sui-agent-state.json` in the project it is working on. While a long task runs, read that file from another terminal:
 
-```typescript
-import { StateManager } from './agents/lib/state-manager';
-
-const stateManager = new StateManager();
-
-// Start long-running task
-Task({
-  subagent_type: "sui-supreme",
-  prompt: "Build complete DeFi protocol",
-  description: "DeFi build"
-});
-
-// Poll state every 5 seconds
-setInterval(() => {
-  const state = stateManager.getState();
-
-  console.log(`\nProject: ${state.project.name}`);
-  console.log(`Phase: ${state.project.phase}`);
-  console.log(`\nAgent Status:`);
-
-  Object.entries(state.agents).forEach(([agentId, status]) => {
-    console.log(`  ${agentId}: ${status.status} (${status.progress * 100}%)`);
-    if (status.current_task) {
-      console.log(`    Task: ${status.current_task}`);
-    }
-  });
-
-  console.log(`\nArtifacts:`);
-  console.log(`  Specs: ${state.artifacts.specs.length}`);
-  console.log(`  Contracts: ${state.artifacts.contracts.length}`);
-  console.log(`  Tests: ${state.artifacts.tests.length}`);
-}, 5000);
-```
-
-**Output:**
-```
-Project: defi-protocol
-Phase: development
-
-Agent Status:
-  sui-development-agent: working (65%)
-    Task: Generate Move code for swap module
-  sui-infrastructure-agent: complete (100%)
-  sui-ecosystem-agent: waiting (0%)
-
-Artifacts:
-  Specs: 1
-  Contracts: 3
-  Tests: 8
+```bash
+jq '{project: .project.name, phase: .project.phase, agents: (.agents | map_values(.status))}' .claude/sui-agent-state.json
 ```
 
 ---
