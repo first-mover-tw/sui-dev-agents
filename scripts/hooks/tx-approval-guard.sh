@@ -428,7 +428,14 @@ check_script() {
   done <<<"$list"
 }
 
-hook_read_input || exit 1
+# A description can make jq refuse the whole input (a lone surrogate, very deep nesting), and
+# then neither the command nor the caller can be read: refuse it when it mentions sui, in any
+# case and also behind an escaped newline. (Without jq HOOK_INPUT is empty.)
+if ! hook_read_input; then
+  [[ "$HOOK_INPUT" == *[sS][uU][iI]* ]] || exit 1
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"The hook could not read the input of this command, and it mentions sui, so it was refused. Retry it with plain text from the main conversation."}}'
+  exit 0
+fi
 cmd=$(hook_field '.tool_input.command') || exit 1
 [[ -n "$cmd" ]] || exit 0
 agent=$(hook_field '.agent_id') || exit 1
