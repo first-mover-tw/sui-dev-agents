@@ -6,9 +6,9 @@
 
 Off-chain REST service for historical and aggregate data (trades, volume, OHLCV, orderbook snapshots) that you can't cheaply derive from RPC. There is no SDK wrapper — fetch directly.
 
-Mainnet base: `https://deepbook-indexer.mainnet.mystenlabs.com`. **Predict: unverified — none published.** `predict-server-v4.testnet.mystenlabs.com` (the old `predict-testnet-8-21` host) still did not resolve on 2026-12-05, and no Predict read-API host appears in `@mysten/deepbook-v3@3.1.2` or in `MystenLabs/deepbookv3` at `v9.0.0` / `main` (`3230fcd3`); the Predict indexer crates were removed from that repo. Do not invent one; see `references/predict.md` "Reading data".
+Mainnet base: `https://deepbook-indexer.mainnet.mystenlabs.com`. **Predict: unverified — none published.** `predict-server-v4.testnet.mystenlabs.com` (the old `predict-testnet-8-21` host) still did not resolve on 2026-12-25, and no Predict read-API host appears in `@mysten/deepbook-v3@3.5.0` or in `MystenLabs/deepbookv3` at `v9.0.0` / `main` (`93700b22`); the Predict indexer crates were removed from that repo. Do not invent one; see `references/predict.md` "Reading data".
 
-Route names below are the constants in `crates/server/src/server.rs:93-153` @ `MystenLabs/deepbookv3` `v9.0.0` (path parameters in `:name` form). Each route in the table was hit with a **read-only GET** against the mainnet host on 2026-12-05; "200" means that exact request returned HTTP 200 — it says nothing about response stability. Anything not in the table is **unverified** (not requested).
+Route names below are the constants in `crates/server/src/server.rs:93-153` @ `MystenLabs/deepbookv3` `v9.0.0` (path parameters in `:name` form). Each route in the table was hit with a **read-only GET** against the mainnet host on 2026-12-25; "200" means that exact request returned HTTP 200 — it says nothing about response stability. Anything not in the table is **unverified** (not requested).
 
 | Route (GET) | Request tried | Status | Notes |
 |---|---|---|---|
@@ -28,9 +28,9 @@ Route names below are the constants in `crates/server/src/server.rs:93-153` @ `M
 | `/fees` | `/fees` | 200 | |
 | `/get_points` | `/get_points` | 200 | |
 
-Routes that **do not exist** (all 404 on 2026-12-05): `/pools`, `/book_depth`, `/ohlcv`. Earlier versions of this file listed those names; use `/get_pools`, `/orderbook/:pool_name`, `/ohclv/:pool_name`.
+Routes that **do not exist** (all 404 on 2026-12-25): `/pools`, `/book_depth`, `/ohlcv`. Earlier versions of this file listed those names; use `/get_pools`, `/orderbook/:pool_name`, `/ohclv/:pool_name`.
 
-Other routes exist in the `v9.0.0` source but were **not requested here (unverified)**: `/order_updates/:pool_name`, `/orders/:pool_name/:balance_manager_id`, `/historical_volume_by_balance_manager_id[_with_interval]/…`, `/get_net_deposits/:asset_ids/:timestamp`, `/deposited_assets/:balance_manager_ids`, `/portfolio/:wallet_address`, and the margin event routes (`/margin_manager_created`, `/loan_borrowed`, `/loan_repaid`, `/liquidation`, `/margin_managers_info`, `/margin_manager_states`, …). v9 also added Pyth Pro proxy routes (`/pyth/updates/price/latest`, `/pyth/updates/price/:publish_time`, `/pyth/shims/tradingview/history`); `/pyth/updates/price/latest` answered **400** ("at least one `ids[]` Pyth Pro feed id is required"), i.e. the route exists but needs parameters — treat the Pyth routes as unverified.
+Other routes exist in the `v9.0.0` source but were **not requested here (unverified)**: `/order_updates/:pool_name`, `/orders/:pool_name/:balance_manager_id`, `/historical_volume_by_balance_manager_id[_with_interval]/…`, `/get_net_deposits/:asset_ids/:timestamp`, `/deposited_assets/:balance_manager_ids`, `/portfolio/:wallet_address`, and the margin event routes (`/margin_manager_created`, `/loan_borrowed`, `/loan_repaid`, `/liquidation`, `/margin_managers_info`, `/margin_manager_states`, …). v9 also added Pyth Pro proxy routes (`/pyth/updates/price/latest`, `/pyth/updates/price/:publish_time`, `/pyth/shims/tradingview/history`); `/pyth/updates/price/latest` answered **400** without parameters ("at least one `ids[]` Pyth Pro feed id is required") and **200** with `?ids[]=1` on both networks (2026-12-25); the other two were not requested. `main` also documents an opt-in WebSocket `GET /pyth/ws` restricted to allowlisted browser origins (`crates/server/README.md:213` @ `93700b22`); do not count on it from your app.
 
 ```typescript
 const BASE = 'https://deepbook-indexer.mainnet.mystenlabs.com';
@@ -45,4 +45,4 @@ const { candles } = await fetch(`${BASE}/ohclv/DEEP_SUI?interval=1h&limit=24`).t
 - ❌ Current orderbook depth → SDK (`getLevel2Range`) — it's live RPC
 - ❌ Your open orders → SDK (`accountOpenOrders`)
 
-> Endpoint surface evolves; canonical reference is https://docs.sui.io/onchain-finance/deepbookv3/deepbookv3-indexer. Use the `sui-docs-query` skill for the current list before hard-coding. A testnet indexer host was not probed here — unverified.
+> Endpoint surface evolves; canonical reference is https://docs.sui.io/onchain-finance/deepbookv3/deepbookv3-indexer. Use the `sui-docs-query` skill for the current list before hard-coding. Testnet base: `https://deepbook-indexer.testnet.mystenlabs.com` — `/get_pools`, `/status` and `/orderbook/DEEP_SUI?level=2&depth=2` answered 200 on 2026-12-25; other routes there were not requested.

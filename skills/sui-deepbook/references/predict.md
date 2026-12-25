@@ -4,20 +4,20 @@
 > No Pool / BalanceManager / order book. Read this when the task involves prediction
 > markets, expiry/strike binaries, the PLP vault, the Propbook oracles, or the Predict read APIs.
 
-> Verified 2026-12-05 against the shipped `@mysten/deepbook-v3@3.1.2` `/predict` surface
-> (`dist/**/*.d.mts`, `dist/deployments/*.mjs`, `PREDICT.md`) and `MystenLabs/deepbookv3` Move source at
-> tag `v9.0.0` (`8a46552d`, 2026-10-28; `main` was `3230fcd3`, 2026-11-13). `path:line` below are
-> `packages/<pkg>/sources/…` at `v9.0.0` unless marked `@ 4d752fb8` or `@main`. **Version numbers are
-> "upstream repo record" (`Published.toml`); no on-chain read was made for this revision** — the
-> only live reads were the indexer GETs in `references/indexer.md`.
+> Re-verified 2026-12-25 against the shipped `@mysten/deepbook-v3@3.5.0` `/predict` surface
+> (`dist/**/*.d.mts`, `dist/deployments/*.mjs`, `PREDICT.md`), `MystenLabs/deepbookv3` Move source at the
+> deployed tags `predict-v6.0.0` / `predict-orders-v3.0.0` / `sessions-v5.0.0`, and read-only GraphQL
+> reads of both networks. Lines marked with one of those tags were read there; unmarked
+> `packages/<pkg>/sources/…` lines are at `v9.0.0` (`8a46552d`, 2026-10-28) unless marked `@ 4d752fb8`
+> or `@main`, and the deployed Predict / orders source has moved past them (treat as approximate).
 >
 > **Staleness warning for older notes.** `4d752fb8` is still the `sourceCommit` the SDK records for
-> `deepbook-predict-testnet` (unchanged from 2.6.4 to 3.1.2), but it is a deployment-branch commit
+> `deepbook-predict-testnet` (unchanged from 2.6.4 to 3.5.0), but it is a deployment-branch commit
 > (not an ancestor of `v9.0.0`; merge-base `5f21dea8`) that predates delayed execution. Sections of
 > this file not re-read at `v9.0.0` (Object model, Oracles, Strikes, PLP) still cite lines at
 > `4d752fb8`, as do the "Market lifecycle" diagram, the flush section and "Errors" (e.g. at `v9.0.0` `finish_flush` is `plp.move:501`, `rebalance_expiry_cash` `:626`, `start_pool_valuation` `:282`, `cancel_supply_request` / `cancel_withdraw_request` `:880` / `:918`); treat unmarked line numbers there as approximate.
 >
-> **Version scales.** "v4 / v5" in this file means Predict's compiled `current_version!()` (`packages/predict/sources/constants.move:11` = 5 at `v9.0.0`; the SDK config records `predictCurrentVersion` 5n on both networks): delayed execution arrives at 4, `redeem_settled*` retire at 5. `Published.toml` upgrade counts are a different scale (mainnet 5, testnet 10); testnet's delayed-execution types were defined by testnet package v5, mainnet's by package v4 (shipped `PREDICT.md:762`). **The immediate trading flow
+> **Version scales.** "v4 / v5" in this file means Predict's compiled `current_version!()` (`packages/predict/sources/constants.move:11` = 6 at `predict-v6.0.0`; the SDK config records `predictCurrentVersion` 6n on both networks): delayed execution arrives at 4, `redeem_settled*` retire at 5. `Published.toml` package versions are a different scale (mainnet 6, testnet 11); testnet's delayed-execution types were defined by testnet package v5, mainnet's by package v4 (shipped `PREDICT.md`, "Networks & deployments"). **The immediate trading flow
 > (`load_live_pricer` → `mint_exact_*` → `redeem_live`) is retired from code `current_version` 4**: see "Trading:
 > queued orders".
 >
@@ -30,24 +30,23 @@ book, no maker/taker. Every trade is priced against a shared LP vault (the proto
 counterparty) off a Block Scholes SVI surface. Reaching for `placeLimitOrder` / `TradeProof` means
 you are in the wrong mental model.
 
-**Two deployments are recorded** in `@mysten/deepbook-v3@3.1.2`: `deepbook-predict-testnet` and
+**Two deployments are recorded** in `@mysten/deepbook-v3@3.5.0`: `deepbook-predict-testnet` and
 `deepbook-predict-mainnet` (`dist/deployments/{testnet,mainnet}.mjs:3-8`); `getDeployment` /
 `getConfig` / `getUnits` resolve both and throw on any other network
-(`dist/deployments/index.mjs:14-18`). Both run the **delayed-execution line** (`Published.toml` counts: mainnet Predict 5 and
-`predict_orders` 2; testnet Predict 10 and `predict_orders` 5; code `current_version` 5 on both — upstream repo record,
-`packages/predict/Published.toml` and `packages/predict_orders/Published.toml` @ `main` `3230fcd3`,
-which match the SDK's `packages.predict` / `predictOrders` ids below). Mainnet was initially deployed
-from a different commit (`7b169bde`, `dist/deployments/mainnet.mjs:7`) than testnet. Whether mainnet
-trading is open right now is **unverified** (its `ProtocolConfig` read `trading_paused: true` on
-2026-09-30; not re-read).
+(`dist/deployments/index.mjs:14-18`). Both run the **delayed-execution line** at code version 6, which
+adds per-underlying fee schedules. Read on chain 2026-12-25, and each the latest version of its
+package: mainnet Predict v6, `predict_orders` v3, Sessions v5; testnet Predict v11, `predict_orders`
+v6, Sessions v10. `version_watermark` was 6 (`ProtocolConfig`), 3 (`OrderDesk`) and 5
+(`SessionsConfig`) on both, with `trading_paused: false` and `frozen: false`. Mainnet was initially
+deployed from a different commit (`7b169bde`, `dist/deployments/mainnet.mjs:7`) than testnet.
 
-**SDK 2.x does not work against these deployments.** Code version 4 sets the cutover watermark and
-"retires every older Predict version" (`delayed-execution.md`, "The cutover and what retired"
-@ `v9.0.0`; `chk_version` aborts `EPackageVersionDisabled` below the watermark,
-`config/protocol_config.move:900-903`). SDK 2.6.4 still targets the pre-queue ids (testnet
-`0x30a03c…`, mainnet `0x1cacb9…`), so treat it as non-functional for Predict trading and use
-3.x. (That the watermark has actually been bumped on each network is inferred from 3.1.2 targeting
-the v4+ packages; it was not read from chain.)
+**SDK floor: testnet ≥ 3.2.0, mainnet ≥ 3.4.0 (use 3.5.0). 3.1.2 and earlier, including all of 2.x,
+are retired on both networks.** `chk_version` aborts `EPackageVersionDisabled` below the watermark
+(`packages/predict/sources/config/protocol_config.move:1117-1119` @ `predict-v6.0.0`), and 3.1.2
+targets older packages (the ids the assertion below rejects). `read.executionMode()`, run
+2026-12-25: 3.1.2 `retired` on both; 3.2.0 and 3.3.0 `delayed` on testnet, `retired` on mainnet;
+3.4.0 and 3.5.0 `delayed` on both. This rests on the chain watermark, the source gate and the SDK's
+own answer; no transaction was sent to observe the abort.
 
 **The previous testnet deployment (`predict-testnet-8-21`, SDK ≤ 2.1.4) is gone from the SDK.**
 2.2.0 moved testnet to a *separate* deployment named `deepbook-predict-testnet`, not an upgrade —
@@ -66,10 +65,10 @@ import { SuiGrpcClient } from '@mysten/sui/grpc';
 import { getConfig, predict } from '@mysten/deepbook-v3/predict';
 
 // The Move-call target (`packages.predict`) of each recorded deployment in
-// @mysten/deepbook-v3@3.1.2 (dist/deployments/*.mjs). Update this table when you upgrade the SDK.
+// @mysten/deepbook-v3@3.5.0 (dist/deployments/*.mjs). Update this table when you upgrade the SDK.
 const EXPECTED_PREDICT_PACKAGE = {
-  testnet: '0xbb6a1595d6ab45f41658fcb032e0dfb2cd87f2613825a26f5bcbe98d2c8c9ce8',
-  mainnet: '0xb0aaafe0d7ddd754243202fb6337e503be98d8f363f6343a46c59540180be463',
+  testnet: '0xa875282fb67b3e120e664328b8eefd35c898b79a41dc0261b1fba869c1081a2e',
+  mainnet: '0x28d67af320c2d0a31463518780be98e65e734e280492054286ef9075aef6aebb',
 } as const;
 
 function assertPredictDeployment(network: 'testnet' | 'mainnet') {
@@ -92,28 +91,27 @@ Three namespaces: `client.predict.tx` (transaction builders), `.read` (state + p
 `.decode` (execution-result parsers). **Assert the Predict package id at startup, not the deployment
 name or `sourceCommit`.** `getDeployment(network)` returns only `{ deployment, network, chainId,
 sourceCommit }` labels (`dist/deployments/index.d.mts`); the ids live in `getConfig(network)`.
-Name + `sourceCommit` is not enough because **both are identical in 2.6.4 and 3.1.2**
-(`deepbook-predict-testnet` / `4d752fb8`, `deepbook-predict-mainnet` / `7b169bde`) while every
-Move-call target changed: the old check passes on 2.6.4 (dead ids) and on 3.1.2 alike. Checked
-2026-12-05 by importing both tarballs: the id assertion above passes on 3.1.2 and throws on 2.6.4
-(testnet `0x30a03c…` ≠ `0xbb6a1595…`, mainnet `0x1cacb9…` ≠ `0xb0aaafe0…`), while the
-name + `sourceCommit` check passes on both. (A package *upgrade* keeps `sourceCommit`, since it
+Name + `sourceCommit` is not enough because **both are identical in 2.6.4, 3.1.2 and 3.5.0**
+(`deepbook-predict-testnet` / `4d752fb8`, `deepbook-predict-mainnet` / `7b169bde`) while the
+Move-call target moved. Checked 2026-12-25 by installing both tarballs: the id assertion above passes
+on 3.5.0 and throws on 3.1.2. The constants are 3.5.0's: testnet ids match from SDK 3.2.0, mainnet
+ids from 3.4.0, so checking both networks needs ≥ 3.4.0. (A package *upgrade* keeps `sourceCommit`, since it
 records the initial deployment, so the label cannot see upgrades at all.)
 
-### Deployment ids (`@mysten/deepbook-v3@3.1.2`)
+### Deployment ids (`@mysten/deepbook-v3@3.5.0`)
 
 Copied from `dist/deployments/{testnet,mainnet}.mjs` (`TESTNET_PREDICT` / `MAINNET_PREDICT`, lines
-45-77 of each). Never hand-copy these into an app: read them from `getConfig(network)`. Re-diff on
+45-78 of each; the Sessions rows are line 23). Never hand-copy these into an app: read them from `getConfig(network)`. Re-diff on
 every SDK bump.
 
 | Field | Testnet | Mainnet |
 |---|---|---|
-| `packages.predict` (Move-call target) | `0xbb6a1595d6ab45f41658fcb032e0dfb2cd87f2613825a26f5bcbe98d2c8c9ce8` | `0xb0aaafe0d7ddd754243202fb6337e503be98d8f363f6343a46c59540180be463` |
+| `packages.predict` (Move-call target) | `0xa875282fb67b3e120e664328b8eefd35c898b79a41dc0261b1fba869c1081a2e` | `0x28d67af320c2d0a31463518780be98e65e734e280492054286ef9075aef6aebb` |
 | `packages.predictV1` (original id: types, events, `coinTypes.plp`) | `0x59d71119e990573a738dd3ff9c4c7d28d6893af69c87c1a7f3a2e90e280ce2f4` | `0x89aea622e7bb3bdd598bde87dde40ee31c9eed4971b9546e23ec83de3c48bbba` |
-| `packages.predictOrders` (queue call target) | `0xc43f12fec34351058cf80d5fd127248f14a4045429f2f56ee20695c4c9cdf3bf` | `0x48e78879ee871c7c94807ee895e83a87c16bb37c8a558ac23584a315a2312dce` |
+| `packages.predictOrders` (queue call target) | `0xd89945c980a32fd028f5b33d7c602aa494ddb495afe9c1c237621ab052fe813f` | `0x5fffcc1e52ebd237e304250783b3ce03a20ffa909002fcc147ad50ec054bcd15` |
 | `packages.predictOrdersV1` (original id: `MarketQueue`, `OrderDesk`, queue events) | `0xd723ddef890bff70bd492cd384c913b5e7daeb6e8900cb3a5606546ac4f3907f` | `0x7cd41de311f8f3efb2c239b38773a4010fce3bef0120cd55f479843077c98903` |
 | `packages.predictMath` | `0x2039bac8c1ec51ce3d7cb366ec36b45fdbbafe1aa2aaea0ed9bef52db40e1562` | `0x2919b07ab2b995075cf2d0f9a72aeeb2d45636d3ba2a87dda35ac6b26f124c8e` |
-| `packages.propbook` | `0xa83f9d7651de09672a40cea371c387bf954e0f3092947670d71428d4fbc9edd9` | `0xa6c8f32015b5b41d34ee09995a2e9d7a21cdecf0e1910a50b264fd252cd33831` |
+| `packages.propbook` (original id; latest on chain is v3 testnet, v2 mainnet) | `0xa83f9d7651de09672a40cea371c387bf954e0f3092947670d71428d4fbc9edd9` | `0xa6c8f32015b5b41d34ee09995a2e9d7a21cdecf0e1910a50b264fd252cd33831` |
 | `packages.account` (original) | `0x1e57d6554b99e4ca68330322c3e5c409ba1b681642726b603bf1be92c1840ca9` | `0x4e1dd01465713c9d832313fed5f45c222a4d5c62a533d6da96764c8b2a245d58` |
 | `packages.accountLatest` | `0x4401eae9984271faf178b6a43c0f2f144b6274b6406aab09bf9db0b3c2b441a1` | `0x3dbf966f4d02a3ae4b996f5d2e81603164b598f9ff5db2bd8a2bf03ffebb4316` |
 | `objects.registry` | `0x85cfaa857f9dfca75f6ba624eead063c4a1bc9b701201b8f21e1f9c15833ccc4` | `0x94327dbc256a2cfabd164c2bf4b3fe033bfaa4771f7a6f716954e07cb1b4beba` |
@@ -123,23 +121,24 @@ every SDK bump.
 | `objects.accountRegistry` | `0x511e11f7f5d5c1043d795180657603d59e06e90fbfcafd3f90c67ff0836bbd0c` | `0x8c52c6f5b2374e33f4a726d9c32337b1aee3a71410d41c18faa91d938d66e4bc` |
 | `quoteCoinType` | `0xc028557a1ed49e42ed091e115aedefd70a442b184c18fbec5c48d5b6c0b8c184::usdc::USDC` | `0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC` |
 | `oracle.pythLazerState` | `0xe2b9096a5ea341a9f1eef126b2203727e29e73fdb0641ade2e1e32942f97e4d8` | `0xd0db9c1e9212a98120384bf78d8b8c985d87b9ee6921dffcf9d1394062911573` |
+| `sessionsPackageId` (`/sessions`, Move-call target) | `0x73dabcef829b067b3095b2e91250d42948b67440dfb53eeda9e31ecb9c6a9c9c` | `0x10730ed787e45d64328f2e6db74571315dc4dd5769347ef96965b6badebf298d` |
 
 Recorded in the config layer rather than `dist/deployments/*` (`dist/predict/config/{testnet,mainnet}.mjs`):
 `packages.predictDelayedExecution` (testnet `0x0654ecbed7c0f2645d9de7cb6cf08e65c2ee05cdbb39a415f17a6bd1cd92e267`,
 mainnet `0x98235c5842831c9b5f51dc637cf34c91db2aca5510802eb6ebfec63f5b71a7bb`: the defining id of the
-types Predict v4 added), `objects.orderDesk` (testnet `0x160fc026c4143f3dec36acfc6556379d54661d37fe28ad837b6a85e42aeddfea`,
+types Predict v4 added), `packages.predictUnderlyingFees` (defines `UnderlyingFeesUpdated`; today equal to `packages.predict`), `objects.orderDesk` (testnet `0x160fc026c4143f3dec36acfc6556379d54661d37fe28ad837b6a85e42aeddfea`,
 mainnet `0x87b0a87262aacf58eaff567eed2fb7cb0f9cbc1f5ce33ef79216cd26d13a1b5b`), `objects.queueRegistry`
 (testnet `0xe9d75ed05b089d52a660a94b94963cdc89aeb7f3c75b57f76771454c81faae1f`, mainnet
 `0x8d4f0c671862f065ac7f2c2cb24abc47cf75ed8fc8e5e52c1d4bdfa53eee164f`), and
-`predictCurrentVersion` / `predictOrdersCurrentVersion` = `5n` / `2n` on both (compiled
-`current_version` constants, not on-chain package numbers). Testnet also records an `ETH` underlying
-(`propbookUnderlyingId` 2; BTC is id 1 on both networks, mainnet has BTC only).
+`predictCurrentVersion` / `predictOrdersCurrentVersion` = `6n` / `3n` on both (compiled
+`current_version` constants, not on-chain package numbers). Both networks record `BTC`
+(`propbookUnderlyingId` 1) and `ETH` (2); mainnet ETH arrived in 3.5.0.
 
 `predict` vs `predictV1`: **Move calls target the latest package id; struct types, event types,
 dynamic-field keys and `coinTypes.plp` use the original id.** The same split applies to `predictOrders`
 / `predictOrdersV1` and to `account` / `accountLatest` (a PTB cannot call an older package than another
 package in it links, so account calls in a Predict PTB target `accountLatest`). `toGeneratedConfig(cfg)`
-maps them to `predictPackageId` / `predictPackageIdV1` (`dist/predict/config/generated.mjs:4-5`);
+maps them to `predictPackageId` / `predictPackageIdV1` (`dist/predict/config/generated.mjs:6-7`);
 `predictV1` is optional in `PredictConfig` and falls back to `packages.predict`, which is only
 correct for a custom deployment that has never been upgraded.
 
@@ -243,7 +242,7 @@ Pending ──commit (Pyth Lazer update for τ)──► Committed ──resolve
 Open ──enqueue_redeem_open──► (sell) ... or ──settle_step / pay_open at expiry──► Closed, USDC to the account
 ```
 
-| Step | Move entry point (`deepbook_predict_orders::queue`, `v9.0.0`) | SDK 3.1.2 (`client.predict.*`) |
+| Step | Move entry point (`deepbook_predict_orders::queue`, `v9.0.0`) | SDK 3.5.0 (`client.predict.*`) |
 |---|---|---|
 | Place a mint | `enqueue_exact_quantity` (`queue.move:275`), `enqueue_exact_amount` (`:328`), `enqueue_exact_cost` (`:382`) | `read.planMint` → `tx.enqueuePlan`, or `tx.enqueueMint` / `enqueueMintAmount` / `enqueueMintCost` |
 | Early sell of an Open record | `enqueue_redeem_open` (`:444`) | `read.planSell` → `tx.enqueuePlan`, or `tx.enqueueSell` (takes the **record id**, not the position's order id) |
@@ -286,8 +285,8 @@ What the on-chain entry points enforce at placement (`delayed-execution.md` "Pla
 `EMintCostCapRequired` line is `queue.move:916` @ `v9.0.0`):
 
 - A finite `max_cost` is required (zero and `u64::MAX` abort `EMintCostCapRequired`); the balance
-  must exceed the order fee (`EFeeNotCovered`). Launch policy (upstream-documented defaults, not live
-  reads): order fee 0.02 USDC, 100 queued mints + sells per market, 5 waiting orders per account.
+  must exceed the order fee (`EFeeNotCovered`). Launch policy: order fee 0.02 USDC, 100 queued mints and 100 queued sells per market, 5 waiting orders per account
+  (the same values read from both `OrderDesk` objects on 2026-12-25; admin-mutable).
 - Predict's gates: the order-flow witness allowlist (`EOrderFlowNotAllowed` until an admin enables
   it), the version gate, and the cutover (`ECutoverNotReached` until `version_watermark >= 4`,
   `chk_cutover`, `config/protocol_config.move:884`). Mints also need the trading and market mint
@@ -302,6 +301,24 @@ What the on-chain entry points enforce at placement (`delayed-execution.md` "Pla
   longer composes `load_live_pricer` + a mint in one PTB: the queued entry points take the oracle
   objects directly and price at τ.
 
+### Builder codes, fee schedules, subsidy
+
+- **Builder code per order** (Predict code version 5+): `queueTx.enqueue*({ …, builder: { codeId,
+  feePerContractRaw } })` calls `queue::enqueue_*_with_builder`
+  (`predict_orders/sources/queue.move:355,444,534,636` @ `predict-orders-v3.0.0`). The fee is per filled
+  contract, 1e9-scaled of the $1 payout, capped at `builder_fee_cap`; `0n` is attribution only. The
+  `tx.enqueue*` facade has no `builder` option, and the account-level `tx.setBuilderCode` no longer
+  earns a fee or records the code (shipped `PREDICT.md`, "Naming a builder code on a queued order").
+  Session keys need the owner's `approveSessionBuilder` first.
+- **Per-underlying fees** (code version 6): `await client.predict.read.underlyingFees('BTC')` returns the
+  terms new markets on that underlying snapshot (`source: 'underlying'` or `'template'`); an existing
+  market keeps its own, read with `read.feePolicy(market)` (`dist/predict/client.d.mts:836-843`;
+  `set_underlying_fees`, `config/protocol_config.move:473` @ `predict-v6.0.0`).
+- **Subsidy default:** `cost.feeIncentiveSubsidy` and the `cost` previews assume **no** subsidy when
+  `feeIncentiveSubsidyRate` is omitted (before 3.2.0: 20%). Pass
+  `(await client.predict.read.queue(m)).protocol.feeIncentiveSubsidyRate` (`dist/predict/cost.d.mts:129-135`);
+  the BTC and ETH rate read 10% on both networks on 2026-12-25.
+
 ## Entry points
 
 The whole package set has **zero `entry fun`** — everything is `public fun`, called from a PTB.
@@ -312,7 +329,7 @@ Source lines are `packages/<pkg>/sources/…` at `v9.0.0` unless marked.
 |---|---|---|---|
 | `mint_exact_quantity`, `mint_exact_amount`, `mint_exact_cost` | **retired — `abort EDelayedExecutionRequired` (13) on Predict package v4+** | signatures kept; `@deprecated` SDK builders `tx.mint` / `mintAmount` / `mintCost` | `expiry_market.move:697-751`, const `:89` |
 | `redeem_live` | **retired — aborts `EDelayedExecutionRequired` on v4+** | early exit is `enqueue_redeem_open` | `expiry_market.move:756-770` |
-| `redeem_settled`, `redeem_settled_permissionless` | **v4 still paid pre-cutover account positions; v5 aborts `EDelayedExecutionRequired`** — so SDK `tx.claimSettled` (which builds `redeem_settled`) aborts too (3.1.2 docstring says otherwise: stale) | a queued fill never enters the account; settlement pays its Open record via `settle_step` / `pay_open` | `expiry_market.move:773-803`; `docs/concepts/delayed-execution.md` "cutover" bullets |
+| `redeem_settled`, `redeem_settled_permissionless` | **v4 still paid pre-cutover account positions; v5 aborts `EDelayedExecutionRequired`** — so SDK `tx.claimSettled` (which builds `redeem_settled`) aborts too (3.5.0 docstring says otherwise: stale) | a queued fill never enters the account; settlement pays its Open record via `settle_step` / `pay_open` | `expiry_market.move:773-803`; `docs/concepts/delayed-execution.md` "cutover" bullets |
 | `enqueue_exact_quantity` | `(queue, market, wrapper, auth, desk, config, propbook_registry, pyth, bs_values, bs_svi, lower_tick, higher_tick, quantity, max_cost, max_probability, root, clock, ctx) → u64` record id | `quantity % 10_000 == 0`; ticks on the admission grid | `predict_orders/queue.move:275` |
 | `enqueue_exact_amount` / `enqueue_exact_cost` | same shape, sized at τ under `max_premium` / `max_cost`, with `min_quantity` | `max_cost` must be finite | `queue.move:328` / `:382` |
 | `enqueue_redeem_open` | `(…, record_id, close_quantity, min_probability, min_proceeds, …) → u64` | the record must be Open and the caller's (`ERecordNotOpen`, `ENotRecordOwner`); a partial sell must leave ≥ the policy minimum (`EBelowMinSell`) | `queue.move:444` |
@@ -336,7 +353,7 @@ and applies the mint gates (it aborts inside the no-trade window); that docstrin
 - **Pyth is auxiliary**: re-anchors the forward basis when `use_pyth_spot_for_forward` is on,
   supplies the exact spot for `set_reference_tick`, and is the first-choice settlement price.
 - **Binding** a feed to an underlying, and creating the Block Scholes store pair, need `RegistryAdminCap` (`propbook/registry.move:257/299/319`). Creating the Propbook **Pyth feed wrapper** is permissionless (`:232`) — a duplicate source aborts before object creation, a junk source id just makes an inert feed at the caller's storage cost.
-- Freshness windows **default** to Pyth spot 2s, BS price 2s, BS SVI 60s (`config/config_constants.move:362/382/398`) — these are mutable `ProtocolConfig` fields with admin setters, so read the shared object rather than trusting the compiled default. (Live on 2026-09-30: testnet's BS SVI window was 10s, mainnet's 60s — the two recorded deployments already differ.)
+- Freshness windows **default** to Pyth spot 2s, BS price 2s, BS SVI 60s (`config/config_constants.move:362/382/398`) — these are mutable `ProtocolConfig` fields with admin setters, so read the shared object rather than trusting the compiled default. (Read on chain 2026-12-25: BS SVI 10s on both.)
 - **EWMA is retired.** `set_ewma_params` / `set_ewma_enabled` abort `EEwmaRetired` and no congestion surcharge applies on any path (`config/protocol_config.move:52,502-522` @ `v9.0.0`; queued fills charge none). Older notes about an unwarmed-EWMA surcharge describe the pre-v4 packages.
 
 ## Strikes, ticks and order ids
@@ -384,29 +401,30 @@ snapshot stage → value_expiry×N → finish_flush   → mints/burns PLP at the
    `price`, `pricer`, `positions`, `balance`, `hasPosition`, `plpBalance`, `pool`, and for queued
    trading `executionMode`, `queue`, `planMint`, `planSell`, `order`, `orders`, `waitForOutcome`,
    `quoteSell`, `quoteMint`, `quoteMintCost`, `pendingFunds`, `settlement`, `feePolicy`
-   (`dist/predict/client.d.mts:712-836`). With delayed execution recorded in the config,
+   (`dist/predict/client.d.mts:713-847`; also `underlyingFees`). With delayed execution recorded in the config,
    `quoteMint` / `quoteMintCost` read Predict's own `quote_mint_for_account` /
    `quote_mint_exact_cost_for_account` and preview a *queued* fill (`queued: true`, no congestion
    penalty, order fee in `orderFee`); only on a pre-v4 config do they dry-run the immediate mint
-   (`client.d.mts:196-206, 719-745`). `read.quoteRedeem` is `@deprecated` (immediate `redeem_live`
+   (`client.d.mts:196-208, 723-743`). `read.quoteRedeem` is `@deprecated` (immediate `redeem_live`
    aborts on v4+): quote an Open record with `read.quoteSell`. For a no-chain preview there is the
    `cost` namespace (`cost.mintCost`, `cost.mintCostForBudget`, `cost.settledPayout`, …;
-   `dist/predict/cost.d.mts`), an integer port of the fee path; pass it `read.feePolicy(market)`,
+   `dist/predict/cost.d.mts`), an integer port of the fee path; pass it `read.feePolicy(market)` and
+   the live `feeIncentiveSubsidyRate` (omitted means no subsidy),
    because neither recorded deployment's fee template matches `cost.SHIPPED_FEE_POLICY` any more
    (`client.d.mts` `feePolicy` docstring).
 2. **Public read APIs** (indexed views) for history and discovery: **unverified — none published.**
    The previous reference named `predict-server-v4.testnet.mystenlabs.com`; a re-probe on
-   2026-12-05 still got "Could not resolve host", and no Predict read-API host appears in the
-   `@mysten/deepbook-v3@3.1.2` tarball (`dist`, `README.md`, `PREDICT.md`), in
-   `MystenLabs/deepbookv3` at `v9.0.0` or at `main` (`3230fcd3`, 2026-11-13), whose Predict
+   2026-12-25 still got "Could not resolve host", and no Predict read-API host appears in the
+   `@mysten/deepbook-v3@3.5.0` tarball (`dist`, `README.md`, `PREDICT.md`), in
+   `MystenLabs/deepbookv3` at `predict-v6.0.0` or at `main` (`93700b22`, 2026-12-15), whose Predict
    deployment README says it "does not deploy keepers or indexers" (`packages/predict/deployment/README.md:3`
-   @ `v9.0.0`) and from which the in-repo Predict indexer crates were removed. The SDK itself has no
+   @ `predict-v6.0.0`) and from which the in-repo Predict indexer crates were removed. The SDK itself has no
    indexer: "the app supplies record IDs from its enqueue receipts or its indexer"
    (`read.orders` docstring). Do not write a host into code; build history from `decode.*` receipts
    and events. (The *core* DeepBook indexer is a different service: `references/indexer.md`.)
 3. **Generated move-call bindings for everything the facade does not wrap.** Since 2.4.0 `/predict`
    exports every Predict module with a callable function as a namespace of transaction thunks
-   (export list, `dist/predict/index.d.mts:49`): `adminMoveCalls`, `builderCodeMoveCalls`,
+   (export list, `dist/predict/index.d.mts:50`): `adminMoveCalls`, `builderCodeMoveCalls`,
    `delayedExecutionConfigMoveCalls`, `deskMoveCalls`, `expiryMarketMoveCalls`, `lazerPriceMoveCalls`,
    `marketLifecycleCapMoveCalls`, `marketManagerMoveCalls`, `orderQueueMoveCalls`, `pauseCapMoveCalls`,
    `plpMoveCalls`, `poolValuationCapMoveCalls`, `predictAccountMoveCalls`, `predictMathMoveCalls`,
@@ -441,7 +459,7 @@ snapshot stage → value_expiry×N → finish_flush   → mints/burns PLP at the
    `U64_MAX`, the unit converters (`usdcToRaw`, `probabilityToRaw`, …) — and
    **`toGeneratedConfig(cfg)`**, which returns `{predictPackageId, predictPackageIdV1,
    accountPackageId, accountPackageIdLatest, protocolConfig, poolVault, registry, oracleRegistry, accountRegistry}`
-   (`dist/predict/config/generated.mjs:2-13`), and its queued-order sibling `toOrdersConfig(cfg)`
+   (`dist/predict/config/generated.mjs:4-15`), and its queued-order sibling `toOrdersConfig(cfg)`
    (adds `predictOrdersPackageId`, `predictOrdersPackageIdV1`, `orderDesk`, `queueRegistry`). Do not
    hand-roll those mappings — getting `predictPackageIdV1` wrong is exactly pitfall 11.
 
@@ -477,24 +495,24 @@ tick alignment).
 
 1. **Queued orders carry mandatory limits; PLP requests still default to "no guard".**
    - **`tx.enqueueMint`** — `maxCost` **and** `maxProbability` are required
-     (`EnqueueMintOptions`, `dist/predict/client.d.mts:234-241`). **`tx.enqueueMintAmount`** —
-     `spend`, `minQuantity`, `maxCost` required (`:242-250`). **`tx.enqueueMintCost`** — `spend` is
+     (`EnqueueMintOptions`, `dist/predict/client.d.mts:236-242`). **`tx.enqueueMintAmount`** —
+     `spend`, `minQuantity`, `maxCost` required (`:244-251`). **`tx.enqueueMintCost`** — `spend` is
      the all-in budget and `minQuantity` the payout floor; `minQuantity: 0` disables the floor
-     (`:251-257`). **`tx.enqueueSell`** — `minProbability` and `minProceeds` are required; pass `0`
-     only on purpose (`:258-273`). Prefer `read.planMint` / `read.planSell` + `tx.enqueuePlan`: the
+     (`:253-258`). **`tx.enqueueSell`** — `minProbability` and `minProceeds` are required; pass `0`
+     only on purpose (`:260-275`). Prefer `read.planMint` / `read.planSell` + `tx.enqueuePlan`: the
      plan sizes the limits from a slippage in **cents per contract**, never a percentage
-     (`SlippageOptions` `:314`, `MintPlan` `:349`, `SellPlan` `:452`).
+     (`SlippageOptions` `:315`, `MintPlan` `:350`, `SellPlan` `:453`).
    - On-chain, a queued mint with `max_cost == 0` or `max_cost == u64::MAX` aborts
      `EMintCostCapRequired` (`packages/predict_orders/sources/queue.move:916` @ `v9.0.0`): unlike the
      retired immediate mint, "uncapped" is no longer expressible.
    - **`tx.supplyPlp` / `tx.withdrawPlp` — fixable since 2.3.0.** Optional third argument
      `{ minPlpOut?: bigint }` (raw PLP shares) / `{ minUsdcOut?: number | string }` (USD decimals)
-     (`client.d.mts:75-98`). Omit it and the builders send `0` — no floor. Both are floors on the
+     (`client.d.mts:75-99`). Omit it and the builders send `0` — no floor. Both are floors on the
      **mark**, not fill sizes: a flush quoting less cancels and refunds (at the default one attempt)
      rather than filling smaller.
    - The immediate builders `tx.mint`, `tx.mintAmount`, `tx.mintCost`, `tx.redeem` are
-     `@deprecated` in 3.1.2 and abort `EDelayedExecutionRequired` against code `current_version` ≥ 4
-     (`dist/predict/client.d.mts:603-627`). **`tx.claimSettled` (and `decode.claim`) is also dead against v5**: it builds `redeem_settled` (`dist/predict/client.mjs:136-142`), which is an unconditional `abort EDelayedExecutionRequired` at `v9.0.0` and `main` `3230fcd3` (`expiry_market.move:773-787`); the SDK is configured for code `current_version` 5. The 3.1.2 docstrings that call it "unchanged by delayed execution" (`client.d.mts:~630`, `:625`, shipped `PREDICT.md:318`) are stale on this point. Settled queued fills are paid by the queue (`settle_step`, then `tx.payOpen` / `tx.claimParked` for skipped or parked records), not by `claimSettled`.
+     `@deprecated` in 3.5.0 and abort `EDelayedExecutionRequired` against code `current_version` ≥ 4
+     (`dist/predict/client.d.mts:602-629`). **`tx.claimSettled` (and `decode.claim`) is also dead against v5+**: it builds `redeem_settled` (`dist/predict/client.mjs:137-143`), which is an unconditional `abort EDelayedExecutionRequired` (`expiry_market.move:889-901` @ `predict-v6.0.0`); the deployed code version is 6. The 3.5.0 docstrings that call it "unchanged by delayed execution" (`client.d.mts:630-634`, `:626`, shipped `PREDICT.md:318`) are stale on this point. Settled queued fills are paid by the queue (`settle_step`, then `tx.payOpen` / `tx.claimParked` for skipped or parked records), not by `claimSettled`.
 2. **A submitted PLP request is not a fill.** You get a queue index; the flush decides.
 3. **Refresh oracles and trade in separate transactions.** Writing an observation and then pricing
    off it in the same tx aborts with `EOracleWrittenInThisTransaction` — it compares the
@@ -521,20 +539,20 @@ tick alignment).
     — itself retired from v5 (the `account` package of course takes it all over).
 11. **Do not derive `coinTypes.plp` — or any Predict struct/event type — from `packages.predict`.**
     On both recorded deployments they already differ: testnet `coinTypes.plp` is
-    `0x59d71119…::plp::PLP` (`predictV1`) while `packages.predict` is `0xbb6a1595…`
-    (`@mysten/deepbook-v3@3.1.2` `dist/deployments/testnet.mjs:46-47,60`; the same split holds for
+    `0x59d71119…::plp::PLP` (`predictV1`) while `packages.predict` is `0xa875282f…`
+    (`@mysten/deepbook-v3@3.5.0` `dist/deployments/testnet.mjs:48-49,66`; the same split holds for
     `predictOrders` / `predictOrdersV1`). A type tag pins the *original* package id; the
     Move-call target moves on every upgrade. Read `coinTypes.plp` from the config, build other type
     tags from `packages.predictV1`, and when hand-building a config for an upgraded deployment
     supply `predictV1` — it is optional and silently falls back to `packages.predict`
-    (`dist/predict/config/generated.mjs:5`).
+    (`dist/predict/config/generated.mjs:7`).
 12. `getUnits()` returns four fields but the SDK only actually consumes `positionLotSize`; the other
     three are still hardcoded internally.
 13. **The no-trade window is a runtime value, not the compiled default.** Admission aborts
     `ETradeWindowClosed` once `expiry - now <= no_trade_window_ms` (`config/protocol_config.move:591-599`
     at `4d752fb8`). The compiled default is 2_000 ms (min 0; `config/config_constants.move:495-508` @
-    `v9.0.0`), but both live `ProtocolConfig`s read `10000` (10s) on 2026-09-30 — a time-bound read,
-    not re-run on 2026-12-05; upstream's delayed-execution doc likewise says launch runs a 10-second window an admin set over the 2-second default (`docs/concepts/delayed-execution.md`, timing section @ `v9.0.0`). Read the object; do not hardcode. A queued order's deadline must also
+    `v9.0.0`), but both live `ProtocolConfig`s read `15000` (15s) on 2026-12-25 — a time-bound read of an
+    admin-mutable value. Read the object; do not hardcode. A queued order's deadline must also
     sit at least 5 s before expiry (`EInvalidOrderTiming`).
 
 ## Superseded design → current
@@ -547,12 +565,12 @@ tick alignment).
 | `vault` | `PoolVault` + embedded `Ledger`, plus per-market `ExpiryCash` (funds sit in two layers) |
 | `supply` / `withdraw` → `Coin<PLP>` | `request_supply` / `request_withdraw` → queue index → keeper flush |
 | `RangeKey` / `strike_matrix` | tick pairs + `range_codec`; order id packs the range |
-| — | `ExpiryMarket` per expiry, cadence-scheduled deployment, `BuilderCode`, fee-incentive sponsorship (the EWMA congestion surcharge this row used to list is retired: `set_ewma_params` / `set_ewma_enabled` abort `EEwmaRetired`, `config/protocol_config.move:52,502-511` @ `v9.0.0`) |
+| — | `ExpiryMarket` per expiry, cadence-scheduled deployment, `BuilderCode` (named per order since v5), fee-incentive sponsorship (the EWMA congestion surcharge this row used to list is retired: `set_ewma_params` / `set_ewma_enabled` abort `EEwmaRetired`, `config/protocol_config.move:52,502-511` @ `v9.0.0`) |
 
 `predict-testnet-8-21` → `deepbook-predict-testnet` kept that object model but is a separate
 deployment (fresh ids, no carried-over state) — and `deepbook-predict-testnet` itself was redeployed
-in 2.5.0 (`a928bd2d` → `4d752fb8`, every id moved, same name) and its packages were upgraded again by 3.1.2 (ids below). Differences that matter to a caller: the collateral
+in 2.5.0 (`a928bd2d` → `4d752fb8`, every id moved, same name) and its packages were upgraded again since (ids below). Differences that matter to a caller: the collateral
 module is `usdc::usdc::USDC` (was `dusdc::dusdc::DUSDC`; the testnet coin still *displays* as
 DUSDC) and the PLP floor argument is `min_usdc_out` (was `min_dusdc_out`) — CHANGELOG 2.2.0; the
 flush no longer locks trading and is gated by a `PoolValuationCap`; a pre-expiry no-trade window
-exists; and the package has since been upgraded to the delayed-execution line (`Published.toml` counts mainnet 5 / testnet 10, code `current_version` 5 on both, per the upstream repo record) — in that line mints and early sells are **queued**, not immediate (see "Trading: queued orders").
+exists; and the package has since been upgraded to the delayed-execution line (package versions mainnet 6 / testnet 11, code `current_version` 6 on both, read on chain 2026-12-25) — in that line mints and early sells are **queued**, not immediate (see "Trading: queued orders").
