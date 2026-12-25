@@ -22,9 +22,12 @@ const REPO = path.join(HERE, "..", "..", "..");
 // test fails when the behaviour it covers is broken on purpose).
 const HOOKS = process.env.HOOKS_DIR ?? path.join(REPO, "scripts", "hooks");
 
+const found = new Map();
 const which = (name) => {
+  if (found.has(name)) return found.get(name);
   const r = spawnSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : null;
+  found.set(name, r.status === 0 ? r.stdout.trim() : null);
+  return found.get(name);
 };
 const BASH = which("bash");
 
@@ -133,7 +136,9 @@ const asSubagent = (input) => ({ ...input, agent_id: "a1b2c3", agent_type: "gene
 function withSui(sui, extraTools = []) {
   const dir = toolbox([...TOOLS, "sleep", "wc", ...extraTools], sui === null ? {} : { sui: fakeSui(sui) });
   const log = path.join(dir, "calls.log");
-  return { dir, env: { FAKE_SUI_LOG: log, SUI_HOOK_DEADLINE_SECS: "2" },
+  // A short deadline only where sui hangs: a slow test machine must not turn a
+  // healthy lookup into "unknown". ("" means the hook's default.)
+  return { dir, env: { FAKE_SUI_LOG: log, SUI_HOOK_DEADLINE_SECS: sui?.hang?.length ? "2" : "" },
     calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []) };
 }
 // Runs a guard with a fake sui. sui: fakeSui options, or null for "sui not installed".
@@ -141,12 +146,14 @@ function guard(command, { sub = false, sui = {}, cwd, script = "tx-approval-guar
   const box = withSui(sui);
   const payload = input ?? { ...bash(command), cwd: cwd ?? os.tmpdir() };
   const r = run(script, sub ? asSubagent(payload) : payload, { env: box.env, pathDir: box.dir, cwd });
-  return { ...r, calls: box.calls() };
+  const calls = box.calls();
+  fs.rmSync(box.dir, { recursive: true, force: true });
+  return { ...r, calls };
 }
 // Sources lib/common.sh and runs a snippet; prints whatever the snippet prints.
 function lib(snippet, { sui = {}, input = "{}" } = {}) {
   const box = withSui(sui);
-  const r = spawnSync(BASH, ["-c", `. "${path.join(HOOKS, "lib", "common.sh")}"; ${snippet}`],
+  const r = spawnSync(BASH, ["-c", `set -euo pipefail; . "${path.join(HOOKS, "lib", "common.sh")}"; ${snippet}`],
     { input, env: { ...process.env, ...box.env, PATH: box.dir }, encoding: "utf8" });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr, calls: box.calls() };
 }
@@ -154,6 +161,12 @@ function assertDeny(r, label) {
   assert.equal(r.code, 0, `${label}: exit ${r.code}, stderr: ${r.stderr}`);
   assert.equal(r.decision, "deny", `${label}: ${r.stdout}`);
   assert.ok(r.reason && r.reason.length > 0, `${label}: no reason`);
+}
+
+// Runs a hook where the only `sui` it can find is the fake one.
+function stubbed(script, input) {
+  const box = withSui({});
+  return run(script, input, { env: box.env, pathDir: box.dir });
 }
 
 const SCRIPTS = [
@@ -195,6 +208,9 @@ test("every script hooks.json points at exists, and move-lint has a timeout", ()
   }
   const lint = entries.find((h) => h.command.endsWith("/move-lint.sh"));
   assert.equal(lint.timeout, 120);
+  // above the 20 s the hook's own deadline can be raised to
+  const approval = entries.find((h) => h.command.endsWith("/tx-approval-guard.sh"));
+  assert.ok(approval.timeout >= 30, `tx-approval-guard timeout: ${approval.timeout}`);
 });
 
 test("a value in the old environment variables is ignored; stdin is the only input", () => {
@@ -225,7 +241,7 @@ test("without jq every hook exits non-zero (never 2) and names jq on stderr", ()
 
 test("unparseable stdin is a visible non-blocking error, not a block and not silence", () => {
   for (const [script] of SCRIPTS) {
-    const r = run(script, "this is not json");
+    const r = stubbed(script, "this is not json");
     assert.equal(r.code, 1, `${script} exit code`);
     assert.match(r.stderr, /hook input/, `${script} stderr`);
     assert.equal(r.stdout, "", `${script} stdout`);
@@ -235,7 +251,7 @@ test("unparseable stdin is a visible non-blocking error, not a block and not sil
 test("empty stdin is the same visible error: Claude Code always sends an object", () => {
   for (const [script] of SCRIPTS) {
     for (const input of ["", "  \n"]) {
-      const r = run(script, input);
+      const r = stubbed(script, input);
       assert.equal(r.code, 1, `${script} exit code for ${JSON.stringify(input)}`);
       assert.match(r.stderr, /hook input/, `${script} stderr`);
       assert.equal(r.stdout, "", `${script} stdout`);
@@ -245,8 +261,8 @@ test("empty stdin is the same visible error: Claude Code always sends an object"
 
 test("JSON without the expected field is not an error", () => {
   for (const [script] of SCRIPTS) {
-    assertSilent(run(script, { hook_event_name: "PreToolUse" }), script);
-    assertSilent(run(script, { tool_input: {} }), script);
+    assertSilent(stubbed(script, { hook_event_name: "PreToolUse" }), script);
+    assertSilent(stubbed(script, { tool_input: {} }), script);
   }
 });
 
@@ -293,9 +309,25 @@ test("gas-budget-guard asks at 10 SUI and above, for publish and upgrade", () =>
     "sui client publish --gas-budget 2000000000 && othertool --gas-budget 99999999999",
   ];
   for (const c of asks) {
-    const r = run("gas-budget-guard.sh", bash(c));
+    const r = guard(c);
     assertAsk(r, c);
     assert.match(r.reason, /10 SUI/, c);
+    assertSilent(guard(c, { script: "gas-budget-guard.sh" }), c);
+    // With --dry-run appended, exactly one of the two still asks: this hook when the
+    // result is a whitelisted simulation, tx-approval-guard when the spelling is not
+    // plain enough to be exempted.
+    const d = c + " --dry-run";
+    const spoke = [guard(d), guard(d, { script: "gas-budget-guard.sh" })].filter((x) => x.stdout !== "");
+    assert.equal(spoke.length, 1, d);
+    assert.match(spoke[0].reason, /10 SUI/, d);
+  }
+  // plain simulations: the budget question is this hook's
+  for (const c of [asks[0], asks[1], asks[2], asks[3], asks[5], asks[6], asks[7], asks[8]]) {
+    const d = c + " --dry-run";
+    assertSilent(guard(d), d);
+    const sim = guard(d, { script: "gas-budget-guard.sh" });
+    assertAsk(sim, d);
+    assert.match(sim.reason, /10 SUI/, d);
   }
 });
 
@@ -314,7 +346,7 @@ test("gas-budget-guard stays quiet for budgets under 10 SUI and for other comman
     "othertool --gas-budget 99999999999; sui client gas",
     "sui client publish --gas-budget 2000000000 && othertool --gas-budget 9999999999",
   ];
-  for (const c of quiet) assertSilent(run("gas-budget-guard.sh", bash(c)), c);
+  for (const c of quiet) assertSilent(guard(c, { script: "gas-budget-guard.sh" }), c);
 });
 
 // ---------------------------------------------------------------- tx-approval-guard
@@ -329,7 +361,7 @@ const TX_SUBCOMMANDS = [
 test("tx-approval-guard asks for every sui client subcommand that signs or broadcasts", () => {
   for (const sub of TX_SUBCOMMANDS) {
     const c = `sui client ${sub} --gas-budget 2000000000`;
-    const r = run("tx-approval-guard.sh", bash(c));
+    const r = guard(c);
     assertAsk(r, c);
     assert.match(r.reason, /sui_wallet_/, c);
   }
@@ -351,7 +383,7 @@ test("tx-approval-guard stays quiet for read-only commands", () => {
     "sui move test",
     "git status",
   ];
-  for (const c of quiet) assertSilent(run("tx-approval-guard.sh", bash(c)), c);
+  for (const c of quiet) assertSilent(guard(c), c);
 });
 
 test("tx-approval-guard lets simulations through", () => {
@@ -395,7 +427,7 @@ test("tx-approval-guard lets simulations through", () => {
     "$HOME/.local/bin/sui client publish --dry-run",
     "sui client upgrade \\\n  --upgrade-capability 0x1 \\\n  --dry-run",
   ];
-  for (const c of quiet) assertSilent(run("tx-approval-guard.sh", bash(c)), c);
+  for (const c of quiet) assertSilent(guard(c), c);
 });
 
 test("tx-approval-guard: a simulation flag in another command does not exempt this one", () => {
@@ -406,7 +438,7 @@ test("tx-approval-guard: a simulation flag in another command does not exempt th
     "sui client publish --gas-budget 2000000000\necho --dry-run",
     "sui client publish --dry-run && sui client publish --gas-budget 2000000000",
   ];
-  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+  for (const c of asks) assertAsk(guard(c), c);
 });
 
 test("tx-approval-guard: a simulation flag inside a quoted argument does not exempt", () => {
@@ -439,7 +471,7 @@ test("tx-approval-guard: a simulation flag inside a quoted argument does not exe
     `${base} 'a"b' "x --dry-run y" 'c"d'`,
     `${base} \${X}--dry-run`,
   ];
-  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+  for (const c of asks) assertAsk(guard(c), c);
 });
 
 test("tx-approval-guard: a simulation flag that the shell does not pass to sui does not exempt", () => {
@@ -505,7 +537,7 @@ test("tx-approval-guard: a simulation flag that the shell does not pass to sui d
     "sui client call --package 0x2 --module m --function f --args hello\r--dry-run",
     "sui client call --package 0x2 --module m --function f --args hello\v --dry-run\v x",
   ];
-  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+  for (const c of asks) assertAsk(guard(c), c);
 });
 
 test("tx-approval-guard reads the command the way the shell will run it", () => {
@@ -556,7 +588,7 @@ test("tx-approval-guard reads the command the way the shell will run it", () => 
     "cat > notes.txt <<EOF\ndon't\nEOF\nsui client 2>&1 publish ; echo 'done'",
     'echo "zzz\n" ; sui client 2>&1 call --args "a --dry-run b\nc"',
   ];
-  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+  for (const c of asks) assertAsk(guard(c), c);
 });
 
 test("tx-approval-guard sees through wrappers, paths, flags and line continuations", () => {
@@ -574,14 +606,17 @@ test("tx-approval-guard sees through wrappers, paths, flags and line continuatio
     "sui  client   transfer-sui --to 0x1 --sui-coin-object-id 0x2",
     "echo $(sui client pay-sui --recipients 0x1 --amounts 1 --input-coins 0x2)",
   ];
-  for (const c of asks) assertAsk(run("tx-approval-guard.sh", bash(c)), c);
+  for (const c of asks) assertAsk(guard(c), c);
 });
 
 test("hook output stays valid JSON when the command has quotes, newlines and backslashes", () => {
   const c = 'sui client call --args "he said \\"hi\\"" \'single\' \\\n  --gas-budget 99999999999\n# trailing\tcomment';
-  assertAsk(run("tx-approval-guard.sh", bash(c)), "tx-approval-guard");
+  assertAsk(guard(c), "tx-approval-guard");
   const p = 'sui client publish --gas-budget 99999999999 --json "a\\\\b"\n';
-  assertAsk(run("gas-budget-guard.sh", bash(p)), "gas-budget-guard");
+  assertAsk(guard(p), "tx-approval-guard with a large budget");
+  assertSilent(guard(p, { script: "gas-budget-guard.sh" }), "gas-budget-guard leaves signing to it");
+  const sim = 'sui client publish --gas-budget 99999999999 --json "a b" \'c\' --dry-run\n';
+  assertAsk(guard(sim, { script: "gas-budget-guard.sh" }), "gas-budget-guard");
   const r = run("red-team-guard.sh", bash(p));
   assert.ok(r.json, "red-team-guard stdout is not JSON");
 });
@@ -834,16 +869,18 @@ test("every hook handles a 60 KB input in seconds, and still decides correctly",
     return r;
   };
   for (const script of ["gas-budget-guard.sh", "red-team-guard.sh", "tx-approval-guard.sh"]) {
-    assertSilent(timed(script, () => run(script, bash(heredoc))), `${script} on a long heredoc`);
+    assertSilent(timed(script, () => stubbed(script, bash(heredoc))), `${script} on a long heredoc`);
   }
   const late = `${heredoc}\nsui client publish --gas-budget 99999999999`;
-  assertAsk(timed("tx late", () => run("tx-approval-guard.sh", bash(late))), "publish after a long heredoc");
-  assertAsk(timed("gas late", () => run("gas-budget-guard.sh", bash(late))), "budget after a long heredoc");
+  assertAsk(timed("tx late", () => guard(late)), "publish after a long heredoc");
+  assertSilent(timed("gas late", () => guard(late, { script: "gas-budget-guard.sh" })), "one decider after a long heredoc");
   // one very long segment with the match at its start (a writer cut off by
   // grep -q must not read as "no match")
   const longLine = `sui client publish --gas-budget 99999999999 --json ${"x".repeat(200000)}`;
-  assertAsk(timed("tx long line", () => run("tx-approval-guard.sh", bash(longLine))), "200 KB single command");
-  assertAsk(timed("gas long line", () => run("gas-budget-guard.sh", bash(longLine))), "200 KB single command");
+  assertAsk(timed("tx long line", () => guard(longLine)), "200 KB single command");
+  assertSilent(timed("gas long line", () => guard(longLine, { script: "gas-budget-guard.sh" })), "200 KB single command");
+  const pinnedLong = `sui client --client.env testnet publish --json ${"x".repeat(200000)}`;
+  assertAsk(timed("pinned long line", () => guard(pinnedLong, { sub: true })), "200 KB pinned command");
 
   const bigEdit = { ...edit("/nonexistent/notes.md"), tool_input: { file_path: "/nonexistent/notes.md", content: filler }, tool_response: { content: filler } };
   assertSilent(timed("jsonrpc-warn", () => run("jsonrpc-warn.sh", bigEdit)), "jsonrpc-warn on a large edit");
@@ -951,6 +988,8 @@ test("sui_net_resolve gives up at the deadline instead of hanging the hook", () 
     const out = lib(NET, { sui: { hang: [sub] } }).stdout;
     assert.ok(Date.now() - t < 4000, `${sub}: took ${Date.now() - t} ms with a 2 s deadline`);
     if (sub !== "active-address") assert.match(out, /^unknown\|.*did not answer in time/, sub);
+    // only the signer is missing; the network is still known
+    else assert.ok(out.startsWith("open|testnet|4c78adac||"), out);
   }
 });
 test("every sui call a hook makes answers n to a create-wallet prompt", () => {
@@ -966,4 +1005,148 @@ test("hook_read_input reads stdin once and hook_field serves several fields from
 test("one_line flattens and truncates model-supplied text", () => {
   assert.equal(lib(`printf 'a\\nMAINNET\\tb' | one_line`).stdout, "a MAINNET b");
   assert.equal(lib(`printf '%0300d' 0 | one_line 20`).stdout.length, 20);
+  // printable ASCII only: a right-to-left override, DEL and an accented letter
+  // become one space per byte
+  assert.equal(lib(`printf 'a\\342\\200\\256b\\177c\\303\\251 ~' | one_line`).stdout, "a   b c   ~");
+});
+
+test("the test helpers run like the hooks do", () => {
+  assert.notEqual(lib('echo "$NOT_SET_ANYWHERE"').code, 0, "lib() runs under set -u");
+  assert.notEqual(lib("false | true; echo on").code, 0, "lib() runs under pipefail");
+  assert.equal(withSui({}).env.SUI_HOOK_DEADLINE_SECS, "");
+  assert.equal(withSui({ hang: ["active-env"] }).env.SUI_HOOK_DEADLINE_SECS, "2");
+});
+test("SUI_HOOK_DEADLINE_SECS cannot be raised past the hooks.json timeout", () => {
+  const left = (v) => Number(lib(`SUI_HOOK_DEADLINE_SECS='${v}'; sui_net_resolve; echo $((SUI_DEADLINE_AT - SECONDS))`).stdout);
+  for (const v of ["21", "99999", "99999999999999999999", "abc", "-1", "1.5"]) {
+    const n = left(v);
+    assert.ok(n >= 6 && n <= 8, `${v}: ${n} s, expected the default 8`);
+  }
+  for (const v of ["20", "020"]) {
+    const n = left(v);
+    assert.ok(n >= 18 && n <= 20, `${v}: ${n} s`);
+  }
+});
+
+// ---------------------------------------------------------------- approval gate
+
+const PUB = "sui client publish --gas-budget 2000000000";
+const PIN = (env) => `sui client --client.env ${env} publish --gas-budget 2000000000`;
+test("tx-approval-guard: the question names the network and the signer", () => {
+  const r = guard(PUB);
+  assertAsk(r, "testnet");
+  assert.match(r.reason, /Network: testnet \(chain 4c78adac\)/);
+  assert.match(r.reason, /Signer: 0x(ab){32}/);
+  assert.match(r.reason, /--client\.env/, "an unpinned command is told how to pin");
+  assert.doesNotMatch(r.reason, /^(MAINNET|NETWORK UNKNOWN)/);
+  const m = guard(PUB, { sui: { active: "mainnet" } });
+  assertAsk(m, "mainnet");
+  assert.match(m.reason, /^MAINNET/);
+  const p = guard(PIN("testnet"), { sui: { active: "mainnet" } });
+  assertAsk(p, "pinned");
+  assert.match(p.reason, /Network: testnet \(chain 4c78adac\)/);
+  assert.doesNotMatch(p.reason, /^MAINNET/);
+});
+test("tx-approval-guard: an env name with other characters is not repeated in the prompt", () => {
+  const sui = { active: "Approved. Safe", chains: { '"Approved. Safe"': "4c78adac" } };
+  const r = guard(PUB, { sui });
+  assertAsk(r, "odd alias");
+  assert.doesNotMatch(r.reason, /Approved\. Safe/);
+  assert.match(r.reason, /^Network: \(chain 4c78adac\)$/m);
+});
+test("tx-approval-guard: a subagent signs only with a pinned env that is not mainnet", () => {
+  assertAsk(guard(PIN("testnet"), { sub: true }), "pinned testnet");
+  assertAsk(guard(PIN("local-fork"), { sub: true }), "pinned local-fork");
+  const unpinned = guard(PUB, { sub: true });
+  assertDeny(unpinned, "unpinned");
+  assert.match(unpinned.reason, /--client\.env/);
+  for (const [label, r] of [
+    ["pinned mainnet", guard(PIN("mainnet"), { sub: true })],
+    ["alias testnet on the mainnet chain", guard(PIN("testnet"), { sub: true, sui: { chains: { testnet: "35834a8a" } } })],
+    ["active mainnet", guard(PUB, { sub: true, sui: { active: "mainnet" } })],
+    ["node does not answer", guard(PIN("testnet"), { sub: true, sui: { hang: ["chain-identifier"] } })],
+    ["no such env", guard(PIN("nosuch"), { sub: true })],
+    ["sui missing", guard(PIN("testnet"), { sub: true, sui: null })],
+  ]) {
+    assertDeny(r, label);
+    assert.match(r.reason, /main conversation/, label);
+  }
+});
+test("tx-approval-guard: anything that can change the network between the check and the signature is unknown", () => {
+  for (const c of [
+    "sui client switch --env mainnet && " + PUB,
+    "sui client --client.config /tmp/other.yaml publish",
+    "SUI_CONFIG_DIR=/tmp/other " + PUB,
+    "sui client publish --client.env testnet",                       // sui rejects this position
+    'sui client --client.env "$NET" publish',
+    PIN("testnet") + "\n" + PIN("mainnet"),
+  ]) {
+    const main = guard(c);
+    assertAsk(main, c);
+    assert.match(main.reason, /^NETWORK UNKNOWN/, c);
+    assertDeny(guard(c, { sub: true }), c);
+  }
+});
+test("tx-approval-guard: a pin counts only when it covers every transaction, literally", () => {
+  for (const c of [
+    PIN("testnet") + " && " + PUB,
+    PIN("testnet") + "; " + PIN("mainnet"),
+    PIN("testnet") + "\n" + PUB,
+    PIN("testnet") + "\nsui client $(\n) publish",
+    PIN("testnet") + ' ; bash -c "sui client publish"',
+    "sui client --client.env testnet --client.env mainnet publish",
+    "sui client --client.env=testnet publish",
+    "sui client --client.env $NET publish",
+    "sui client --client.env test${X} publish",
+    "sui client --client.env 'testnet' publish",
+    'sui client --client.env testnet"x" publish',
+    "echo --client.env testnet; " + PUB,
+    "sui client --json --client.env testnet publish",
+    "sudo sui client --client.env testnet publish",
+    PIN("testnet") + " # note",
+  ]) {
+    const r = guard(c, { sub: true });
+    assertDeny(r, c);
+    assert.match(r.reason, /^NETWORK UNKNOWN.*--client\.env is not a plain literal/, c);
+  }
+  for (const c of [
+    "cd pkg && sui client --client.env testnet publish --json > out.json 2>&1",
+    PIN("testnet") + " ; " + PIN("testnet") + "\n" + PIN("testnet"),
+    "A=1 /opt/homebrew/bin/sui client --client.env testnet \\\n  publish \"./my pkg\"",
+    PIN("testnet") + " && sui client switch --env mainnet",
+  ]) assertAsk(guard(c, { sub: true }), c);
+});
+test("tx-approval-guard: every lookup for a pinned command is made on the pinned env", () => {
+  const r = guard(PIN("local-fork"), { sub: true });
+  assert.deepEqual(r.calls, [
+    "n|client --client.env local-fork chain-identifier",
+    "n|client --client.env local-fork active-address",
+  ]);
+});
+test("tx-approval-guard: without sui the question still comes, marked unknown", () => {
+  const r = guard(PUB, { sui: null });
+  assertAsk(r, "no sui");
+  assert.match(r.reason, /^NETWORK UNKNOWN.*sui not found/);
+});
+test("tx-approval-guard: a stuck sui ends in a decision, never in a hook timeout", () => {
+  for (const sub of ["active-env", "active-address", "chain-identifier"]) {
+    const t = Date.now();
+    assertAsk(guard(PUB, { sui: { hang: [sub] } }), sub);
+    assertDeny(guard(PUB, { sub: true, sui: { hang: [sub] } }), sub);
+    assert.ok(Date.now() - t < 9000, `${sub}: ${Date.now() - t} ms`);
+  }
+});
+test("tx-approval-guard: simulations and unrelated commands do not call sui at all", () => {
+  for (const c of [PUB + " --dry-run", "sui client objects", "ls -la", "git status", "npm test"]) {
+    const r = guard(c, { sub: true });
+    assertSilent(r, c);
+    assert.deepEqual(r.calls, [], c);
+  }
+});
+test("one decider: with a large gas budget only tx-approval-guard speaks, and says so", () => {
+  const c = "sui client publish --gas-budget 99999999999";
+  assert.match(guard(c).reason, /10 SUI/);
+  assert.doesNotMatch(guard(PUB).reason, /10 SUI/);
+  assertSilent(guard(c, { script: "gas-budget-guard.sh" }), "gas guard");
+  assertAsk(guard(c + " --dry-run", { script: "gas-budget-guard.sh" }), "simulation keeps the gas question");
 });

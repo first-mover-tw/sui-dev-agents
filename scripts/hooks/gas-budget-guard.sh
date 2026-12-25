@@ -12,16 +12,21 @@ set -euo pipefail
 # the budget is looked for in the whole command, not only next to it: a `2>&1` or a quoted
 # `;` would otherwise separate the two. A large --gas-budget on another command in the same
 # command string therefore asks as well.
+#
+# A command that signs is tx-approval-guard.sh's to decide, and its question mentions a
+# large budget: this hook then stays silent, so one tool call gets one question. It still
+# asks for simulations.
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 cmd=$(hook_input_field '.tool_input.command') || exit 1
 [[ -n "$cmd" ]] || exit 0
 
-sui_client_runs "$cmd" 'publish|upgrade|test-publish|test-upgrade' || exit 0
+if sui_tx_needs_decision "$cmd" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS"; then
+  exit 0
+fi
 
-plain=$(join_continuations <<<"$cmd" | shell_unquote)
-if grep -qE -- '--gas-budget[[:space:]=]+\+?0*[1-9][0-9]{10,}' <<<"$plain"; then
+if sui_large_gas_budget "$cmd"; then
   emit_pretool_ask "sui client publish/upgrade with a gas budget of 10 SUI or more (an 11+ digit MIST value). A small package needs about 2 SUI. Confirm the budget is intended."
 fi
 
