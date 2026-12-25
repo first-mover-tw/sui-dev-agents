@@ -166,7 +166,8 @@ test('page WITHOUT a fingerprint still uses Last-Modified', async () => {
 // ---- kind: 'page' + fingerprint 'sui-stack' ----
 
 const STACK = { id: 'stack', kind: 'page', fingerprint: 'sui-stack', url: 'https://x' }
-const stackHtml = paths => paths.map(p => `<a href="${p}">x</a>`).join('\n')
+const links = paths => paths.map(p => `<a href="${p}">x</a>`).join('\n')
+const stackHtml = (paths, nav = []) => `<nav>${links(nav)}</nav>\n<main class="m">\n${links(paths)}\n</main>`
 const pages = n => Array.from({ length: n }, (_, i) => `/sui-stack/p${i}`)
 const stackMarker = paths => fetchMarker(STACK, fakeRunner({ '-sL': stackHtml(paths) }))
 
@@ -193,9 +194,9 @@ test('sui-stack fingerprint -> duplicated links do not matter', async () => {
 })
 
 test('sui-stack fingerprint -> query, hash, trailing slash and quote style are one link', async () => {
-  const variants = stackHtml(['/sui-stack/p0/', '/sui-stack/p1?a=1', '/sui-stack/p2#top', '/sui-stack/p3/#top']) +
-    `<a href='/sui-stack/p4'>x</a>` + stackHtml(pages(10).slice(5))
-  const m = await fetchMarker(STACK, fakeRunner({ '-sL': variants + stackHtml(pages(4)) }))
+  const variants = links(['/sui-stack/p0/', '/sui-stack/p1?a=1', '/sui-stack/p2#top', '/sui-stack/p3/#top']) +
+    `<a href='/sui-stack/p4'>x</a>` + links(pages(10).slice(5)) + links(pages(4))
+  const m = await fetchMarker(STACK, fakeRunner({ '-sL': `<main>${variants}</main>` }))
   assert.equal(m, await stackMarker(pages(10)))
 })
 
@@ -207,6 +208,22 @@ test('sui-stack fingerprint -> the index page itself is not counted', async () =
 test('sui-stack fingerprint -> 8 links pass, 7 are EXTRACT_FAILED', async () => {
   assert.match(await stackMarker(pages(8)), /^8 /)
   assert.equal(await stackMarker(pages(7)), `${EXTRACT_FAILED}:stack`)
+})
+
+// The site nav carries ten /sui-stack/ links on every page, the 404 page included.
+test('sui-stack fingerprint -> nav links with an empty <main> are EXTRACT_FAILED', async () => {
+  assert.equal(await fetchMarker(STACK, fakeRunner({ '-sL': stackHtml([], pages(10)) })), `${EXTRACT_FAILED}:stack`)
+})
+
+test('sui-stack fingerprint -> no <main>, or an unclosed one, is EXTRACT_FAILED', async () => {
+  for (const html of [links(pages(10)), `<main>${links(pages(10))}`]) {
+    assert.equal(await fetchMarker(STACK, fakeRunner({ '-sL': html })), `${EXTRACT_FAILED}:stack`)
+  }
+})
+
+test('sui-stack fingerprint -> a nav-only change does not drift', async () => {
+  const run = nav => fetchMarker(STACK, fakeRunner({ '-sL': stackHtml(pages(10), nav) }))
+  assert.equal(await run(['/sui-stack/nav-a']), await run(['/sui-stack/nav-b', '/sui-stack/nav-c']))
 })
 
 test('docs-sui-stack source is wired to the content fingerprint', async () => {
