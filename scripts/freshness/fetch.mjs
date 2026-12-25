@@ -59,9 +59,13 @@ export const PAGE_FINGERPRINTS = {
     return `${ids[0]}/${ids.length} p${uniqueProtocols[uniqueProtocols.length - 1]} ${digest}`
   },
   // Which pages the Sui Stack index links to: link count + a digest over the
-  // sorted unique paths, so nav reshuffles and repeated links stay quiet.
+  // sorted unique paths, so reshuffles and repeated links stay quiet. Only <main>
+  // counts: the site nav carries ten such links on every page, the 404 page
+  // included, so a whole-page scan clears the floor after the index is gone.
   'sui-stack': async (html) => {
-    const paths = [...new Set([...html.matchAll(/href=(["'])(\/sui-stack\/[^"']*)\1/g)]
+    const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)
+    if (!main) return null
+    const paths = [...new Set([...main[1].matchAll(/href=(["'])(\/sui-stack\/[^"']*)\1/g)]
       .map(m => m[2].replace(/[?#].*$/, '').replace(/\/+$/, ''))
       .filter(path => path !== '/sui-stack'))].sort()
     // Floor: the index links to about 13 pages. Far fewer means the markup moved.
