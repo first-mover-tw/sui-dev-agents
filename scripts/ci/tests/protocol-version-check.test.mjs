@@ -44,9 +44,25 @@ printf '%s' "$STUB_REPLY"
 exit "$STUB_CURL_EXIT"
 `;
 const SUI_STUB = `#!/bin/sh
-case "$1" in
+case "$*" in
   --version) echo "sui 0.0.0-stub" ;;
-  *) [ -n "$STUB_ENV" ] || exit 1; echo "$STUB_ENV" ;;
+  "client active-env") [ -n "$STUB_ENV" ] || exit 1; echo "$STUB_ENV" ;;
+  *) echo "unexpected sui call: $*" >&2; exit 64 ;;
+esac
+`;
+// sui 1.86.1 without a client config: it asks "create one [Y/n]?", where EOF
+// means yes and prints the new recovery phrase on stdout.
+const PHRASE = "alpha bravo charlie delta echo foxtrot golf hotel india juliett kilo lima";
+const UNCONFIGURED_SUI_STUB = `#!/bin/sh
+case "$*" in
+  --version) echo "sui 0.0.0-stub" ;;
+  "client active-env")
+    read -r answer
+    if [ "$answer" = n ]; then echo "No config found, aborting"; exit 1; fi
+    : > "$STUB_MARKER"
+    echo "Secret Recovery Phrase : [${PHRASE}]"
+    ;;
+  *) echo "unexpected sui call: $*" >&2; exit 64 ;;
 esac
 `;
 
@@ -58,6 +74,7 @@ function run({
   curlExit = 0,
   env = "mainnet",
   sui = true,
+  suiStub = SUI_STUB,
   readme = "# T\n\nAligned with Protocol 147, not Protocol 1.\n",
   script = SCRIPT,
   cwd,
@@ -69,10 +86,12 @@ function run({
     fs.symlinkSync(real, path.join(dir, n));
   }
   fs.writeFileSync(path.join(dir, "curl"), CURL_STUB, { mode: 0o755 });
-  if (sui) fs.writeFileSync(path.join(dir, "sui"), SUI_STUB, { mode: 0o755 });
+  if (sui) fs.writeFileSync(path.join(dir, "sui"), suiStub, { mode: 0o755 });
   const log = path.join(dir, "curl.log");
+  const marker = path.join(dir, "config-created");
   const childEnv = {
     PATH: dir,
+    STUB_MARKER: marker,
     STUB_LOG: log,
     STUB_REPLY: reply,
     STUB_CURL_EXIT: String(curlExit),
@@ -92,6 +111,7 @@ function run({
   return {
     code: r.status,
     out: r.stdout + r.stderr,
+    created: fs.existsSync(marker),
     curl: fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1) : null,
   };
 }
@@ -151,6 +171,8 @@ test("unusable replies exit 2", () => {
     '{"data":{"protocolConfigs":{"protocolVersion":null}}}',
     '{"data":{"protocolConfigs":{"protocolVersion":"147"}}}',
     '{"data":{"protocolConfigs":{"protocolVersion":147.5}}}',
+    ok("1000000000"),
+    ok("9223372036854775808"),
   ];
   for (const reply of replies) {
     const r = run({ reply });
@@ -221,4 +243,26 @@ test("a failing sui client exits 2 without a request", () => {
   const r = run({ args: [], env: "" });
   assert.equal(r.code, 2, r.out);
   assert.equal(r.curl, null);
+});
+
+test("without a sui config, nothing is created and no sui output is echoed", () => {
+  const r = run({ args: [], suiStub: UNCONFIGURED_SUI_STUB });
+  assert.equal(r.created, false, "sui was allowed to create a config");
+  assert.equal(r.code, 2, r.out);
+  assert.doesNotMatch(r.out, /alpha|juliett|Recovery/);
+  assert.equal(r.curl, null);
+});
+
+test("unexpected multi-word output from sui is not echoed", () => {
+  const r = run({ args: [], env: PHRASE });
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /unrecognised output/);
+  assert.doesNotMatch(r.out, /alpha|juliett/);
+  assert.equal(r.curl, null);
+});
+
+test("a plain unknown name is still named in the error", () => {
+  const r = run({ args: [], env: "localnet" });
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /unknown environment 'localnet'/);
 });
