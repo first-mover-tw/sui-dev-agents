@@ -89,9 +89,14 @@ shell_unquote() {
 
 # join_continuations
 # Filter: removes backslash-newline pairs, as the shell does before it reads a
-# command, so `pub\<newline>lish` is `publish` here too.
+# command, so `pub\<newline>lish` is `publish` here too. The last line has
+# nothing to join and keeps its backslash. One pass: sed, collecting the lines in
+# its pattern space, takes seconds on many continued lines. (print with ORS, not
+# printf: some awks limit the length of a formatted string.)
 join_continuations() {
-  sed -e ':a' -e '/\\$/{' -e '$!N' -e 's/\\\n//' -e 'ta' -e '}'
+  awk 'NR > 1 { if (cont) { ORS = ""; print substr(prev, 1, length(prev) - 1) } else { ORS = "\n"; print prev } }
+    { prev = $0; cont = /\\$/ }
+    END { if (NR) { ORS = "\n"; print prev } }'
 }
 
 # The guards below do not parse shell. They follow two rules instead:
@@ -240,8 +245,7 @@ plain_sui_calls_have_flag() {
 SUI_TX_SUBCOMMANDS='publish|upgrade|call|ptb|transfer|transfer-sui|pay|pay-sui|pay-all-sui|send-funds|merge-coin|split-coin|party-transfer|serialized-tx|serialized-tx-kind|execute-signed-tx|execute-combined-signed-tx|test-publish|test-upgrade'
 SUI_SIMULATION_FLAGS='--dry-run|--dev-inspect|--preview|--serialize-unsigned-transaction|--help|-h'
 
-# Beyond this many bytes a command is not parsed at all (join_continuations alone
-# takes too long on many continued lines).
+# Beyond this many bytes a command is not parsed at all.
 SUI_MAX_COMMAND_BYTES=131072
 
 # The grammar below costs several processes per line and per ;&| piece, and a hook that
@@ -286,60 +290,46 @@ sui_tx_needs_decision() {
   sui_client_runs "$rest" "$subs"
 }
 
-# sui_pinned_env <cmd> <subcommand-alternation>
-# Which env does the command itself name for its transactions?
-#   0, alias printed: every signing line is a plain call with exactly one
-#      `--client.env <literal word>` directly after `sui client`, all the same.
-#   1: `--client.env` appears nowhere in the command (the active env applies).
-#   2: anything else.
-sui_pinned_env() {
-  local cmd=$1 subs=$2 plain lines line bare part found word alias="" rest
-  # "@" stands for a variable or a string: a safe character that no alias can
-  # contain, so `--client.env "$NET"` cannot read as a literal name.
-  local pinned="${SUI_CALL_START}--client\.env[[:blank:]]+([A-Za-z0-9_][A-Za-z0-9._-]*)([[:blank:]]|\$)"
-  plain=$(printf '%s\n' "$cmd" | join_continuations | shell_unquote)
-  grep -qF -- '--client.env' <<<"$plain" || return 1
-  lines=$(sui_client_lines "$cmd" "$subs")
-  [[ -n "$lines" ]] || return 2
-  while IFS= read -r line; do
-    bare=$(plain_sui_bare "$line" "$subs" @) || return 2
-    found=0
-    while IFS= read -r part; do
-      grep -qiE "$(sui_tx_regex "$subs")" <<<"$part" || continue
-      found=1
-      [[ "$part" =~ $pinned ]] || return 2
-      word=${BASH_REMATCH[3]}
-      if grep -qE -- '--client\.env.*--client\.env' <<<"$part"; then
-        return 2
-      fi
-      [[ -z "$alias" || "$alias" == "$word" ]] || return 2
-      alias=$word
-    done < <(tr ';&|' '\n\n\n' <<<"$bare")
-    [[ $found -eq 1 ]] || return 2
-  done <<<"$lines"
-  # A transaction spelled across the other lines is not covered by the pin.
-  rest=$(sui_client_lines "$cmd" "$subs" --rest)
-  if sui_client_runs "$rest" "$subs"; then
-    return 2
-  fi
-  printf '%s' "$alias"
-}
-
-# sui_only_pinned_calls <cmd> <subcommand-alternation>
+# sui_readable_env <cmd> <subcommand-alternation>
+# Can the whole command be read well enough to name the network it signs on?
 # True when every piece of every line (cut at ; & | after the reduction above) is
-# empty, `cd <word>`, or starts with `sui client --client.env <word>`, with nothing
-# in front of it: no VAR=value, no path, no other program. This is the whole of what
-# a subagent may sign with; listing what is harmful does not end.
-sui_only_pinned_calls() {
-  local joined bare pieces
-  local call="sui[[:blank:]]+client[[:blank:]]+--client\.env[[:blank:]]+[A-Za-z0-9_][A-Za-z0-9._-]*([[:blank:]].*)?"
+# empty, `cd <word>`, or a call of exactly this shape, with nothing in front:
+#   sui client [--client.env <alias>] <subcommand> <arguments...>
+# where <alias> and <subcommand> are literal words (never a variable or a string:
+# `"pub"lish` is not readable), and either no call has --client.env or all have the
+# same one. Prints that alias (nothing when the active env applies). This decides
+# only what the question says, never whether something runs unasked.
+sui_readable_env() {
+  local joined bare pieces calls others aliases first
+  # "@" stands for a variable or a string: a safe character that neither an alias
+  # nor a subcommand can contain.
+  local start="^[[:blank:]]*sui[[:blank:]]+client"
+  local pin="[[:blank:]]+--client\.env[[:blank:]]+"
+  local name="[A-Za-z0-9_][A-Za-z0-9._-]*"
+  local call="sui[[:blank:]]+client(${pin}${name})?[[:blank:]]+[a-z][a-z0-9-]*([[:blank:]].*)?"
   local chdir="cd[[:blank:]]+[${SAFE_CHARS}]+[[:blank:]]*"
   joined=$(printf '%s\n' "$1" | join_continuations)
   bare=$(plain_sui_bare "$joined" "$2" @) || return 1
-  # (Through a variable: in a pipeline, grep -q stopping early would fail the
-  # writer under pipefail and turn "found something else" into success.)
+  # (Variables, not pipelines: grep -q stopping early would fail the writer under
+  # pipefail and turn "found something else" into success.)
   pieces=$(tr ';&|' '\n\n\n' <<<"$bare")
-  ! grep -qvE "^[[:blank:]]*(${call}|${chdir})?\$" <<<"$pieces"
+  if grep -qvE "^[[:blank:]]*(${call}|${chdir})?\$" <<<"$pieces"; then
+    return 1
+  fi
+  calls=$(grep -E "${start}" <<<"$pieces") || return 1
+  # --client.env anywhere but directly after `sui client`
+  others=$(sed -E "s/${start}${pin}/ /" <<<"$calls")
+  if grep -qF -- '--client.env' <<<"$others"; then
+    return 1
+  fi
+  aliases=$(sed -E -n "s/${start}${pin}(${name})([[:blank:]].*)?\$/\1/p" <<<"$calls")
+  [[ -n "$aliases" ]] || return 0
+  [[ $(grep -c '' <<<"$aliases") -eq $(grep -c '' <<<"$calls") ]] || return 1
+  first=$(head -n 1 <<<"$aliases")
+  if grep -qvxF -- "$first" <<<"$aliases"; then
+    return 1
+  fi
+  printf '%s' "$first"
 }
 
 # sui_large_gas_budget <cmd>

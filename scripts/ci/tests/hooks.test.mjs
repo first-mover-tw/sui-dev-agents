@@ -33,7 +33,7 @@ const BASH = which("bash");
 
 // A PATH that holds exactly the named tools, so a test can take `jq` or `sui`
 // away without touching the machine.
-const TOOLS = ["cat", "grep", "sed", "tr", "cut", "dirname", "tail", "head", "jq"];
+const TOOLS = ["cat", "grep", "sed", "tr", "cut", "dirname", "tail", "head", "jq", "awk"];
 function toolbox(names, extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-toolbox-"));
   for (const n of names) {
@@ -880,7 +880,9 @@ test("every hook handles a 60 KB input in seconds, and still decides correctly",
   assertAsk(timed("tx long line", () => guard(longLine)), "200 KB single command");
   assertSilent(timed("gas long line", () => guard(longLine, { script: "gas-budget-guard.sh" })), "200 KB single command");
   const pinnedLong = `sui client --client.env testnet publish --json ${"x".repeat(100000)}`;
-  assertAsk(timed("pinned long line", () => guard(pinnedLong, { sub: true })), "100 KB pinned command");
+  const long = timed("pinned long line", () => guard(pinnedLong));
+  assertAsk(long, "100 KB pinned command");
+  assert.doesNotMatch(long.reason, /UNKNOWN/);
 
   const bigEdit = { ...edit("/nonexistent/notes.md"), tool_input: { file_path: "/nonexistent/notes.md", content: filler }, tool_response: { content: filler } };
   assertSilent(timed("jsonrpc-warn", () => run("jsonrpc-warn.sh", bigEdit)), "jsonrpc-warn on a large edit");
@@ -1054,23 +1056,25 @@ test("tx-approval-guard: an env name with other characters is not repeated in th
   assert.doesNotMatch(r.reason, /Approved\. Safe/);
   assert.match(r.reason, /^Network: \(chain 4c78adac\)$/m);
 });
-test("tx-approval-guard: a subagent signs only with a pinned env that is not mainnet", () => {
-  assertAsk(guard(PIN("testnet"), { sub: true }), "pinned testnet");
-  assertAsk(guard(PIN("local-fork"), { sub: true }), "pinned local-fork");
-  const unpinned = guard(PUB, { sub: true });
-  assertDeny(unpinned, "unpinned");
-  assert.match(unpinned.reason, /--client\.env/);
-  for (const [label, r] of [
-    ["pinned mainnet", guard(PIN("mainnet"), { sub: true })],
-    ["alias testnet on the mainnet chain", guard(PIN("testnet"), { sub: true, sui: { chains: { testnet: "35834a8a" } } })],
-    ["active mainnet", guard(PUB, { sub: true, sui: { active: "mainnet" } })],
-    ["node does not answer", guard(PIN("testnet"), { sub: true, sui: { hang: ["chain-identifier"] } })],
-    ["no such env", guard(PIN("nosuch"), { sub: true })],
-    ["sui missing", guard(PIN("testnet"), { sub: true, sui: null })],
+test("tx-approval-guard: a subagent does not sign, and nothing is looked up for it", () => {
+  for (const [label, c] of [
+    ["pinned testnet", PIN("testnet")],
+    ["pinned local-fork", PIN("local-fork")],
+    ["cd and pinned", `cd contracts && ${PIN("testnet")} --json > out.json`],
+    ["50 pinned lines", Array(50).fill(PIN("testnet")).join("\n")],
+    ["unpinned", PUB],
+    ["pinned mainnet", PIN("mainnet")],
+    ["large budget", "sui client publish --gas-budget 99999999999"],
+    ["too many calls", Array(60).fill(PIN("testnet")).join("\n")],
+    ["over the byte cap", "echo " + "x".repeat(200000)],
   ]) {
+    const r = guard(c, { sub: true });
     assertDeny(r, label);
+    assert.match(r.reason, /--dry-run/, label);
     assert.match(r.reason, /main conversation/, label);
+    assert.deepEqual(r.calls, [], label);
   }
+  assertDeny(guard(PIN("testnet"), { sub: true, sui: null }), "sui missing");
 });
 test("tx-approval-guard: anything that can change the network between the check and the signature is unknown", () => {
   for (const c of [
@@ -1087,40 +1091,76 @@ test("tx-approval-guard: anything that can change the network between the check 
     assertDeny(guard(c, { sub: true }), c);
   }
 });
-test("tx-approval-guard: a pin counts only when it covers every transaction, literally", () => {
+test("tx-approval-guard: a network is named only for a command that can be read as a whole", () => {
+  const plain = /^NETWORK UNKNOWN: the command is not written plainly enough to be sure which network it signs on\./;
+  const P = PIN("testnet");
+  const S = "sui client --client.env testnet publish";
   for (const c of [
-    PIN("testnet") + " && " + PUB,
-    PIN("testnet") + "; " + PIN("mainnet"),
-    PIN("testnet") + "\n" + PUB,
-    PIN("testnet") + "\nsui client $(\n) publish",
-    PIN("testnet") + ' ; bash -c "sui client publish"',
+    `${S}; sui client --client.env mainnet "pub"lish`,
+    `${S}; sui client --client.env mainnet 'pub'lish`,
+    `${S}; sui client --client.env mainnet pub"lish"`,
+    `${S}; sui client --client.env mainnet $X`,
+    // the same env throughout: only the unreadable subcommand is left to notice
+    `${S}; sui client --client.env testnet "pub"lish`,
+    `${S}; sui client --client.env testnet $X`,
+    'sui client publish; sui client $_',
+    `${S}; sui client --client.env mainnet p\\ublish`,
+    `${S}; sui client --client.env mainnet pub*`,
+    `${S}; sui client publish`,
+    "sui client publish | tee log",
+    "FOO=1 sui client publish",
+    "echo start && sui client publish",
+    `${P} && ${PUB}`,
+    `${P}; ${PIN("mainnet")}`,
+    `${P}\n${PUB}`,
+    `${P}\nsui client $(\n) publish`,
+    `${P} ; bash -c "sui client publish"`,
+    `${S}; sui client gas`,
     "sui client --client.env testnet --client.env mainnet publish",
+    "sui client --client.env testnet publish --client.env mainnet",
     "sui client --client.env=testnet publish",
     "sui client --client.env $NET publish",
     "sui client --client.env test${X} publish",
     "sui client --client.env 'testnet' publish",
     'sui client --client.env testnet"x" publish',
-    "echo --client.env testnet; " + PUB,
+    `echo --client.env testnet; ${PUB}`,
     "sui client --json --client.env testnet publish",
     "sudo sui client --client.env testnet publish",
-    PIN("testnet") + " # note",
-    // conservative denials: nothing here changes the env, but the grammar does not read a
-    // quoted string that mentions sui, or a comment
+    "/tmp/x/sui client publish",
+    `read HOME <<< /tmp/x; ${S}`,
+    `printf -v HOME /tmp/x; ${S}`,
+    `for HOME in /tmp/x; do ${S}; done`,
+    `unset HOME; ${S}`,
+    `cd a b && ${S}`,
+    `${S} $(cat args)`,
+    `${P} # note`,
+    `x="a\n"; ${S}`,
+    // conservative: nothing here changes the env, but a quoted string mentions sui
     "sui client --client.env testnet call --package 0x2 --module m --function f --type-args '0x2::sui::SUI'",
-    "sui client --client.env testnet publish # ship it",
   ]) {
-    const r = guard(c, { sub: true });
-    assertDeny(r, c);
-    assert.match(r.reason, /^NETWORK UNKNOWN.*not written plainly enough to read --client\.env from it \(quotes around sui words, comments, substitutions, or different envs\)/, c);
+    const r = guard(c);
+    assertAsk(r, c);
+    assert.match(r.reason, plain, c);
   }
   for (const c of [
+    PUB,
+    P,
+    `cd contracts && ${P} --json > out.json`,
+    'sui client call --package 0x2 --module m --function f --args "hello world"',
     "cd pkg && sui client --client.env testnet publish --json > out.json 2>&1",
-    PIN("testnet") + " ; " + PIN("testnet") + "\n" + PIN("testnet"),
+    `${P} ; ${P}\n${P}`,
+    `cd "$HOME"/pkg\n${P} 2>&1;`,
     "sui client --client.env testnet \\\n  publish \"./my pkg\"",
-  ]) assertAsk(guard(c, { sub: true }), c);
+    `${S} --dry-run; sui client --client.env testnet gas; ${S}`,
+  ]) {
+    const r = guard(c);
+    assertAsk(r, c);
+    assert.match(r.reason, /^Network: testnet \(chain 4c78adac\)/, c);
+  }
+  assert.match(guard(PIN("mainnet")).reason, /^MAINNET/);
 });
 test("tx-approval-guard: every lookup for a pinned command is made on the pinned env", () => {
-  const r = guard(PIN("local-fork"), { sub: true });
+  const r = guard(PIN("local-fork"));
   assert.deepEqual(r.calls, [
     "n|client --client.env local-fork chain-identifier",
     "n|client --client.env local-fork active-address",
@@ -1179,7 +1219,8 @@ test("tx-approval-guard: a command that can change the config or env is unknown,
     assertDeny(guard(c, { sub: true }), c);
   }
   // names that only contain HOME are not HOME
-  for (const c of [`JAVA_HOME=/opt/java ${P}`, `cd "$HOME"/pkg && ${P}`]) assert.doesNotMatch(guard(c).reason, /UNKNOWN/, c);
+  assert.doesNotMatch(guard(`JAVA_HOME=/opt/java ${P}`).reason, /sets HOME/);
+  assert.doesNotMatch(guard(`cd "$HOME"/pkg && ${P}`).reason, /UNKNOWN/);
   const dot = guard(`cp other.yaml ~/.sui/x.yaml && ${P}`);
   assert.match(dot.reason, home, ".sui/");
 });
@@ -1207,42 +1248,10 @@ test("tx-approval-guard: a command too large to read line by line is unknown, in
     assert.match(main.reason, why, label);
     assertDeny(timed(label, c, { sub: true }), label);
   }
-  assertAsk(timed("50 lines", many(50), { sub: true }), "50 lines");
+  const fifty = timed("50 lines", many(50));
+  assertAsk(fifty, "50 lines");
+  assert.doesNotMatch(fifty.reason, /UNKNOWN/, "50 lines");
   assertSilent(timed("gas guard", many(1500), { script: "gas-budget-guard.sh" }), "gas guard");
-});
-test("tx-approval-guard: a subagent gets a question only for cd and pinned sui client calls", () => {
-  const P = PIN("testnet");
-  for (const c of [
-    P,
-    `cd contracts && ${P} --json > out.json`,
-    `cd "$HOME"/pkg\n${P} 2>&1;`,
-    `${P} && ${P}`,
-  ]) assertAsk(guard(c, { sub: true }), c);
-  const S = "sui client --client.env testnet publish";
-  for (const c of [
-    `read HOME <<< /tmp/x; ${S}`,
-    `printf -v HOME /tmp/x; ${S}`,
-    `for HOME in /tmp/x; do ${S}; done`,
-    `unset HOME; ${S}`,
-    `env -u HOME ${S}`,
-    `declare X; ${S}`,
-    `FOO=1 ${S}`,
-    `/tmp/x/sui client --client.env testnet publish`,
-    `${S} | tee log`,
-    `echo start && ${S}`,
-    `echo start\n${S}`,
-    `${S}\nrm -r build`,
-    `cd a b && ${S}`,
-    `${S} $(cat args)`,
-    `${S} # note`,
-    `x="a\n"; ${S}`,
-  ]) {
-    const r = guard(c, { sub: true });
-    assertDeny(r, c);
-    assert.match(r.reason, /may consist only of 'cd <dir>' and 'sui client --client\.env <alias>/, c);
-    assert.match(r.reason, /separate commands/, c);
-    assertAsk(guard(c), c);
-  }
 });
 test("tx-approval-guard: a command over the byte cap is unknown without being parsed or looked up", () => {
   const timed = (label, c, opts) => {
@@ -1257,6 +1266,8 @@ test("tx-approval-guard: a command over the byte cap is unknown without being pa
     ["pinned lines and switch", "echo switch\n" + fill("sui client --client.env testnet publish\n")],
     ["continuation lines", "sui client publish " + fill("x \\\n")],
     ["upper case", "SUI client publish " + fill("y")],
+    ["spelled with a backslash", "s\\ui client publish " + fill("y")],
+    ["no sui at all", "echo " + fill("y")],
     // the gas guard would ask about this one if it parsed it: one call, one question
     ["a simulation with a large budget", "sui client publish --dry-run --gas-budget 99999999999 --args " + fill("y")],
   ]) {
@@ -1269,9 +1280,36 @@ test("tx-approval-guard: a command over the byte cap is unknown without being pa
     assert.deepEqual(sub.calls, [], label);
     assertSilent(timed(label, c, { script: "gas-budget-guard.sh" }), `gas guard, ${label}`);
   }
-  assertSilent(timed("no sui", fill("echo hello \\\n"), { sub: true }), "no sui");
 });
 test("tx-approval-guard: a command already too large to read is not searched again for env changes", () => {
   const c = Array(60).fill(PIN("testnet")).join("\n") + "\nsui client switch --env mainnet";
   assert.match(guard(c).reason, /^NETWORK UNKNOWN: too many sui client calls/);
+});
+test("tx-approval-guard: many continued lines just under the byte cap are read in time", () => {
+  for (const unit of ["x \\\n", "x\\\n"]) {
+    const head = "sui client publish ";
+    const c = head + unit.repeat(Math.floor((131000 - head.length) / unit.length));
+    const t = Date.now();
+    const r = guard(c);
+    assertAsk(r, JSON.stringify(unit));
+    assert.ok(Date.now() - t < 5000, `${JSON.stringify(unit)}: ${Date.now() - t} ms`);
+  }
+});
+// Far past the byte cap on purpose: a quadratic join only shows there (with LC_ALL=C
+// the old sed loop took a fraction of a second at the cap, but 10 s or more here).
+test("join_continuations takes time in proportion to its input", () => {
+  const n = 400000;
+  const t = Date.now();
+  const r = lib("join_continuations | wc -c", { input: "x \\\n".repeat(n) + "end\n" });
+  assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`);
+  assert.equal(Number(r.stdout), 2 * n + 4);
+});
+test("join_continuations joins exactly the lines the shell continues", () => {
+  const join = (text) => lib('join_continuations', { input: text }).stdout;
+  assert.equal(join("pub\\\nlish a\\\n\\\nb\nc\n"), "publish ab\nc\n");
+  assert.equal(join("a\\\\\nb\n"), "a\\b\n");
+  assert.equal(join("last\\\n"), "last\\\n", "nothing to join the last line to");
+  assert.equal(join("no newline").replace(/\n$/, ""), "no newline");
+  assert.equal(join(""), "");
+  assert.equal(join("x".repeat(20000) + "\\\ny\n"), "x".repeat(20000) + "y\n");
 });
