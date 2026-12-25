@@ -44,6 +44,8 @@ jobs:
         run: node --test scripts/ci/tests/mcp-bundle.test.mjs
       - name: MCP server bundle matches its source
         run: bash scripts/ci/check-mcp-bundle.sh
+      - name: MCP wallet tools verify the network and sign only what was simulated
+        run: node --test mcp-server/scripts/wallet-guard.test.mjs
 
   type-check-snippets:
     runs-on: ubuntu-latest
