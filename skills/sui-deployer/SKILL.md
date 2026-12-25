@@ -98,7 +98,25 @@ sui client upgrade --gas-budget 2000000000 --upgrade-capability <UPGRADE_CAP_ID>
 - Use `sui client object <CAP_ID>` to verify cap ownership
 - Since P135, `sui::package::original_package_id(&cap)` returns the first-version package ID — use it to cross-check your records against the cap
 
-**Signing elsewhere (multisig, offline key):** build with `sui client publish` / `upgrade` `--serialize-unsigned-transaction`, sign, then submit with `sui client execute-signed-tx --tx-bytes … --signatures …`. This path does **not** update `Published.toml`: the CLI writes publication data only inside `publish` / `upgrade` after they execute (`crates/sui/src/client_commands.rs:4266,4413`; `execute-signed-tx` only submits, `:1796-1821` @ `mainnet-v1.86.1`). Record the package ID, version and UpgradeCap ID yourself.
+**Signing elsewhere (multisig, offline key):** name the signing address with `--sender`. Without it (or a `--gas` coin it owns) the CLI builds the transaction for the **active** address (`crates/sui-sdk/src/wallet_context.rs:292-295`, `crates/sui/src/client_commands.rs:4204-4205,4289-4290` @ `mainnet-v1.86.1`), and signatures from the multisig or offline key are then rejected. The `--sender` address must hold the gas and, for an upgrade, own the UpgradeCap.
+
+```bash
+# 1. Build the unsigned bytes (prints <TX_BYTES>). <COIN_ID>: a SUI coin owned by the sender.
+sui client publish --sender <MULTISIG_OR_OFFLINE_ADDRESS> --gas <COIN_ID> \
+  --gas-budget 2000000000 --serialize-unsigned-transaction
+sui client upgrade --sender <MULTISIG_OR_OFFLINE_ADDRESS> --gas <COIN_ID> \
+  --upgrade-capability <UPGRADE_CAP_ID> --gas-budget 2000000000 --serialize-unsigned-transaction
+
+# 2. Sign elsewhere. Offline key: `sui keytool sign --address <ADDRESS> --data <TX_BYTES>`.
+#    Multisig: each member signs, then `sui keytool multi-sig-combine-partial-sig` returns one signature.
+
+# 3. Submit
+sui client execute-signed-tx --tx-bytes <TX_BYTES> --signatures <SIGNATURE>
+```
+
+- **Keep `--gas` if signing takes long.** With an explicit coin the CLI sets no expiration. When the full node selects gas instead, the bytes it returns can expire after the next epoch (`client_commands.rs:3771-3776`, `crates/sui-rpc-api/src/grpc/v2/transaction_execution_service/simulate/mod.rs:569-593`). Do not spend that coin elsewhere before submitting.
+- On publish the new UpgradeCap goes to the `--sender` address (`crates/sui-transaction-builder/src/lib.rs:499-500`).
+- This path does **not** update `Published.toml`: the CLI writes publication data only inside `publish` / `upgrade` after they execute (`client_commands.rs:4266,4413`; `execute-signed-tx` only submits, `:1796-1821`). Record the package ID, version and UpgradeCap ID yourself, and enter them under `[published.<env>]` (`chain-id`, `published-at`, `original-id`, `version`, `upgrade-capability`) before the next upgrade, which fails without a published ID (`client_commands.rs:4351-4353`); update `published-at` and `version` after each upgrade.
 
 ## Post-Deployment Checklist
 
