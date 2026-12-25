@@ -17,6 +17,7 @@ Run any of them locally before pushing:
 bash scripts/ci/check-skill-consistency.sh   # SKILL_CONSISTENCY_ROOT=<dir> scans <dir>/skills + <dir>/rules
 node --test scripts/ci/tests/check-skill-consistency.test.mjs
 node --test scripts/ci/tests/hooks.test.mjs  # plugin hooks in scripts/hooks, fed stdin JSON; needs jq
+node --test scripts/ci/tests/protocol-version-check.test.mjs  # scripts/protocol-version-check.sh against stub curl/sui; no network
 node --test scripts/ci/tests/mcp-bundle.test.mjs  # the shipped MCP server starts alone in an empty directory
 bash scripts/ci/check-mcp-bundle.sh          # npm ci + tsc + rebuild; mcp-server/bundle must match its source
 bash scripts/ci/check-snippets.sh

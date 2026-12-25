@@ -7,9 +7,9 @@ echo ""
 # Run fast mode first
 ./check-fast.sh || exit 1
 
-# Check 3: Move analyzer
-echo "3️⃣ Running Move analyzer..."
-sui move analyze || echo "⚠️  Analyzer warnings"
+# Check 3: Move linter
+echo "3️⃣ Running Move linter..."
+sui move lint || echo "⚠️  Lint warnings"
 echo ""
 
 # Check 4: Basic security patterns
