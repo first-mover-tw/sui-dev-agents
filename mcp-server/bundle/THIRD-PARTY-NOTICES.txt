@@ -35,11 +35,11 @@ SOFTWARE.
 @mysten/bcs@2.1.4
 Licence: Apache-2.0
 ------------------------------------------------------------------------------
-This package ships no licence file. It declares Apache-2.0; the text of that licence is reproduced under @mysten/sui@3.1.1 in this file.
+This package ships no licence file. It declares Apache-2.0; the text of that licence is reproduced under @mysten/sui@3.2.0 in this file.
 Source: https://github.com/MystenLabs/ts-sdks
 
 ------------------------------------------------------------------------------
-@mysten/sui@3.1.1
+@mysten/sui@3.2.0
 Licence: Apache-2.0
 ------------------------------------------------------------------------------
                                  Apache License
@@ -248,7 +248,7 @@ Licence: Apache-2.0
 @mysten/utils@0.4.2
 Licence: Apache-2.0
 ------------------------------------------------------------------------------
-This package ships no licence file. It declares Apache-2.0; the text of that licence is reproduced under @mysten/sui@3.1.1 in this file.
+This package ships no licence file. It declares Apache-2.0; the text of that licence is reproduced under @mysten/sui@3.2.0 in this file.
 Source: https://github.com/MystenLabs/ts-sdks
 
 Copyright notices from the top of source files in this package:

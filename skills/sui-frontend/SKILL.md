@@ -7,7 +7,7 @@ description: Sui frontend dApp development with @mysten/dapp-kit-react (React) a
 
 ## SDK Versions
 
-Targets: `@mysten/sui` 3.1.1 (^3.1.1), `@mysten/dapp-kit-react` 3.0.4 (^3.0.4), `@mysten/dapp-kit-core` 2.0.4 (^2.0.4). Tested: 2026-12-05.
+Targets: `@mysten/sui` 3.2.0 (^3.2.0), `@mysten/dapp-kit-react` 3.0.6 (^3.0.6), `@mysten/dapp-kit-core` 2.0.6 (^2.0.6). Tested: 2026-12-25.
 
 **Compatibility notes:** Before installing, run `npm ls @mysten/sui` — if you already have `@mysten/sui@1.x` from `seal`, `walrus`, or legacy `@mysten/dapp-kit`, do not add a 3.x package on top. Remediation: either upgrade those peers to versions compatible with sui 3.x, or stay fully on the 1.x line — don't mix. UI components moved to `@mysten/dapp-kit-react/ui` in 2.x — importing `ConnectButton` from the package root will fail with "is not exported".
 
