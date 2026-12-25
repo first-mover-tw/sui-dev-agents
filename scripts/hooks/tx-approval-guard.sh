@@ -17,11 +17,19 @@ set -euo pipefail
 #   - it also runs `sui client switch`, `new-env` or `remove-env`, pinned or not;
 #   - a --client.env that cannot be read: not a plain call, quotes around sui words, a
 #     comment, a substitution, different envs, or a signing line without it;
+#   - the command names .sui/;
 #   - too many sui client calls to read in time (see sui_too_large_to_read).
-# With --sender in the command the active address is not shown as the signer.
+# These are best effort: there are more ways to redirect sui than can be listed. With
+# --sender in the command the prompt says the signer may differ from the one shown.
 #
-# A subagent (agent_id in the hook input) may sign only with a pinned env on a network
-# that is neither mainnet nor unknown; otherwise the call is denied.
+# A subagent (agent_id in the hook input) gets a question only when the network is neither
+# mainnet nor unknown, the env is pinned, and the command is nothing but `cd <dir>` and
+# `sui client --client.env <alias> ...` calls (see sui_only_pinned_calls). Anything else
+# is denied. The main conversation is always asked.
+#
+# Cost bounds, because a hook that times out lets the command run: a command over
+# SUI_MAX_COMMAND_BYTES that mentions sui is treated as unknown without being parsed or
+# looked up, and one with too many calls is not run through the grammar.
 #
 # Limit of an unpinned command: the active env is read now and used by sui later. Anything
 # that switches it in between (another session, another terminal) changes where the
@@ -54,9 +62,21 @@ decide() {
   fi
 }
 
+SUBAGENT_SHAPE="A subagent's signing command may consist only of 'cd <dir>' and 'sui client --client.env <alias> ...' calls; run other steps as separate commands."
+
+# A command too large to parse that mentions sui. Nothing is looked up.
+check_oversized() {
+  local reason="NETWORK UNKNOWN: the command is too large to read. Treat it as mainnet; it may sign a transaction with the CLI's active key."
+  if [[ -n "$agent" ]]; then
+    decide deny "${reason} A subagent may not sign on a network that cannot be confirmed. Report back and let the main conversation run it, where the user is asked. ${SUBAGENT_SHAPE}"
+  else
+    decide ask "${reason} Approve only if running it is intended."
+  fi
+}
+
 # A `sui client` command that signs. Sets no output of its own.
 check_signing() {
-  local alias="" pin=0 large=0 plain reason shown
+  local alias="" pin=0 large=0 plain reason shown shape=""
 
   if sui_too_large_to_read "$cmd" "$SUI_TX_SUBCOMMANDS"; then
     large=1 pin=2
@@ -78,10 +98,10 @@ check_signing() {
   # (The last cause found is the one named. $plain is lower case.)
   plain=$(printf '%s\n' "$cmd" | join_continuations | shell_unquote)
   # (The word test first: searching a long command for the full form is slow.)
-  if grep -qE 'switch|new-env|remove-env' <<<"$plain" && sui_client_runs "$cmd" 'switch|new-env|remove-env'; then
+  if [[ $large -eq 0 ]] && grep -qE 'switch|new-env|remove-env' <<<"$plain" && sui_client_runs "$cmd" 'switch|new-env|remove-env'; then
     net_mark_unknown "the command also changes sui environments or the active address"
   fi
-  if grep -qE '(^|[[:space:];&|(`])home\+?=|sui_config|client\.yaml' <<<"$plain"; then
+  if grep -qE '(^|[[:space:];&|(`])home\+?=|sui_config|client\.yaml|\.sui/' <<<"$plain"; then
     net_mark_unknown "the command sets HOME or names the sui config files"
   fi
   if grep -qE -- '--client\.config|sui_config_dir' <<<"$plain"; then
@@ -101,10 +121,11 @@ check_signing() {
     fi
     reason+="Network: ${shown}(chain ${NET_CHAIN})"$'\n'
   fi
-  if grep -qF -- '--sender' <<<"$plain"; then
-    reason+="Signer: named by --sender in the command (not checked)"$'\n'
-  elif [[ -n "$NET_SIGNER" ]]; then
+  if [[ -n "$NET_SIGNER" ]]; then
     reason+="Signer: ${NET_SIGNER}"$'\n'
+  fi
+  if grep -qF -- '--sender' <<<"$plain"; then
+    reason+="--sender appears in the command and may name a different sender."$'\n'
   fi
   reason+="This sui client command signs and submits a transaction with the CLI's active key."
   if sui_large_gas_budget "$cmd"; then
@@ -112,12 +133,19 @@ check_signing() {
   fi
 
   if [[ -n "$agent" ]]; then
+    if [[ $large -eq 0 ]] && ! sui_only_pinned_calls "$cmd" "$SUI_TX_SUBCOMMANDS"; then
+      shape=" $SUBAGENT_SHAPE"
+    fi
     if [[ "$NET_CLASS" != open ]]; then
-      decide deny "${reason} A subagent may not sign on mainnet or on a network that cannot be confirmed. Report back and let the main conversation run it, where the user is asked."
+      decide deny "${reason} A subagent may not sign on mainnet or on a network that cannot be confirmed. Report back and let the main conversation run it, where the user is asked.${shape}"
       return 0
     fi
     if [[ $pin -ne 0 ]]; then
-      decide deny "${reason} A subagent may sign only when the command names its env: put --client.env <alias> directly after 'sui client', on every transaction."
+      decide deny "${reason} A subagent may sign only when the command names its env: put --client.env <alias> directly after 'sui client', on every transaction.${shape}"
+      return 0
+    fi
+    if [[ -n "$shape" ]]; then
+      decide deny "${reason}${shape}"
       return 0
     fi
   elif [[ $pin -ne 0 ]]; then
@@ -131,7 +159,12 @@ cmd=$(hook_field '.tool_input.command') || exit 1
 [[ -n "$cmd" ]] || exit 0
 agent=$(hook_field '.agent_id') || exit 1
 
-if sui_tx_needs_decision "$cmd" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS"; then
+# (The size comes first: nothing else may run on a command over it.)
+if ((${#cmd} > SUI_MAX_COMMAND_BYTES)); then
+  if grep -qiF sui <<<"$cmd"; then
+    check_oversized
+  fi
+elif sui_tx_needs_decision "$cmd" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS"; then
   check_signing
 fi
 

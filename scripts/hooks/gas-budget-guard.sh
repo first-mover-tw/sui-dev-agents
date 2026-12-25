@@ -21,6 +21,8 @@ set -euo pipefail
 
 cmd=$(hook_input_field '.tool_input.command') || exit 1
 [[ -n "$cmd" ]] || exit 0
+# Too large to read in time: tx-approval-guard.sh answers for it without parsing.
+((${#cmd} <= SUI_MAX_COMMAND_BYTES)) || exit 0
 
 if sui_tx_needs_decision "$cmd" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS"; then
   exit 0
