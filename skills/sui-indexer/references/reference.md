@@ -35,7 +35,7 @@
 
 
 > Framework: `sui-indexer-alt-framework` from MystenLabs/sui repository
-> Aligned with: Protocol 127 (shipped testnet v1.74.0; mainnet is now v1.85.2 / P144)
+> Aligned with: Protocol 127 (shipped testnet v1.74.0; mainnet is now v1.86.1 / P147)
 
 ## Contents
 - [Type Definitions](#type-definitions)

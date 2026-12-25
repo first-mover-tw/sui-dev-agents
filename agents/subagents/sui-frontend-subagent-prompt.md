@@ -4,7 +4,7 @@ Execute the **sui-frontend** skill to build TypeScript frontend.
 
 ## Platform Version
 
-SDK: `@mysten/sui` (not `@mysten/sui.js`), `Transaction` (not `TransactionBlock`). v2 (introduced with Protocol 124; baseline is now Protocol 144):
+SDK: `@mysten/sui` (not `@mysten/sui.js`), `Transaction` (not `TransactionBlock`). v2 (introduced with Protocol 124; baseline is now Protocol 147):
 - **dApp Kit v3:** `@mysten/dapp-kit-react` 3.x (React) / `@mysten/dapp-kit-core` 2.x (Vue/Svelte/vanilla). `@mysten/dapp-kit` is **deprecated**.
 - **Setup:** `createDAppKit()` factory + `DAppKitProvider` (replaces three-provider pattern).
 - **Client:** `SuiGrpcClient` from `@mysten/sui/grpc` (not `SuiClient` from `@mysten/sui/client`). Methods under `client.core.*`. `options` → `include`.

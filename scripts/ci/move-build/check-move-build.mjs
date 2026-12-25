@@ -6,7 +6,7 @@
 // answers "does `sui::coin::split` exist?"; this one answers "does this block actually compile?"
 // — arity, types, ability constraints, unused values without `drop`. The two are complementary
 // and deliberately separate: the symbol gate covers all 142 blocks including fragments, this one
-// only the 16 that declare a `module`, because a fragment has nothing for the compiler to chew.
+// only the 17 that declare a `module`, because a fragment has nothing for the compiler to chew.
 //
 // Selection: a block is compiled iff, after comments and string literals are blanked out, it
 // declares `module <addr>::<name>` (either `;` or `{ … }` form). Everything else is a fragment
@@ -409,8 +409,8 @@ if (regressions.length) {
 // No headroom, for the same reason the baseline cap has none: two module blocks silently
 // dropping out of selection is precisely what this floor exists to catch, and a floor with slack
 // cannot see them go.
-const MIN_UNITS_ARG = numArg('--min-units', 16)
-const MIN_UNITS = IS_SELF ? 16 : MIN_UNITS_ARG
+const MIN_UNITS_ARG = numArg('--min-units', 17)
+const MIN_UNITS = IS_SELF ? 17 : MIN_UNITS_ARG
 
 // The passing floor is expressed as a cap on the BASELINE, not an absolute count of passes. An
 // absolute floor only holds while the corpus size is frozen: add five new passing blocks and

@@ -118,7 +118,15 @@ Testnet/Devnet tokens are free and have no value.
 
 ## Coin management
 
-"Cannot find gas coin for signer address" or many tiny coins but none big enough for gas → merge with `sui client ptb`:
+"Cannot find gas coin for signer address" → first see where the SUI is:
+
+```bash
+sui client balance --with-coins   # each coin's object ID and balance, plus the address balance
+```
+
+- SUI may sit in the **address balance** (faucet payouts do) rather than in a coin. When the CLI leaves gas selection to the full node, the node pays from the address balance if the transaction never touches the gas coin and that balance covers the budget (`crates/sui/src/client_commands.rs:3636-3670` @ `mainnet-v1.86.1`).
+- If your only coin is also an input of the PTB, use `gas` for that input (`--split-coins gas "[1000]"`) instead of its object ID.
+- Many tiny coins but none big enough for gas → merge with `sui client ptb`:
 
 ```bash
 # Merge one coin into another
