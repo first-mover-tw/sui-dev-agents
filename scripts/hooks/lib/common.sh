@@ -67,11 +67,12 @@ hook_field() {
 }
 
 # one_line [max]
-# Filter: control characters and newlines become spaces, output cut to max bytes
-# (default 200). For text the model supplied, before it goes into hook output.
+# Filter: every byte that is not printable ASCII (control characters, newlines, each
+# byte of anything non-ASCII) becomes a space, output cut to max bytes (default 200).
+# For text the model supplied, before it goes into hook output.
 # (The trailing cat drains the pipe: no SIGPIPE upstream under pipefail.)
 one_line() {
-  tr '[:cntrl:]' ' ' | { head -c "${1:-200}"; cat >/dev/null; }
+  tr -c ' -~' ' ' | { head -c "${1:-200}"; cat >/dev/null; }
 }
 
 # shell_unquote
@@ -165,6 +166,27 @@ sui_client_lines() {
 # specially. (The hyphen is last so the set can sit inside a bracket.)
 SAFE_CHARS='A-Za-z0-9_@%+=:,./~-'
 
+# The start of a plain `sui client` call: optional VAR=value words, then sui itself.
+SUI_CALL_START="^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]+)*([${SAFE_CHARS}]*/)?sui[[:blank:]]+client[[:blank:]]+"
+
+# plain_sui_bare <line> <subcommand-alternation> <mark>
+# Steps 1-4 of the grammar below: prints the line with variables and simple
+# strings replaced by <mark> and simple redirections removed. Returns 1 when the
+# line is not made only of things that can be read exactly.
+plain_sui_bare() {
+  local line=$1 subs=$2 mark=$3 bare
+  if grep -qiE "[\"'][^\"']*(sui|client|${subs})[^\"']*[\"']" <<<"$line"; then
+    return 1
+  fi
+  bare=$(printf '%s\n' "$line" | sed -E \
+    -e 's/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/'"${mark}"'/g' \
+    -e "s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/${mark}/g" \
+    -e 's/[[:blank:]][0-9]*>&[0-9]+([[:blank:];&|]|$)/ \1/g' \
+    -e "s/[[:blank:]][0-9]*>>?[[:blank:]]*[${SAFE_CHARS}]+/ /g")
+  grep -qE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare" || return 1
+  printf '%s\n' "$bare"
+}
+
 # plain_sui_calls_have_flag <line> <flag-alternation> <subcommand-alternation>
 # True only when every `sui client <subcommand>` on the line is a plain call
 # that carries one of the flags. Used to let simulations (--dry-run and
@@ -196,19 +218,11 @@ SAFE_CHARS='A-Za-z0-9_@%+=:,./~-'
 #      something replaced in step 2.
 plain_sui_calls_have_flag() {
   local line=$1 flags=$2 subs=$3 bare part found=0
-  if grep -qiE "[\"'][^\"']*(sui|client|${subs})[^\"']*[\"']" <<<"$line"; then
-    return 1
-  fi
-  bare=$(printf '%s\n' "$line" | sed -E \
-    -e 's/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/_/g' \
-    -e "s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/_/g" \
-    -e 's/[[:blank:]][0-9]*>&[0-9]+([[:blank:];&|]|$)/ \1/g' \
-    -e "s/[[:blank:]][0-9]*>>?[[:blank:]]*[${SAFE_CHARS}]+/ /g")
-  grep -qE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare" || return 1
+  bare=$(plain_sui_bare "$line" "$subs" _) || return 1
   while IFS= read -r part; do
     grep -qiE "$(sui_tx_regex "$subs")" <<<"$part" || continue
     found=1
-    grep -qE "^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]+)*([${SAFE_CHARS}]*/)?sui[[:blank:]]+client[[:blank:]]" <<<"$part" || return 1
+    grep -qE "${SUI_CALL_START}" <<<"$part" || return 1
     part=$(sed -E 's/(^|[[:blank:]])--(publish|upgrade)[[:blank:]]+[^[:blank:]]+/ /g' <<<"$part")
     if grep -qE '(^|[[:blank:]])--([[:blank:]]|$)' <<<"$part"; then
       return 1
@@ -216,6 +230,82 @@ plain_sui_calls_have_flag() {
     grep -qE "(^|[[:blank:]])(${flags})([[:blank:]]|\$)" <<<"$part" || return 1
   done < <(tr ';&|' '\n\n\n' <<<"$bare")
   [[ $found -eq 1 ]]
+}
+
+# Every `sui client` subcommand that signs or broadcasts (sui 1.85.2), and the
+# flags that make such a command a simulation (or help).
+SUI_TX_SUBCOMMANDS='publish|upgrade|call|ptb|transfer|transfer-sui|pay|pay-sui|pay-all-sui|send-funds|merge-coin|split-coin|party-transfer|serialized-tx|serialized-tx-kind|execute-signed-tx|execute-combined-signed-tx|test-publish|test-upgrade'
+SUI_SIMULATION_FLAGS='--dry-run|--dev-inspect|--preview|--serialize-unsigned-transaction|--help|-h'
+
+# sui_tx_needs_decision <cmd> <subcommand-alternation> <simulation-flags>
+# True when the command signs and is not wholly a whitelisted simulation.
+sui_tx_needs_decision() {
+  local cmd=$1 subs=$2 flags=$3 lines line rest
+  sui_client_runs "$cmd" "$subs" || return 1
+
+  # The words only come together across lines (a newline inside a substitution or
+  # a quoted string): not something to read flags from.
+  lines=$(sui_client_lines "$cmd" "$subs")
+  [[ -n "$lines" ]] || return 0
+
+  while IFS= read -r line; do
+    plain_sui_calls_have_flag "$line" "$flags" "$subs" || return 0
+  done <<<"$lines"
+
+  # Every line that is a transaction on its own is a simulation. The rest of the
+  # command must not spell another one across lines next to them
+  # (`sui client publish --dry-run` on one line, `sui client $(<newline>) call` below).
+  rest=$(sui_client_lines "$cmd" "$subs" --rest)
+  sui_client_runs "$rest" "$subs"
+}
+
+# sui_pinned_env <cmd> <subcommand-alternation>
+# Which env does the command itself name for its transactions?
+#   0, alias printed: every signing line is a plain call with exactly one
+#      `--client.env <literal word>` directly after `sui client`, all the same.
+#   1: `--client.env` appears nowhere in the command (the active env applies).
+#   2: anything else.
+sui_pinned_env() {
+  local cmd=$1 subs=$2 plain lines line bare part found word alias="" rest
+  # "@" stands for a variable or a string: a safe character that no alias can
+  # contain, so `--client.env "$NET"` cannot read as a literal name.
+  local pinned="${SUI_CALL_START}--client\.env[[:blank:]]+([A-Za-z0-9_][A-Za-z0-9._-]*)([[:blank:]]|\$)"
+  plain=$(printf '%s\n' "$cmd" | join_continuations | shell_unquote)
+  grep -qF -- '--client.env' <<<"$plain" || return 1
+  lines=$(sui_client_lines "$cmd" "$subs")
+  [[ -n "$lines" ]] || return 2
+  while IFS= read -r line; do
+    bare=$(plain_sui_bare "$line" "$subs" @) || return 2
+    found=0
+    while IFS= read -r part; do
+      grep -qiE "$(sui_tx_regex "$subs")" <<<"$part" || continue
+      found=1
+      [[ "$part" =~ $pinned ]] || return 2
+      word=${BASH_REMATCH[3]}
+      if grep -qE -- '--client\.env.*--client\.env' <<<"$part"; then
+        return 2
+      fi
+      [[ -z "$alias" || "$alias" == "$word" ]] || return 2
+      alias=$word
+    done < <(tr ';&|' '\n\n\n' <<<"$bare")
+    [[ $found -eq 1 ]] || return 2
+  done <<<"$lines"
+  # A transaction spelled across the other lines is not covered by the pin.
+  rest=$(sui_client_lines "$cmd" "$subs" --rest)
+  if sui_client_runs "$rest" "$subs"; then
+    return 2
+  fi
+  printf '%s' "$alias"
+}
+
+# sui_large_gas_budget <cmd>
+# True when a publish or upgrade command carries a --gas-budget of 11+ digits of
+# MIST (>= 10 SUI) anywhere in it.
+sui_large_gas_budget() {
+  local plain
+  sui_client_runs "$1" 'publish|upgrade|test-publish|test-upgrade' || return 1
+  plain=$(join_continuations <<<"$1" | shell_unquote)
+  grep -qE -- '--gas-budget[[:space:]=]+\+?0*[1-9][0-9]{10,}' <<<"$plain"
 }
 
 # emit_pretool_ask <reason>
@@ -265,7 +355,8 @@ SUI_DEADLINE_AT=""
 sui_read() {
   local secs=${SUI_HOOK_DEADLINE_SECS:-8} left line status=""
   SUI_OUT=""
-  [[ "$secs" =~ ^[0-9]+$ ]] || secs=8
+  # At most 20: the deadline has to end before the hook's timeout in hooks.json.
+  [[ "$secs" =~ ^0*([0-9]|1[0-9]|20)$ ]] || secs=8
   [[ -n "$SUI_DEADLINE_AT" ]] || SUI_DEADLINE_AT=$((SECONDS + 10#$secs))
   left=$((SUI_DEADLINE_AT - SECONDS))
   ((left > 0)) || return 2

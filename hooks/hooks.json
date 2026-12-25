@@ -17,6 +17,7 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/tx-approval-guard.sh",
+            "timeout": 30,
             "description": "Ask before a direct sui client command that signs a transaction"
           }
         ]
