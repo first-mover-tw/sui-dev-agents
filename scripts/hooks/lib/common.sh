@@ -237,11 +237,31 @@ plain_sui_calls_have_flag() {
 SUI_TX_SUBCOMMANDS='publish|upgrade|call|ptb|transfer|transfer-sui|pay|pay-sui|pay-all-sui|send-funds|merge-coin|split-coin|party-transfer|serialized-tx|serialized-tx-kind|execute-signed-tx|execute-combined-signed-tx|test-publish|test-upgrade'
 SUI_SIMULATION_FLAGS='--dry-run|--dev-inspect|--preview|--serialize-unsigned-transaction|--help|-h'
 
+# The grammar below costs several processes per line and per ;&| piece, and a hook that
+# runs past its timeout lets the command run: beyond these sizes it is not applied.
+SUI_MAX_SIGNING_LINES=50
+SUI_MAX_SIGNING_PIECES=200
+
+# sui_too_large_to_read <cmd> <subcommand-alternation>
+# True when the lines that sign are too many, or hold too many pieces.
+sui_too_large_to_read() {
+  local lines count
+  lines=$(printf '%s\n' "$1" | join_continuations | shell_unquote | grep -E "$(sui_tx_regex "$2")") || return 1
+  count=$(grep -c '' <<<"$lines")
+  ((count > SUI_MAX_SIGNING_LINES)) && return 0
+  count=$(tr ';&|' '\n\n\n' <<<"$lines" | grep -c '')
+  ((count > SUI_MAX_SIGNING_PIECES))
+}
+
 # sui_tx_needs_decision <cmd> <subcommand-alternation> <simulation-flags>
-# True when the command signs and is not wholly a whitelisted simulation.
+# True when the command signs and is not wholly a whitelisted simulation (or is too
+# large to tell).
 sui_tx_needs_decision() {
   local cmd=$1 subs=$2 flags=$3 lines line rest
   sui_client_runs "$cmd" "$subs" || return 1
+  if sui_too_large_to_read "$cmd" "$subs"; then
+    return 0
+  fi
 
   # The words only come together across lines (a newline inside a substitution or
   # a quoted string): not something to read flags from.

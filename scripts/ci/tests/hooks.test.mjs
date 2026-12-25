@@ -1104,16 +1104,19 @@ test("tx-approval-guard: a pin counts only when it covers every transaction, lit
     "sui client --json --client.env testnet publish",
     "sudo sui client --client.env testnet publish",
     PIN("testnet") + " # note",
+    // conservative denials: nothing here changes the env, but the grammar does not read a
+    // quoted string that mentions sui, or a comment
+    "sui client --client.env testnet call --package 0x2 --module m --function f --type-args '0x2::sui::SUI'",
+    "sui client --client.env testnet publish # ship it",
   ]) {
     const r = guard(c, { sub: true });
     assertDeny(r, c);
-    assert.match(r.reason, /^NETWORK UNKNOWN.*--client\.env is not a plain literal/, c);
+    assert.match(r.reason, /^NETWORK UNKNOWN.*not written plainly enough to read --client\.env from it \(quotes around sui words, comments, substitutions, or different envs\)/, c);
   }
   for (const c of [
     "cd pkg && sui client --client.env testnet publish --json > out.json 2>&1",
     PIN("testnet") + " ; " + PIN("testnet") + "\n" + PIN("testnet"),
     "A=1 /opt/homebrew/bin/sui client --client.env testnet \\\n  publish \"./my pkg\"",
-    PIN("testnet") + " && sui client switch --env mainnet",
   ]) assertAsk(guard(c, { sub: true }), c);
 });
 test("tx-approval-guard: every lookup for a pinned command is made on the pinned env", () => {
@@ -1149,4 +1152,59 @@ test("one decider: with a large gas budget only tx-approval-guard speaks, and sa
   assert.doesNotMatch(guard(PUB).reason, /10 SUI/);
   assertSilent(guard(c, { script: "gas-budget-guard.sh" }), "gas guard");
   assertAsk(guard(c + " --dry-run", { script: "gas-budget-guard.sh" }), "simulation keeps the gas question");
+});
+test("tx-approval-guard: a command that can change the config or env is unknown, pinned or not", () => {
+  const P = PIN("testnet");
+  const home = /^NETWORK UNKNOWN: the command sets HOME or names the sui config files\./;
+  const envs = /^NETWORK UNKNOWN: the command also changes sui environments or the active address\./;
+  const flag = /^NETWORK UNKNOWN: --client\.config or SUI_CONFIG_DIR is set\./;
+  for (const [c, why] of [
+    [`HOME=/tmp/x ${P}`, home],
+    [`export HOME=/tmp/x; ${P}`, home],
+    [`env HOME=/tmp/x ${P}`, home],
+    [`export "HOME"=/tmp/x\n${P}`, home],
+    [`(HOME=/tmp/x ${P})`, home],
+    [`cp other.yaml ~/.sui/sui_config/client.yaml && ${P}`, home],
+    [`cp other.yaml "$CFG"/client.yaml && ${P}`, home],
+    [`ln -sfn /tmp/x ~/.sui/sui_config && ${P}`, home],
+    [`sui client new-env --alias testnet --rpc https://x; ${P}`, envs],
+    [`sui client remove-env testnet; ${P}`, envs],
+    [`sui client switch --address 0x1 && ${P}`, envs],
+    [`${P} && sui client switch --env mainnet`, envs],
+    [`SUI_CONFIG_DIR=/tmp/x ${P}`, flag],
+  ]) {
+    const main = guard(c);
+    assertAsk(main, c);
+    assert.match(main.reason, why, c);
+    assertDeny(guard(c, { sub: true }), c);
+  }
+  // names that only contain HOME are not HOME
+  for (const c of [`JAVA_HOME=/opt/java ${P}`, `cd "$HOME"/pkg && ${P}`]) assertAsk(guard(c, { sub: true }), c);
+});
+test("tx-approval-guard: with --sender the active address is not shown as the signer", () => {
+  for (const c of [PUB + " --sender 0x" + "cd".repeat(32), PIN("testnet") + ' "--sender" @alice']) {
+    const r = guard(c);
+    assertAsk(r, c);
+    assert.match(r.reason, /^Signer: named by --sender in the command \(not checked\)$/m, c);
+    assert.doesNotMatch(r.reason, /0x(ab){32}/, c);
+  }
+});
+test("tx-approval-guard: a command too large to read line by line is unknown, in time", () => {
+  const timed = (label, c, opts) => {
+    const t = Date.now();
+    const r = guard(c, opts);
+    assert.ok(Date.now() - t < 5000, `${label}: ${Date.now() - t} ms`);
+    return r;
+  };
+  const many = (n, sep = "\n") => Array(n).fill(PIN("testnet")).join(sep);
+  const why = /^NETWORK UNKNOWN: too many sui client calls in one command to read\./;
+  for (const [label, c] of [["2000 lines", many(2000)], ["51 lines", many(51)], ["2000 calls on one line", many(2000, "; ")],
+    ["2000 pieces after one call", PIN("testnet") + "; true".repeat(2000)]]) {
+    const main = timed(label, c);
+    assertAsk(main, label);
+    assert.match(main.reason, why, label);
+    assertDeny(timed(label, c, { sub: true }), label);
+  }
+  assertAsk(timed("50 lines", many(50), { sub: true }), "50 lines");
+  assertSilent(timed("gas guard", many(2000), { script: "gas-budget-guard.sh" }), "gas guard");
 });

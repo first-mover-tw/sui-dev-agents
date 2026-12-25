@@ -9,9 +9,16 @@ set -euo pipefail
 # The question names the network and the signer. The network is what the node reports as
 # its chain id (see sui_net_resolve), for the env named by `--client.env` when the command
 # pins one, else for the active env. It is "unknown", and treated like mainnet, when that
-# cannot be established or the command itself can change it (--client.config,
-# SUI_CONFIG_DIR, an unpinned command that also switches env, a --client.env this file
-# cannot read as a literal).
+# cannot be established or the command may change it after the check. The causes:
+#   - sui is missing, fails, is too slow or answers something unexpected, or the alias
+#     says mainnet and the chain does not;
+#   - --client.config or SUI_CONFIG_DIR;
+#   - the command assigns HOME, or names sui_config or client.yaml;
+#   - it also runs `sui client switch`, `new-env` or `remove-env`, pinned or not;
+#   - a --client.env that cannot be read: not a plain call, quotes around sui words, a
+#     comment, a substitution, different envs, or a signing line without it;
+#   - too many sui client calls to read in time (see sui_too_large_to_read).
+# With --sender in the command the active address is not shown as the signer.
 #
 # A subagent (agent_id in the hook input) may sign only with a pinned env on a network
 # that is neither mainnet nor unknown; otherwise the call is denied.
@@ -49,24 +56,36 @@ decide() {
 
 # A `sui client` command that signs. Sets no output of its own.
 check_signing() {
-  local alias="" pin=0 plain reason shown
+  local alias="" pin=0 large=0 plain reason shown
 
-  alias=$(sui_pinned_env "$cmd" "$SUI_TX_SUBCOMMANDS") || pin=$?
+  if sui_too_large_to_read "$cmd" "$SUI_TX_SUBCOMMANDS"; then
+    large=1 pin=2
+  else
+    alias=$(sui_pinned_env "$cmd" "$SUI_TX_SUBCOMMANDS") || pin=$?
+  fi
   # (sui_net_resolve sets globals: called directly, never in $( ).)
   if [[ $pin -eq 0 ]]; then
     sui_net_resolve "$alias"
   else
     sui_net_resolve
-    if [[ $pin -ne 1 ]]; then
-      net_mark_unknown "--client.env is not a plain literal"
+    if [[ $large -eq 1 ]]; then
+      net_mark_unknown "too many sui client calls in one command to read"
+    elif [[ $pin -ne 1 ]]; then
+      net_mark_unknown "the command is not written plainly enough to read --client.env from it (quotes around sui words, comments, substitutions, or different envs)"
     fi
   fi
+  # What can change, between this check and the signature, the config or env used.
+  # (The last cause found is the one named. $plain is lower case.)
   plain=$(printf '%s\n' "$cmd" | join_continuations | shell_unquote)
+  # (The word test first: searching a long command for the full form is slow.)
+  if grep -qE 'switch|new-env|remove-env' <<<"$plain" && sui_client_runs "$cmd" 'switch|new-env|remove-env'; then
+    net_mark_unknown "the command also changes sui environments or the active address"
+  fi
+  if grep -qE '(^|[[:space:];&|(`])home\+?=|sui_config|client\.yaml' <<<"$plain"; then
+    net_mark_unknown "the command sets HOME or names the sui config files"
+  fi
   if grep -qE -- '--client\.config|sui_config_dir' <<<"$plain"; then
     net_mark_unknown "--client.config or SUI_CONFIG_DIR is set"
-  fi
-  if [[ $pin -ne 0 ]] && sui_client_runs "$cmd" 'switch'; then
-    net_mark_unknown "the command also switches environment"
   fi
 
   case $NET_CLASS in
@@ -82,7 +101,9 @@ check_signing() {
     fi
     reason+="Network: ${shown}(chain ${NET_CHAIN})"$'\n'
   fi
-  if [[ -n "$NET_SIGNER" ]]; then
+  if grep -qF -- '--sender' <<<"$plain"; then
+    reason+="Signer: named by --sender in the command (not checked)"$'\n'
+  elif [[ -n "$NET_SIGNER" ]]; then
     reason+="Signer: ${NET_SIGNER}"$'\n'
   fi
   reason+="This sui client command signs and submits a transaction with the CLI's active key."
