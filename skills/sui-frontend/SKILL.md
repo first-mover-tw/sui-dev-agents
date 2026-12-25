@@ -322,6 +322,24 @@ For querying on-chain data (React Query patterns), paginated queries, sign-witho
 
 ---
 
+### When you need a `Signer`
+
+Libraries that take a Sui `Signer` can use `CurrentAccountSigner`, which signs through the connected wallet. For the sender or owner address call `signer.toSuiAddress()`: it is the connected account's address (`@mysten/dapp-kit-core@2.0.6` `dist/index.mjs:913-915`; fixed in 2.0.5). `signer.getPublicKey().toSuiAddress()` can differ for an account that signs through an address alias, so verify its signatures with `verifyTransactionSignature` / `verifyPersonalMessageSignature` and `{ client, address }` (`dist/index.d.mts:12-17`). With no wallet connected it throws `WalletNotConnectedError` (`dist/index.mjs:73-74`).
+
+```typescript
+import { CurrentAccountSigner, type DAppKit } from '@mysten/dapp-kit-react';
+import { Transaction } from '@mysten/sui/transactions';
+
+async function send(dAppKit: DAppKit<['testnet']>) {
+  const signer = new CurrentAccountSigner(dAppKit);
+  const tx = new Transaction();
+  tx.setSender(signer.toSuiAddress()); // not signer.getPublicKey().toSuiAddress()
+  return signer.signAndExecuteTransaction({ transaction: tx });
+}
+```
+
+---
+
 ## 8. What dApp Kit is NOT (key items)
 
 | Mistake | Correct approach |

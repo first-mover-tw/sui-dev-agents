@@ -4,9 +4,37 @@
 deps are ranges, not pins. The relayer reports a runtime compatibility contract on `/health`
 (`minSupportedSdk`, below).
 
-**Checked 2026-12-05 against relayer build `45d16ba83061f18d8ed89668c4712f6d5e21e222`** (what
+**Checked 2026-12-25 against relayer build `7cdfa5dece409796968585b35be5cebe385abde3`** (what
 `https://relayer.memory.walrus.xyz/health` returned that day; it equals upstream `MystenLabs/MemWal`
-`main` HEAD). Server-side claims below were read from source at that commit unless a bullet says otherwise.
+`main` HEAD). Server-side claims below were read from source at that commit unless a bullet says otherwise;
+`*.rs` paths are relative to `services/server/`.
+
+## Memories expire — read this before storing anything you need to keep
+
+- **The hosted relayer buys storage for 15 epochs per Walrus write**, about 30 weeks at about 14 days per Mainnet
+  epoch. This is an **on-chain sample dated 2026-12-24** of the Blobs written by its uploader wallets
+  (`end_epoch - registered_epoch = 15`; same result on a 48-Blob re-sample 2026-12-25), **not an upstream
+  commitment**. Self-hosted: `WALRUS_STORAGE_EPOCHS` defaults to 3 on mainnet (about 6 weeks), 5 on
+  testnet, maximum 15; a larger value is ignored in favour of the default (`src/types.rs:43,57-83`).
+- **The relayer does not renew them.** There is no Blob-extend call in upstream `services/`, `packages/`,
+  `apps/` or `tools/` (`tools/internal-renewal` is an operator CLI run by hand). Upstream's
+  `docs/guides/manage-your-memory.md` says console uploads renew automatically; no code for that was found,
+  so treat it as unverified.
+- **Expiry loses the memory.** When a recall gets a Walrus 404 the relayer drops the hit and **deletes the
+  index row** (`src/engine/walrus_seal.rs:108,240-243`). A lapsed blob cannot be recovered or extended.
+
+What you can do:
+
+1. **Watch it.** `listMemories()` returns `end_epoch`, `expires_at` and `status` per memory. A null
+   `expires_at` still reports `status: "active"` (`src/routes/memory_read.rs:1185-1188`): that means
+   unknown, not safe.
+2. **Extend the `Blob` object before it expires.** The relayer transfers each Blob to the **account owner's
+   address** (`scripts/sidecar/blob-metadata.ts:202`, `src/routes/remember.rs:1986`), so the owner wallet
+   has to sign and pay WAL; a delegate key cannot. With `@mysten/walrus` 2.0.6:
+   `executeExtendBlobTransaction({ blobObjectId, epochs, signer })` (`dist/client.d.mts:469`).
+   `listMemories()` gives `blob_id`, not the object id: find the `Blob` objects the owner holds. Read from
+   source only; no extension was executed (end-to-end unverified).
+
 
 **This file does not replace upstream's own docs.** MemWal ships canonical, agent-facing material of its
 own, and it is more complete than anything this repo can keep current by hand. Read *this* file for the
@@ -22,7 +50,7 @@ doc states; and (3) **TypeScript detail verified against the published `.d.ts`**
 | <https://docs.wal.app/walrus-memory/llms.txt> | Machine-readable docs index (`llms-full.txt` for the expanded corpus) |
 | <https://memory.walrus.xyz> | Docs site and account dashboard |
 
-**Maturity (checked 2026-12-05).** The relayer reports `apiVersion 1.0.0`, a `minSupportedSdk` floor
+**Maturity (checked 2026-12-25).** The relayer reports `apiVersion 1.0.0`, a `minSupportedSdk` floor
 (ts `0.0.4` / py `0.1.0` / mcp `0.0.1`), runtime `featureFlags`, and a `deprecations[]` list carrying
 `removalApiVersion` plus migration guidance — the **HTTP surface has a stated compatibility contract**,
 even while the TypeScript SDK stays `0.1.x` and incubation-scoped. Sibling packages:
@@ -33,18 +61,19 @@ even while the TypeScript SDK stays `0.1.x` and incubation-scoped. Sibling packa
 
 ## Errata — where upstream's own docs disagree with source or the live relayer
 
-**No open erratum as of 2026-12-05.** The earlier ones are fixed upstream: `SKILL.md` now states the
+**One open erratum (2026-12-25):** `MemWalManualConfig.walrusEpochs` is documented as "default: 50"
+(`types.d.ts:683-684` in 0.1.15, `docs/sdk/usage/memwal-manual.md`, `docs/reference/configuration.md:96`)
+but no `.js` file in the 0.1.15 tarball reads it. Setting it does nothing; the relayer's own setting
+(max 15) decides the lease. The earlier errata are fixed upstream: `SKILL.md` now states the
 namespace length cap and documents `truncated`, `failed` and `source_capped` in "Restore Semantics", and
-`docs/relayer/api-reference.md` now says (lines 73, 253) a cold key without `x-account-id` gets 401 and the
+`docs/relayer/api-reference.md` now says (lines 73, 256) a cold key without `x-account-id` gets 401 and the
 relayer does not search `AccountRegistry`. Upstream docs on `main` and `dev` matched the deployed build for the files this
-repo tracks (`SKILL.md`, `.claude-plugin/marketplace.json`; plugin `memwal` `version` is `0.2.1` at `45d16ba8`). Read upstream
+repo tracks (`SKILL.md`, `.claude-plugin/marketplace.json`; plugin `memwal` `version` is `0.2.1` at `7cdfa5de`). Read upstream
 first; the bullets below add only what it omits.
 
 > **Note:** these examples are NOT type-checked by this repo's snippet gate (the package is not installed
-> in the CI snippet env, so the fences are `// @check:skip`). Symbols below were verified by hand against
-> the published `0.1.8` `.d.ts`; current `latest` is `0.1.15`, whose `.d.ts` was not re-diffed (spot-checks
-> against `packages/sdk/src/types.ts` at `45d16ba8` are noted per bullet). Re-verify against the installed
-> `.d.ts` before relying on them.
+> in the CI snippet env, so the fences are `// @check:skip`). Symbols below were checked by hand against
+> the published `0.1.15` `.d.ts`. Re-verify against the installed `.d.ts` before relying on them.
 
 ## What it is — and when to reach for it
 
@@ -113,11 +142,12 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
 - **`remember` returns a job, not a memory.** It resolves with `{ job_id }` (202 Accepted). Await
   `waitForRememberJob(job_id)` for the terminal state, or use `rememberAndWait(text)`. Drive your own
   polling/UI with `getRememberStatus(jobId)` (`pending|running|uploaded|done|failed|not_found`).
-  Whitespace-only `text` is rejected `400 Text cannot be empty` (`routes/remember.rs:868`, `routes/analyze.rs:162`; previously accepted
+  Whitespace-only `text` is rejected `400 Text cannot be empty` (`src/routes/remember.rs:1124`, `src/routes/analyze.rs:332`; previously accepted
   and left to time out).
 - **Use the object form of `recall`.** `recall({ query, limit?, namespace?, maxDistance?, topK?, maxTokens?, truncationStrategy?, countTokens?, scoringWeights?, sort?, onDropped? })`.
   The positional `recall(query, limit, namespace)` is `@deprecated` (easy to misread as
-  `recall(query, namespace)`). `topK` and `limit` are aliases; `topK` wins if both are set.
+  `recall(query, namespace)`, which throws `TypeError` in 0.1.15). `topK` and `limit` are aliases; `topK` wins if both are set.
+  `timeoutMs` overrides the client's `recallTimeoutMs` for one call.
 - **`recall` query is capped at 16,384 bytes (relayer-side).** The relayer's embedder rejects any
   query whose UTF-8 length exceeds `MAX_EMBED_INPUT_BYTES = 16384` with HTTP **400**
   `input is over the embedding input limit of 16384 bytes`. This is relayer behavior, not an SDK
@@ -135,7 +165,7 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   relayer skipped because the blob could not be downloaded/decrypted — non-zero means the answer is
   incomplete. The relayer also sets `degraded: true` whenever `dropped_count > 0` (omitted when healthy;
   `src/types.rs` `RecallResponse`), and an all-dropped recall returns `results: []`, `total: 0`,
-  `degraded: true`. `onDropped` (`"ignore"` default | `"throw"`, `types.ts` at `45d16ba8`) chooses between
+  `degraded: true`. `onDropped` (`"ignore"` default | `"throw"`, 0.1.15 `types.d.ts`) chooses between
   returning that degraded result and throwing; check `degraded` before treating `[]` as "no memories".
 - **`serverUrl` is built-in.** Default `https://relayer.memory.walrus.xyz` (changed from
   `relayer.memwal.ai` in 0.1.3) — only set it for a self-hosted relayer. (The GitHub repo README's `your-relayer-url.com` is a placeholder, not a required value.)
@@ -158,9 +188,16 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   `restore(namespace, limit?=10)` (rebuild the local vector index from Walrus; the relayer clamps `limit`
   to 1–100),
   `embed(text)`, `health()` (`HealthResult.write_ready?: boolean` since 0.1.5 — `false` = relayer not
-  accepting writes, absent = not reported), `compatibility()`.
-- **`namespace` is relayer-validated on every path, reads included** (relayer build 45d16ba8,
-  2026-12-05; unchanged since the 2026-09-30 build). The rules — empty, over 255 **bytes**, or containing NUL (`\0`) → HTTP 400; `\t` / `\n` /
+  accepting writes, absent = not reported), `compatibility()`, `listMemories({ cursor?, limit?, namespace? })`.
+  When a `listMemories` page has `must_resync: true`, restart without a cursor: its `has_more: false` does
+  not mean done (`src/routes/memory_read.rs:853-860`).
+- **Rate limits (source defaults; production may differ).** Weighted: 30/min per delegate key, 60/min and
+  500/h per account (`src/rate_limit.rs:71-73`), and 2000/min and 8000/h per IP before auth on signed
+  routes (`src/types.rs:1696-1697`), so agents behind one server share that. Weights: bulk 10,
+  `remember` and `analyze` 5, manual and `restore` 3 (`rate_limit.rs:155-172`). The delegate-key charge
+  for a write is refunded when it fails for relayer or upstream reasons (`src/routes/remember.rs:72-76`).
+- **`namespace` is relayer-validated on every path, reads included** (relayer build 7cdfa5de,
+  2026-12-25; unchanged since the 2026-09-30 build). The rules — empty, over 255 **bytes**, or containing NUL (`\0`) → HTTP 400; `\t` / `\n` /
   `\r` stay legal — are in upstream `SKILL.md` ("Namespace Semantics → Validation"). What upstream does
   not flag is that the **read side changed**: `recall`, `recallManual` and `ask` now call the same
   `validate_namespace()` (`services/server/src/types.rs`; `MAX_NAMESPACE_BYTES = 255` at `types.rs:22`), so an explicit `namespace: ""` that used to
@@ -192,22 +229,24 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   `skipped: limit`.
 - **Which contract is live: read `/health`, never infer it from a branch.** The deployed build is
   whatever `https://relayer.memory.walrus.xyz/health` reports as `build.commit`. It has been `main` HEAD
-  (2026-09-04 `559531fe`; 2026-12-05 `45d16ba8`, compare `main...45d16ba8` identical) and, on 2026-09-30, a
+  (2026-09-04 `559531fe`; 2026-12-05 `45d16ba8`; 2026-12-25 `7cdfa5de`) and, on 2026-09-30, a
   PR-branch build (PR #997; merged 2026-10-01, so that build is now an ancestor of `main`, `staging`
   and `dev`). `dev` is not necessarily what runs: on 2026-12-05 it was 10 commits ahead of the deployed
-  build (`compare/main...dev`; `main` == deployed) (marketing-consent verification, indexer resume), unreleased on the relayer. `relayerVersion` /
+  build; on 2026-12-25 it has nothing on top (ancestor of `main`, same tree). `relayerVersion` /
   `version` stay at constant `0.1.0` — not a freshness signal. Resolve a new `build.commit` with
   `gh api repos/MystenLabs/MemWal/commits/<sha>/branches-where-head` and
   `gh api repos/MystenLabs/MemWal/compare/<branch>...<sha>`.
-- **A cold delegate key without `x-account-id` gets `401`** (build 45d16ba8, 2026-12-05; behaviour unchanged
+- **A cold delegate key without `x-account-id` gets `401`** (build 7cdfa5de, 2026-12-25; behaviour unchanged
   since 2026-09-30, now merged and documented upstream). The relayer does not scan `AccountRegistry`: it
   resolves from its delegate-key cache, the signed `x-account-id` header, or a server-side
   `MEMWAL_ACCOUNT_ID`, and rejects otherwise (`services/server/src/auth.rs:570-575,616-621`). Official SDKs always send
-  `x-account-id` (TS `MemWalConfig.accountId` is non-optional in `types.ts` at `45d16ba8`; Python `memwal`
-  `MemWal.create(account_id: str, ...)` is required, `client.py` at `45d16ba8`), so SDK users are
+  `x-account-id` (TS `MemWalConfig.accountId` is non-optional in `types.ts`; Python `memwal`
+  `MemWal.create(account_id: str, ...)` is required, `client.py` at `7cdfa5de`), so SDK users are
   unaffected; raw-HTTP clients and any "recover a lost account id" flow are not. `GET /config` also
   returns `registryId` (AccountRegistry object) next to `packageId`.
-- **`restore()` reports `failed` and `truncated`** (build 45d16ba8, 2026-12-05). Semantics
+- **`restore()` reports `failed` and `truncated`** (build 7cdfa5de, 2026-12-25). Restored rows keep the
+  Blob's on-chain creation time as `created_at` (restore time if unavailable;
+  `src/routes/admin.rs:1450,1483`). Semantics
   are in upstream `SKILL.md` ("Restore Semantics"). The practical consequence: permanent decrypt /
   UTF-8 failures now land in `failed` (SDK `RestoreResult.failed: number`, defaulted to `0` on older
   relayers) instead of vanishing; only transient errors stay uncounted. `source_capped` (snake_case on the wire; SDK `RestoreResult.source_capped`, defaulted `false` on older
@@ -215,27 +254,29 @@ memwal.destroy(); // zeroes the SDK's key buffers + drops cached session materia
   `truncated`. Rule from upstream `SKILL.md`: `truncated=true` → call again; `source_capped=true` with
   `truncated=false` → blobs past the cap are unreachable, and raising `limit` only helps while `limit < 20`.
   There is still no pagination cursor. `truncated` is also true for an all-transient-error page (retry).
-- **New in 0.1.x (verified vs `0.1.5` `.d.ts`, still present in `0.1.8`):** `MemWalMock` (deterministic, dependency-free
+- **New in 0.1.x (present in the `0.1.15` `.d.ts`):** `MemWalMock` (deterministic, dependency-free
   in-memory stand-in for the core API — never opens a socket or touches keys; token-overlap distance;
   plus test-only `forget(blobId)` / `clear(namespace?)`); `withMemWal(model, options)` AI SDK
   middleware via `@mysten-incubation/memwal/ai` (auto-recalls memories into the prompt before each
   LLM call, fire-and-forget `analyze`-saves after); batch/polling completions `rememberBulkAndWait`,
   `waitForRememberJobs`, `getRememberBulkStatus`, `analyzeAndWait`; `recallManual({ vector, limit?,
   namespace?, scoringWeights? })` on the default client (vector search returning `blob_id` +
-  `distance`, no decryption); optional `ScoringWeights` (semantic / recency / importance composite
+  `distance`, no decryption; `MemWalManual.recallManual` returns decrypted memories instead); optional `ScoringWeights` (semantic / recency / importance composite
   ranking); a per-request `idempotencyKey` on `remember` / `rememberAsync` / `rememberAndWait`
-  (transport-timeout retries collapse onto the original paid job — not on the bulk calls);
+  (transport-timeout retries collapse onto the original paid job; the bulk calls take it too, as
+  `rememberBulk(items, { idempotencyKey })`);
   `getPublicKeyHex()`; and `MemWalConfig.key` now also accepts `Uint8Array` and a `suiprivkey1...`
   bech32 string (0.1.4; decoding is internal — `decodeSuiPrivateKey` / `normalizePrivateKey` are not part of the package `exports`). Relayer
   clock-drift 401s surface as a readable `ERR_TIMESTAMP_OUT_OF_BOUNDS` error (mapped internally; no public helper).
-- **New in 0.1.6–0.1.8 (verified vs `0.1.8` `.d.ts`):**
+- **New since 0.1.6:**
   `RecallOptions.sort?: "relevance" | "recent"` — `"recent"` over-fetches semantic candidates
   server-side (5× `limit`, capped at 50, never below `limit`) and orders them newest-first; setting
   `sort` at all, `"relevance"` included, makes the relayer ignore `scoringWeights`, which object-form
   `recall` now also accepts. Each hit carries `created_at?: string` (write time, not any event time in
   the text; omitted by older relayers). `listNamespaces({ cursor?, limit? })` →
   `{ namespaces, next_cursor, has_more, snapshot_version }` (page size defaults to 100, clamped to 500
-  server-side). `MemWalConfig.requestTimeoutMs?` (default 30000) is a per-request deadline;
+  server-side). `MemWalConfig.requestTimeoutMs?` (default 30000) is a per-request deadline; recall uses its own
+  `recallTimeoutMs` (default 15000), after a `preflightTimeoutMs` (default 5000);
   `restore` / `analyze` carry their own larger one. Plus `RestoreResult.failed` (see the restore bullet).
-  (`sort` / `scoringWeights` are now in upstream `SKILL.md` too; this bullet's 5× / 50 figures come from the
-  0.1.6–0.1.7 `CHANGELOG.md` and were not re-read in relayer source.)
+  (`sort` / `scoringWeights` are now in upstream `SKILL.md` too; the 5× / 50 figures are
+  `src/types.rs:2136-2141`.)
