@@ -7,4 +7,13 @@ if ! echo n 2>/dev/null | sui client active-address > /dev/null 2>&1; then
     echo "   terminal: it reports what is wrong, or offers to create one." >&2
     exit 1
 fi
+
+# `sui client publish` goes to whatever environment is active, mainnet included.
+ACTIVE_ENV=$(echo n 2>/dev/null | sui client active-env 2>/dev/null)
+if [ "$ACTIVE_ENV" != "devnet" ]; then
+    echo "❌ The active environment is '$ACTIVE_ENV', not 'devnet'. Nothing was published." >&2
+    echo "   Switch first: sui client switch --env devnet" >&2
+    exit 1
+fi
+
 sui client publish --gas-budget 2000000000

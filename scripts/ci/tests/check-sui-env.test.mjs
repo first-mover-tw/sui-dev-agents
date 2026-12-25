@@ -20,8 +20,8 @@ const SCRIPT = `/bin/bash '${path.join(REPO, "scripts", "check-sui-env.sh")}'`;
 
 // Scripts that stop without a config, and the sui calls they make with one
 const STOPPERS = [
-  ["skills/sui-deployer/scripts/deploy-devnet.sh", ["client publish"]],
-  ["skills/sui-deployer/scripts/deploy-testnet.sh", ["client publish"]],
+  ["skills/sui-deployer/scripts/deploy-devnet.sh", ["client active-env", "client publish"]],
+  ["skills/sui-deployer/scripts/deploy-testnet.sh", ["client active-env", "client publish"]],
   ["skills/sui-developer/scripts/check-fast.sh", ["move build", "move lint"]],
   ["skills/sui-tester/scripts/run-tests.sh", ["move test", "move test", "move coverage"]],
   ["scripts/gas-report.sh", ["move test"]],
@@ -64,6 +64,7 @@ case "$2" in
   envs) printf 'top border\\n| testnet | https://example.invalid |\\n' ;;
 esac
 `;
+const onEnv = (env) => CONFIGURED.replace("echo testnet", `echo '${env}'`);
 
 function run(command, stub, input) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "check-sui-env-"));
@@ -115,10 +116,25 @@ for (const [name, command, expected] of STOPPERS) {
     });
   }
   test(`${name}: with a config, does its work`, () => {
-    const r = run(command, CONFIGURED, "");
+    const stub = name === "deploy-devnet.sh" ? onEnv("devnet") : CONFIGURED;
+    const r = run(command, stub, "");
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(r.calls, ["client active-address", ...expected]);
   });
+}
+
+for (const network of ["devnet", "testnet"]) {
+  const [name, command] = STOPPERS.find(([n]) => n === `deploy-${network}.sh`);
+  const others = ["mainnet", "devnet", "testnet", `${network}-stable`, "None", ""];
+  for (const env of others.filter((e) => e !== network)) {
+    test(`${name}: active environment ${JSON.stringify(env)}: publishes nothing`, () => {
+      const r = run(command, onEnv(env), "");
+      assert.equal(r.code, 1, r.out);
+      assert.deepEqual(r.calls, ["client active-address", "client active-env"]);
+      assert.match(r.out, new RegExp(`not '${network}'`));
+      assert.match(r.out, new RegExp(`sui client switch --env ${network}`));
+    });
+  }
 }
 
 test("check-sui-env.sh: a failing gas or envs query is reported, not shown as data", () => {
