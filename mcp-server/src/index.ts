@@ -11,8 +11,9 @@ import { registerNetworkTools } from "./tools/network.js";
 import { registerNameTools } from "./tools/names.js";
 import { registerPackageTools } from "./tools/package.js";
 import { registerWalletTools } from "./tools/wallet.js";
+import type { WalletDeps } from "./tools/wallet.js";
 
-export function createServer(): McpServer {
+export function createServer(deps?: Partial<WalletDeps>): McpServer {
   const server = new McpServer({
     name: "sui-dev-mcp",
     version: "1.0.0",
@@ -29,7 +30,7 @@ export function createServer(): McpServer {
   registerPackageTools(server);
 
   // Wallet tools
-  registerWalletTools(server);
+  registerWalletTools(server, deps);
 
   return server;
 }

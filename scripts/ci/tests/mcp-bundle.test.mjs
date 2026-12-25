@@ -68,13 +68,13 @@ const INITIALIZE = {
 };
 const INITIALIZED = { jsonrpc: "2.0", method: "notifications/initialized" };
 
-// The tool names the source registers: server.tool("name", ...).
+// The tool names the source registers: server.tool("name", ...) or server.registerTool("name", ...).
 function toolsInSource() {
   const dir = path.join(REPO, "mcp-server", "src", "tools");
   const names = [];
   for (const f of fs.readdirSync(dir)) {
     const text = fs.readFileSync(path.join(dir, f), "utf8");
-    for (const m of text.matchAll(/server\.tool\(\s*"([a-z_]+)"/g)) names.push(m[1]);
+    for (const m of text.matchAll(/server\.(?:tool|registerTool)\(\s*"([a-z_]+)"/g)) names.push(m[1]);
   }
   return names.sort();
 }
@@ -120,18 +120,19 @@ test("the bundle answers initialize from an empty directory", async () => {
 
 test("the bundle lists exactly the tools the source registers", async () => {
   const expected = toolsInSource();
-  assert.equal(expected.length, 14, `the source registers ${expected.length} tools`);
+  assert.equal(expected.length, 15, `the source registers ${expected.length} tools`);
   const responses = await talk([INITIALIZE, INITIALIZED, { jsonrpc: "2.0", id: 2, method: "tools/list" }], 2);
   const listed = responses.find((r) => r.id === 2).result.tools.map((t) => t.name).sort();
   assert.deepEqual(listed, expected);
 });
 
-test("a wallet tool that sends a transaction defaults to not executing", async () => {
+test("only sui_wallet_execute sends a transaction, and it is marked as needing a person", async () => {
   const responses = await talk([INITIALIZE, INITIALIZED, { jsonrpc: "2.0", id: 2, method: "tools/list" }], 2);
   const tools = responses.find((r) => r.id === 2).result.tools;
+  const execute = tools.find((t) => t.name === "sui_wallet_execute");
+  assert.equal(execute?._meta?.["anthropic/requiresUserInteraction"], true);
   for (const name of ["sui_wallet_transfer", "sui_wallet_call", "sui_wallet_publish"]) {
-    const execute = tools.find((t) => t.name === name).inputSchema.properties.execute;
-    assert.equal(execute.default, false, `${name}: execute default`);
+    assert.equal(tools.find((t) => t.name === name).inputSchema.properties.execute, undefined, `${name}: takes execute`);
   }
 });
 

@@ -1,7 +1,8 @@
 // Smoke test: loads the bundle the plugin ships (bundle/server.mjs), spins up the MCP
 // server in-process and calls every tool once (testnet). `npm run smoke` rebuilds the
 // bundle first, so it never reports on a stale one.
-// Wallet execution tools stop at simulate — nothing is submitted on-chain.
+// The wallet dry-run tools stop at simulate, and sui_wallet_execute gets an id that does not
+// exist — nothing is submitted on-chain.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../bundle/server.mjs';
@@ -82,11 +83,13 @@ const CASES = [
   { tool: 'sui_dry_run', args: { txBytes: 'not-base64!!!' }, expectError: true }, // malformed input must not crash
 
   // --- wallet build/dry-run tools (gRPC-backed via tx.build / simulateTransaction) ---
-  { tool: 'sui_wallet_transfer', args: { recipient: TESTNET_ADDR, amount: 0.001, execute: false } },
+  { tool: 'sui_wallet_transfer', args: { recipient: TESTNET_ADDR, amount: 0.001 } },
   // clock::timestamp_ms(&Clock) returns u64 (has drop), so the built PTB has no
   // UnusedValueWithoutDrop — unlike coin::zero<SUI>() which returns a Coin with no drop.
-  { tool: 'sui_wallet_call', args: { package_id: '0x2', module: 'clock', function_name: 'timestamp_ms', type_args: [], args: ['0x6'], execute: false } },
-  { tool: 'sui_wallet_publish', args: { package_path: SMOKE_PACKAGE_PATH, execute: false } },
+  { tool: 'sui_wallet_call', args: { package_id: '0x2', module: 'clock', function_name: 'timestamp_ms', type_args: [], args: ['0x6'] } },
+  { tool: 'sui_wallet_publish', args: { package_path: SMOKE_PACKAGE_PATH } },
+  // Never pass a pending_id one of the calls above returned: that would sign and submit it.
+  { tool: 'sui_wallet_execute', args: { pending_id: 'transfer-testnet-doesnotexist', confirm_network: 'testnet' }, expectError: true },
 ];
 
 const [ct, st] = InMemoryTransport.createLinkedPair();

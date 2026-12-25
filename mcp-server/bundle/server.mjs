@@ -59637,18 +59637,18 @@ function validateTableBytes(numPoints, fpBytes) {
   if (bytes > TABLE_BYTES_MAX)
     throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
-function probeRandomBytes(randomBytes3, length) {
-  if (randomBytes3 === void 0)
+function probeRandomBytes(randomBytes4, length) {
+  if (randomBytes4 === void 0)
     return void 0;
-  afunction(randomBytes3, "randomBytes");
+  afunction(randomBytes4, "randomBytes");
   try {
-    const probe = randomBytes3(length);
+    const probe = randomBytes4(length);
     if (!isBytes3(probe) || probe.length !== length)
       return void 0;
   } catch {
     return void 0;
   }
-  return randomBytes3;
+  return randomBytes4;
 }
 function validateMSMPoints(points, c) {
   aarray(points, "points");
@@ -59741,9 +59741,9 @@ var ScalarMultiplier = class {
   baseCanBeBlinded;
   bits;
   // Parametrized with a given Point class (not individual point)
-  constructor(Point2, randomBytes3) {
+  constructor(Point2, randomBytes4) {
     validatePointCons(Point2);
-    this.randomBytes = probeRandomBytes(randomBytes3, BLIND_BYTES);
+    this.randomBytes = probeRandomBytes(randomBytes4, BLIND_BYTES);
     this.Point = Point2;
     this.BASE = Point2.BASE;
     this.ZERO = Point2.ZERO;
@@ -60252,7 +60252,7 @@ function weierstrass(params, extraOpts = {}) {
     randomBytes: "function"
   });
   const { endo: endoOpts, allowInfinityPoint, clearCofactor, isTorsionFree, fromBytes, toBytes } = extraOpts;
-  const randomBytes3 = extraOpts.randomBytes === void 0 ? randomBytes2 : extraOpts.randomBytes;
+  const randomBytes4 = extraOpts.randomBytes === void 0 ? randomBytes2 : extraOpts.randomBytes;
   if (endoOpts) {
     if (!Fp2.is0(CURVE.a) || typeof endoOpts.beta !== "bigint" || !Array.isArray(endoOpts.basises)) {
       throw new Error('invalid endo: expected "beta": bigint and "basises": array');
@@ -60669,7 +60669,7 @@ function weierstrass(params, extraOpts = {}) {
     }
   }
   const normalize3 = (points) => normalizeZ(Point2, points);
-  const wnaf = new ScalarMultiplier(Point2, randomBytes3);
+  const wnaf = new ScalarMultiplier(Point2, randomBytes4);
   if (wnaf.bits >= 6)
     Point2.BASE.precompute(6);
   Object.freeze(Point2.prototype);
@@ -60770,12 +60770,12 @@ function ecdsa(Point2, hash2, ecdsaOpts = {}) {
     bits2int_modN: "function"
   });
   const opts = Object.assign({}, ecdsaOpts);
-  const randomBytes3 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
+  const randomBytes4 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
   const hmac2 = opts.hmac === void 0 ? (key, msg) => hmac(hash_, key, msg) : opts.hmac;
   const { Fp: Fp2, Fn: Fn2 } = Point2;
   const { ORDER: CURVE_ORDER, BITS: fnBits } = Fn2;
   const blindLength = getMinHashLength(CURVE_ORDER);
-  const csprng = probeRandomBytes(randomBytes3, blindLength);
+  const csprng = probeRandomBytes(randomBytes4, blindLength);
   const { keygen, getPublicKey, getSharedSecret, utils, lengths } = ecdh(Point2, opts);
   const defaultSigOpts = {
     prehash: true,
@@ -60928,7 +60928,7 @@ function ecdsa(Point2, hash2, ecdsaOpts = {}) {
       throw new Error("invalid private key");
     const seedArgs = [int2octets(d), int2octets(h1int)];
     if (extraEntropy != null && extraEntropy !== false) {
-      const e = extraEntropy === true ? randomBytes3(lengths.secretKey) : extraEntropy;
+      const e = extraEntropy === true ? randomBytes4(lengths.secretKey) : extraEntropy;
       seedArgs.push(abytes2(e, void 0, "extraEntropy"));
     }
     const seed = concatBytes2(...seedArgs);
@@ -62174,7 +62174,7 @@ function edwards(params, extraOpts = {}) {
   if (FpLegendre(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes3 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
+  const randomBytes4 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
   const MASK = _2n3 << BigInt(Fp2.BYTES * 8) - _1n5;
   function isOdd(n) {
     if (!Fp2.isOdd)
@@ -62435,7 +62435,7 @@ function edwards(params, extraOpts = {}) {
     }
   }
   const normalize3 = (points) => normalizeZ(Point2, points);
-  const wnaf = new ScalarMultiplier(Point2, randomBytes3);
+  const wnaf = new ScalarMultiplier(Point2, randomBytes4);
   if (wnaf.bits >= 6)
     Point2.BASE.precompute(6);
   Object.freeze(Point2.prototype);
@@ -62467,7 +62467,7 @@ function eddsa(Point2, cHash, eddsaOpts = {}) {
     if (outputLen !== expectedLen)
       throw new Error(`hash.outputLen must be ${expectedLen}, got ${outputLen}`);
   }
-  const randomBytes3 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
+  const randomBytes4 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
   const toMontgomery2 = opts.toMontgomery;
   const toMontgomerySecret2 = opts.toMontgomerySecret;
   const adjustScalarBytes2 = opts.adjustScalarBytes === void 0 ? (bytes) => bytes : opts.adjustScalarBytes;
@@ -62557,7 +62557,7 @@ function eddsa(Point2, cHash, eddsaOpts = {}) {
     seed: _size2
   };
   function randomSecretKey(seed) {
-    seed = seed === void 0 ? randomBytes3(lengths.seed) : seed;
+    seed = seed === void 0 ? randomBytes4(lengths.seed) : seed;
     return abytes2(seed, lengths.seed, "seed");
   }
   function isValidSecretKey(key) {
@@ -64090,6 +64090,7 @@ function registerPackageTools(server) {
 
 // src/tools/wallet.ts
 import { execFileSync } from "node:child_process";
+import { randomBytes as randomBytes3 } from "node:crypto";
 
 // node_modules/@mysten/sui/dist/transactions/serializer.mjs
 function parseTypeName(typeName) {
@@ -65907,7 +65908,52 @@ var Transaction2 = class Transaction3 {
   }
 };
 
+// src/network-guard.ts
+var MAINNET_CHAIN_ID = "4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S";
+var TESTNET_CHAIN_ID = "69WiPg3DAQiwdxfncX6wYQ2siKwAe6L9BZthQea3JNMD";
+function classifyChain(label, chainIdentifier) {
+  const known = chainIdentifier === MAINNET_CHAIN_ID ? "mainnet" : chainIdentifier === TESTNET_CHAIN_ID ? "testnet" : null;
+  const ok = label === "mainnet" || label === "testnet" ? known === label : known === null && !!chainIdentifier;
+  if (ok) return { ok: true, network: label, chainId: chainIdentifier };
+  return {
+    ok: false,
+    error: `Network mismatch: this server is set to ${label}, but its node reports chain id ${chainIdentifier || "(none)"}${known ? ` (${known})` : ""}. Check SUI_NETWORK and SUI_GRPC_URL.`
+  };
+}
+
+// src/pending.ts
+var PendingStore = class {
+  entries = /* @__PURE__ */ new Map();
+  ttlMs;
+  max;
+  constructor(opts = {}) {
+    this.ttlMs = opts.ttlMs ?? 6e5;
+    this.max = opts.max ?? 20;
+  }
+  add(entry, randomHex) {
+    const id = `${entry.kind}-${entry.network}-${randomHex}`;
+    if (this.entries.has(id)) throw new Error(`pending_id ${id} is already in use; run the dry run again`);
+    const pending = { ...entry, id };
+    this.entries.set(id, pending);
+    while (this.entries.size > this.max) this.entries.delete(this.entries.keys().next().value);
+    return pending;
+  }
+  /** Removes the entry whether or not it has expired. */
+  take(id, now) {
+    const pending = this.entries.get(id);
+    this.entries.delete(id);
+    if (!pending || now - pending.createdAt >= this.ttlMs) {
+      return { error: "Unknown, used or expired pending_id. Run the dry run again to get a new one." };
+    }
+    return pending;
+  }
+};
+
 // src/tools/wallet.ts
+async function readChainIdentifier() {
+  const { response } = await getSuiClient().ledgerService.getServiceInfo({});
+  return response.chainId ?? "";
+}
 async function buildAndDryRun(tx, sender) {
   const client = getSuiClient();
   tx.setSenderIfNotSet(sender);
@@ -65918,30 +65964,91 @@ async function buildAndDryRun(tx, sender) {
   });
   return { txBytes, dryRun };
 }
-async function signAndExecute(tx, sender) {
+async function signAndSubmit(txBytes, sender) {
   const keypair = getActiveKeypair();
-  if (!keypair) throw new Error("Cannot load keypair for active address");
-  const client = getSuiClient();
-  tx.setSenderIfNotSet(sender);
-  const txBytes = await tx.build({ client });
+  if (!keypair || keypair.toSuiAddress() !== sender) throw new Error(`Cannot load keypair for ${sender}`);
   const { signature } = await keypair.signTransaction(txBytes);
-  return client.core.executeTransaction({
+  return getSuiClient().core.executeTransaction({
     transaction: txBytes,
     signatures: [signature],
     include: { effects: true }
   });
 }
-function registerWalletTools(server) {
+function realDeps() {
+  return {
+    label: getNetwork(),
+    chainIdentifier: readChainIdentifier,
+    activeAddress: getActiveAddress,
+    dryRun: buildAndDryRun,
+    signAndSubmit,
+    now: Date.now,
+    randomHex: () => randomBytes3(4).toString("hex")
+  };
+}
+var ACTIONS = {
+  transfer: "TRANSFER_SUI",
+  call: "MOVE_CALL",
+  publish: "PUBLISH_PACKAGE"
+};
+function errorResult(text) {
+  return { content: [{ type: "text", text }], isError: true };
+}
+function registerWalletTools(server, overrides = {}) {
+  const deps = { ...realDeps(), ...overrides };
+  const store = new PendingStore();
+  let verified = null;
+  async function verifyNetwork() {
+    if (verified) return verified;
+    let chainId;
+    try {
+      chainId = await deps.chainIdentifier();
+    } catch (e) {
+      return { ok: false, error: `Network not verified: could not read the chain id of the ${deps.label} node (${e.message})` };
+    }
+    const check3 = classifyChain(deps.label, chainId);
+    if (check3.ok) verified = check3;
+    return check3;
+  }
+  async function prepare(kind, tx, signer, chain2, details) {
+    try {
+      const { txBytes, dryRun } = await deps.dryRun(tx, signer);
+      const { id } = store.add({ kind, network: chain2.network, signer, txBytes, createdAt: deps.now() }, deps.randomHex());
+      return {
+        content: [{
+          type: "text",
+          text: safeStringify({
+            action: ACTIONS[kind],
+            status: "PENDING_APPROVAL",
+            pending_id: id,
+            network: chain2.network,
+            chain_id: chain2.chainId,
+            signer,
+            ...details,
+            dry_run: dryRun,
+            instruction: `To send this exact transaction, call sui_wallet_execute with pending_id="${id}" and confirm_network="${chain2.network}". It expires in 10 minutes.`
+          })
+        }]
+      };
+    } catch (e) {
+      return errorResult(`Dry-run failed: ${e.message}`);
+    }
+  }
   server.tool(
     "sui_wallet_status",
-    "Show active wallet address, network, and SUI balance",
+    "Show active wallet address, verified network, and SUI balance",
     {},
     async () => {
-      const address = getActiveAddress();
+      const address = deps.activeAddress();
       if (!address) {
         return {
           content: [{ type: "text", text: "Error: No active SUI wallet. Run `sui client active-address` to check." }],
           isError: true
+        };
+      }
+      const chain2 = await verifyNetwork();
+      if (!chain2.ok) {
+        return {
+          content: [{ type: "text", text: safeStringify({ address, network: "unverified", network_error: chain2.error }) }]
         };
       }
       const client = getSuiClient();
@@ -65953,7 +66060,8 @@ function registerWalletTools(server) {
             type: "text",
             text: safeStringify({
               address,
-              network: getNetwork(),
+              network: chain2.network,
+              chain_id: chain2.chainId,
               sui_balance: `${(Number(bal) / 1e9).toFixed(4)} SUI`,
               raw_balance: bal
             })
@@ -65964,73 +66072,47 @@ function registerWalletTools(server) {
   );
   server.tool(
     "sui_wallet_transfer",
-    "Transfer SUI to a recipient. Returns a dry-run summary for user confirmation \u2014 does NOT auto-execute.",
+    "Dry-run a SUI transfer to a recipient. Signs nothing: returns the simulation and a pending_id that sui_wallet_execute sends.",
     {
       recipient: external_exports.string().describe("Recipient SUI address"),
-      amount: external_exports.number().describe("Amount in SUI (e.g. 1.5)"),
-      execute: external_exports.boolean().optional().default(false).describe("Set true to execute after approval (default: dry-run only)")
+      amount: external_exports.number().describe("Amount in SUI (e.g. 1.5)")
     },
-    async ({ recipient, amount, execute }) => {
-      const address = getActiveAddress();
+    async ({ recipient, amount }) => {
+      const address = deps.activeAddress();
       if (!address) {
-        return { content: [{ type: "text", text: "Error: No active wallet" }], isError: true };
+        return errorResult("Error: No active wallet");
       }
+      const chain2 = await verifyNetwork();
+      if (!chain2.ok) return errorResult(chain2.error);
       const amountMist = Math.floor(amount * 1e9);
       const tx = new Transaction2();
       const [coin] = tx.splitCoins(tx.gas, [amountMist]);
       tx.transferObjects([coin], recipient);
-      if (!execute) {
-        try {
-          const { dryRun } = await buildAndDryRun(tx, address);
-          return {
-            content: [{
-              type: "text",
-              text: safeStringify({
-                action: "TRANSFER_SUI",
-                status: "PENDING_APPROVAL",
-                network: getNetwork(),
-                from: address,
-                to: recipient,
-                amount: `${amount} SUI (${amountMist} MIST)`,
-                dry_run: dryRun,
-                instruction: "Call this tool again with execute=true to send the transaction."
-              })
-            }]
-          };
-        } catch (e) {
-          return { content: [{ type: "text", text: `Dry-run failed: ${e.message}` }], isError: true };
-        }
-      }
-      try {
-        const result = await signAndExecute(tx, address);
-        return {
-          content: [{
-            type: "text",
-            text: safeStringify({ action: "TRANSFER_SUI", status: "EXECUTED", network: getNetwork(), result })
-          }]
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: `Execution failed: ${e.message}` }], isError: true };
-      }
+      return prepare("transfer", tx, address, chain2, {
+        from: address,
+        to: recipient,
+        amount: `${amount} SUI (${amountMist} MIST)`
+      });
     }
   );
   server.tool(
     "sui_wallet_call",
-    "Call a Move function. Returns a dry-run summary for user confirmation \u2014 does NOT auto-execute.",
+    "Dry-run a Move function call. Signs nothing: returns the simulation and a pending_id that sui_wallet_execute sends.",
     {
       package_id: external_exports.string().describe("Package ID"),
       module: external_exports.string().describe("Module name"),
       function_name: external_exports.string().describe("Function name"),
       type_args: external_exports.array(external_exports.string()).optional().default([]).describe("Type arguments"),
       args: external_exports.array(external_exports.string()).optional().default([]).describe("Function arguments"),
-      gas_budget: external_exports.number().optional().default(5e7).describe("Gas budget in MIST"),
-      execute: external_exports.boolean().optional().default(false).describe("Set true to execute after approval")
+      gas_budget: external_exports.number().optional().default(5e7).describe("Gas budget in MIST")
     },
-    async ({ package_id, module, function_name, type_args, args, gas_budget, execute }) => {
-      const address = getActiveAddress();
+    async ({ package_id, module, function_name, type_args, args, gas_budget }) => {
+      const address = deps.activeAddress();
       if (!address) {
-        return { content: [{ type: "text", text: "Error: No active wallet" }], isError: true };
+        return errorResult("Error: No active wallet");
       }
+      const chain2 = await verifyNetwork();
+      if (!chain2.ok) return errorResult(chain2.error);
       const target = `${package_id}::${module}::${function_name}`;
       const tx = new Transaction2();
       tx.setGasBudget(gas_budget);
@@ -66039,58 +66121,25 @@ function registerWalletTools(server) {
         typeArguments: type_args,
         arguments: args.map((a) => a.startsWith("0x") ? tx.object(a) : tx.pure.string(a))
       });
-      if (!execute) {
-        try {
-          const { dryRun } = await buildAndDryRun(tx, address);
-          return {
-            content: [{
-              type: "text",
-              text: safeStringify({
-                action: "MOVE_CALL",
-                status: "PENDING_APPROVAL",
-                network: getNetwork(),
-                signer: address,
-                target: `${package_id}::${module}::${function_name}`,
-                type_args,
-                args,
-                gas_budget,
-                dry_run: dryRun,
-                instruction: "Call this tool again with execute=true to send the transaction."
-              })
-            }]
-          };
-        } catch (e) {
-          return { content: [{ type: "text", text: `Dry-run failed: ${e.message}` }], isError: true };
-        }
-      }
-      try {
-        const result = await signAndExecute(tx, address);
-        return {
-          content: [{
-            type: "text",
-            text: safeStringify({ action: "MOVE_CALL", status: "EXECUTED", network: getNetwork(), result })
-          }]
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: `Execution failed: ${e.message}` }], isError: true };
-      }
+      return prepare("call", tx, address, chain2, { target, type_args, args, gas_budget });
     }
   );
   server.tool(
     "sui_wallet_publish",
-    "Publish a Move package. Build uses CLI, publish uses SDK. Returns dry-run for confirmation.",
+    "Build a Move package with the CLI and dry-run its publish. Signs nothing: returns the simulation and a pending_id that sui_wallet_execute sends.",
     {
       package_path: external_exports.string().describe("Path to Move package directory"),
       gas_budget: external_exports.number().optional().default(2e9).describe(
         "Gas budget in MIST. Since Protocol 143 every Publish/Upgrade command is charged up front: 1_000_000_000 + 10_000_000 per module + 10_000_000 per listed dependency MIST, on top of computation and storage; a budget below the minimum budget plus that charge is rejected with GasBudgetTooLow. Default 2 SUI fits a small package; raise it for many modules or a large package, or lower it for a tiny one (charge + normal gas)."
-      ),
-      execute: external_exports.boolean().optional().default(false).describe("Set true to execute after approval")
+      )
     },
-    async ({ package_path, gas_budget, execute }) => {
-      const address = getActiveAddress();
+    async ({ package_path, gas_budget }) => {
+      const address = deps.activeAddress();
       if (!address) {
-        return { content: [{ type: "text", text: "Error: No active wallet" }], isError: true };
+        return errorResult("Error: No active wallet");
       }
+      const chain2 = await verifyNetwork();
+      if (!chain2.ok) return errorResult(chain2.error);
       const buildArgs = ["move", "build", "--dump-bytecode-as-base64", "--path", package_path];
       let buildOutput;
       try {
@@ -66106,46 +66155,72 @@ function registerWalletTools(server) {
         dependencies: buildOutput.dependencies
       });
       tx.transferObjects([upgradeCap], address);
-      if (!execute) {
-        try {
-          const { dryRun } = await buildAndDryRun(tx, address);
-          return {
-            content: [{
-              type: "text",
-              text: safeStringify({
-                action: "PUBLISH_PACKAGE",
-                status: "PENDING_APPROVAL",
-                network: getNetwork(),
-                signer: address,
-                package_path,
-                gas_budget,
-                modules_count: buildOutput.modules.length,
-                dry_run: dryRun,
-                instruction: "Call this tool again with execute=true to publish."
-              })
-            }]
-          };
-        } catch (e) {
-          return { content: [{ type: "text", text: `Dry-run failed: ${e.message}` }], isError: true };
-        }
+      return prepare("publish", tx, address, chain2, {
+        package_path,
+        gas_budget,
+        modules_count: buildOutput.modules.length
+      });
+    }
+  );
+  server.registerTool(
+    "sui_wallet_execute",
+    {
+      description: "Sign and submit, with the active wallet, the exact transaction an earlier wallet dry run simulated. A person has to approve every call.",
+      inputSchema: {
+        pending_id: external_exports.string().describe("pending_id from the dry run of the transaction to send"),
+        confirm_network: external_exports.enum(["mainnet", "testnet", "devnet", "localnet"]).describe(
+          "Network the transaction goes to; must be the one this server is connected to"
+        )
+      },
+      // Claude Code always asks a person before a tool that carries this.
+      _meta: { "anthropic/requiresUserInteraction": true }
+    },
+    async ({ pending_id, confirm_network }) => {
+      const chain2 = await verifyNetwork();
+      if (!chain2.ok) return errorResult(chain2.error);
+      if (confirm_network !== chain2.network) {
+        return errorResult(
+          `confirm_network is ${confirm_network}, but this server is connected to ${chain2.network}. Nothing was signed.`
+        );
+      }
+      const pending = store.take(pending_id, deps.now());
+      if ("error" in pending) return errorResult(pending.error);
+      if (pending.network !== chain2.network) {
+        return errorResult(`This transaction was simulated on ${pending.network}, not ${chain2.network}. Nothing was signed.`);
+      }
+      const address = deps.activeAddress();
+      if (pending.signer !== address) {
+        return errorResult(
+          `This transaction was simulated for ${pending.signer}, but the active address is now ${address ?? "not set"}. Nothing was signed; run the dry run again.`
+        );
       }
       try {
-        const result = await signAndExecute(tx, address);
+        const result = await deps.signAndSubmit(pending.txBytes, pending.signer);
         return {
           content: [{
             type: "text",
-            text: safeStringify({ action: "PUBLISH_PACKAGE", status: "EXECUTED", network: getNetwork(), result })
+            text: safeStringify({
+              action: ACTIONS[pending.kind],
+              status: "EXECUTED",
+              pending_id: pending.id,
+              network: chain2.network,
+              chain_id: chain2.chainId,
+              result
+            })
           }]
         };
       } catch (e) {
-        return { content: [{ type: "text", text: `Publish failed: ${e.message}` }], isError: true };
+        return errorResult(
+          `Execution failed: ${e.message}
+The transaction may still have reached the network: check the wallet before preparing it again.`
+        );
       }
     }
   );
 }
 
 // src/index.ts
-function createServer() {
+function createServer(deps) {
   const server = new McpServer({
     name: "sui-dev-mcp",
     version: "1.0.0"
@@ -66158,7 +66233,7 @@ function createServer() {
   registerNetworkTools(server);
   registerNameTools(server);
   registerPackageTools(server);
-  registerWalletTools(server);
+  registerWalletTools(server, deps);
   return server;
 }
 async function main() {
