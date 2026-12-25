@@ -29,7 +29,7 @@ sui-full-stack:
        - Call sui-red-team (report: docs/security/red-team-report.md)
        - Git commit
   → Phase 6: Call sui-deployer (red-team report has no EXPLOITED findings)
-       - Deploy to devnet (auto)
+       - Deploy to devnet (you approve)
        - Git commit deployment
   → Phase 7: Generate docs
 

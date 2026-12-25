@@ -78,7 +78,7 @@
 /sui-deployer
 
 # Choose network:
-→ Devnet: Fully automated
+→ Devnet: Quick iteration (you approve)
 → Testnet: Confirmation required
 → Mainnet: Full security checklist
 ```
@@ -168,11 +168,11 @@ Fast, focused operations for common tasks:
 → Coverage report
 ```
 
-## 🪝 Hooks (8 Auto Hooks)
+## 🪝 Hooks (9 Auto Hooks)
 
-Plugin includes 8 automatic hooks across 5 event types:
+Plugin includes 9 automatic hooks across 5 event types:
 
-- **PreToolUse (3):** Gas budget guard, red-team reminder before deploy, tx-approval guard
+- **PreToolUse (4):** Gas budget guard, red-team reminder before deploy, tx-approval guard, wallet-execute-guard (asks before an MCP wallet tool signs)
 - **UserPromptSubmit (1):** Mainnet operation warning
 - **PostToolUse (2):** Build the Move package after `.move` edits and report compile errors, JSON-RPC (removed in sui 3.0) warning
 - **SessionStart (1):** Show active SUI network

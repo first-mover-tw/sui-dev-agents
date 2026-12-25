@@ -335,14 +335,14 @@ If not → back to Phase 5, run sui-red-team.
 "Ready to deploy?"
 
 "Deploy to which network?"
-  A) Devnet (automated)
+  A) Devnet (quick iteration)
   B) Testnet (confirmation required)
   C) Mainnet (strict checks)
 
 → Call sui-deployer with selected network
 
 Deployment process varies by network:
-  - Devnet: Fully automated
+  - Devnet: Quick iteration (you approve)
   - Testnet: Security check → Ask confirmation → Deploy
   - Mainnet: Full checklist → Confirmation code → Deploy
 

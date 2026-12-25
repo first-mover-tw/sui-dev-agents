@@ -46,10 +46,10 @@ Delegate to sui-tester-subagent
 - Output: Test results, coverage report
 
 ### Phase 4: Deployment (sui-deployer)
-Delegate to sui-deployer-subagent and tell it to run its red-team report check first: it publishes only when `docs/security/red-team-report.md` names this package, lists no EXPLOITED findings and its fingerprint still matches the Move sources. If it reports that the check failed, go back to Phase 3 and run sui-red-team-subagent
-- Deploy to devnet → testnet → mainnet
-- Verify deployment
-- Output: Package IDs, deployment report
+Delegate to sui-deployer-subagent and tell it to run its red-team report check first: it hands back publish commands only when `docs/security/red-team-report.md` names this package, lists no EXPLOITED findings and its fingerprint still matches the Move sources. If it reports that the check failed, go back to Phase 3 and run sui-red-team-subagent
+- The deployer prepares and hands back the publish commands, pinned with `--client.env`; it does not sign. Every publish (devnet, testnet, mainnet) runs in the main conversation
+- You are a subagent, so pass the commands, package path, gas figures and red-team result up in your report. Do not wait for or report Package IDs
+- Output: publish commands, package path, gas figures, red-team result
 
 ## Instructions
 

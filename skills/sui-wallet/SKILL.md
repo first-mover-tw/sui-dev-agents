@@ -25,7 +25,7 @@ There is no MCP tool for upgrades; use `sui client upgrade`.
 
 1. Call `sui_wallet_transfer`, `sui_wallet_call` or `sui_wallet_publish`. The server checks the node's chain id against its `SUI_NETWORK`, builds the transaction and simulates it.
 2. It returns `status: "PENDING_APPROVAL"` with `pending_id`, `network`, `chain_id`, `signer`, the `dry_run` result (effects, gas) and an `instruction`.
-3. Show the user that summary, with the recipient or target as it appears in the dry-run result.
+3. Show the user that summary. `dry_run` holds effects and events only, and `to` or `target` echo what you passed in: for a transfer, read the recipient from the new coin's owner in the effects (a short address is zero-padded).
 4. After the user approves, call `sui_wallet_execute` with `pending_id` and `confirm_network` (the `network` from step 2). It sends exactly the simulated bytes, and Claude Code asks the user on every call.
 5. Check `result`. `status: "EXECUTED"` only means the submission returned: an on-chain failure shows as `result.$kind: "FailedTransaction"`.
 

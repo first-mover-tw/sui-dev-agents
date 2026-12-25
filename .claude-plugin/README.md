@@ -159,7 +159,7 @@ Claude Code nests subagents three layers deep, so a category agent calls its sub
    - `sui-frontend-subagent` → Build React UI
    - `sui-tester-subagent` → Run tests
    - `sui-red-team-subagent` → Attack the contracts; deployment waits for a report with no EXPLOITED findings
-   - `sui-deployer-subagent` → Deploy to networks
+   - `sui-deployer-subagent` → Prepare the deployment; the main conversation publishes
 
 ### Example 2: Add Kiosk to Existing Project
 
