@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -86,6 +86,8 @@ test("the plugin manifest starts a file that is in the repository", () => {
   assert.equal(server.command, "node");
   assert.deepEqual(server.args, ["${CLAUDE_PLUGIN_ROOT}/mcp-server/bundle/server.mjs"]);
   assert.ok(fs.existsSync(SERVER), "mcp-server/bundle/server.mjs is missing");
+  // A value here replaces the user's own SUI_NETWORK, which docs/GUIDE.md tells them to set.
+  assert.equal(server.env?.SUI_NETWORK, undefined);
 });
 
 // Claude Code reads a .mcp.json at the root of a directory it is opened in as
@@ -98,6 +100,15 @@ test("the repository root has no .mcp.json", () => {
     !fs.existsSync(path.join(REPO, ".mcp.json")),
     "a root .mcp.json is loaded as project config, where ${CLAUDE_PLUGIN_ROOT} is unset; declare the server in .claude-plugin/plugin.json",
   );
+});
+
+test("a bad SUI_GRPC_URL stops the server with an error that names it; scheme case does not matter", () => {
+  const start = (url) =>
+    spawnSync(process.execPath, [SERVER], { input: "", encoding: "utf8", timeout: 5000, env: { ...process.env, SUI_NETWORK: "testnet", SUI_GRPC_URL: url } });
+  for (const url of ["fullnode.testnet.sui.io:443", "ftp://x", "http://", "https://:443"]) {
+    assert.match(start(url).stderr, /Invalid SUI_GRPC_URL/, url);
+  }
+  assert.equal(start("HTTPS://fullnode.testnet.sui.io:443").stderr, "");
 });
 
 test("the bundle answers initialize from an empty directory", async () => {
@@ -125,8 +136,8 @@ test("a wallet tool that sends a transaction defaults to not executing", async (
 });
 
 test("the bundle directory holds the two built files and no path from the machine that built them", () => {
-  assert.deepEqual(fs.readdirSync(BUNDLE_DIR).sort(), ["THIRD-PARTY-NOTICES.txt", "server.mjs"]);
-  for (const f of fs.readdirSync(BUNDLE_DIR)) {
+  assert.deepEqual(fs.readdirSync(BUNDLE_DIR).filter((f) => f !== ".DS_Store").sort(), ["THIRD-PARTY-NOTICES.txt", "server.mjs"]);
+  for (const f of ["THIRD-PARTY-NOTICES.txt", "server.mjs"]) {
     const text = fs.readFileSync(path.join(BUNDLE_DIR, f), "utf8");
     for (const needle of ["/Users/", "/home/", "C:\\Users\\"]) {
       assert.equal(text.includes(needle), false, `${f}: found ${needle}`);

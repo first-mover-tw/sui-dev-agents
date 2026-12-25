@@ -72,7 +72,7 @@ All methods are under the `.core` namespace:
 
 ### Instance Methods (via `useDAppKit()`)
 
-> **Note:** `useSuiClientQuery()`, `useSuiClientMutation()`, `useSignAndExecuteTransaction()` (mutation hook), `useSignTransaction()`, `useSignPersonalMessage()` are all **removed** in v2.
+> **Note:** `useSuiClientQuery()`, `useSuiClientMutation()`, `useSignAndExecuteTransaction()` (mutation hook), `useSignTransaction()`, `useSignPersonalMessage()` were all **removed** in v2 and are still absent in 3.x.
 
 - `dAppKit.signAndExecuteTransaction({ transaction })` - Sign + execute (async, returns discriminated union)
 - `dAppKit.signTransaction({ transaction })` - Sign only (for sponsored flows)

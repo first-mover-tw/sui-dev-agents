@@ -200,6 +200,12 @@ test('sui-stack fingerprint -> query, hash, trailing slash and quote style are o
   assert.equal(m, await stackMarker(pages(10)))
 })
 
+test('sui-stack fingerprint -> an absolute docs.sui.io link is the same link', async () => {
+  const abs = pages(10).map((p, i) => (i % 2 ? `https://docs.sui.io${p}` : p))
+  assert.equal(await stackMarker(abs), await stackMarker(pages(10)))
+  assert.equal(await stackMarker([...pages(10), 'https://example.com/sui-stack/p99']), await stackMarker(pages(10)))
+})
+
 test('sui-stack fingerprint -> the index page itself is not counted', async () => {
   const self = ['/sui-stack', '/sui-stack/', '/sui-stack/#top', '/sui-stack?x=1', '/sui-stack.md']
   assert.equal(await stackMarker([...pages(10), ...self]), await stackMarker(pages(10)))

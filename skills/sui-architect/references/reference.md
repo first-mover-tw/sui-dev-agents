@@ -230,7 +230,7 @@ public struct Vote has store {
 - `ExecutorCap` - Execute passed proposals
 
 **Recommended Tools:**
-- `sui-multisig` - Multi-signature control
+- `sui-ts-sdk` - Multisig addresses and signing (`references/advanced-patterns.md`)
 
 ---
 

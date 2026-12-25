@@ -1,6 +1,6 @@
 # SUI Dev Agents
 
-**v2.20.2** — An open-source toolkit built for the SUI community to streamline blockchain development. Provides skills, agents, commands, hooks, rules, and a built-in **MCP Server** for on-chain queries + agent wallet. Aligned with **SUI CLI v1.86+** (Protocol 147, mainnet v1.86.1), **SUI SDK v3** (`@mysten/sui` 3.2.x), **dApp Kit v3** (`@mysten/dapp-kit-react` / `@mysten/dapp-kit-core`), **Move 2024 Edition**, and **gRPC transport** (JSON-RPC shut down on public fullnodes — permanently deactivated 2026-07-31). Integrates [MystenLabs/skills](https://github.com/MystenLabs/skills) as source of truth (it replaces `MystenLabs/sui-dev-skills`, which was retired on 2026-11-02).
+**v2.20.3** — An open-source toolkit built for the SUI community to streamline blockchain development. Provides skills, agents, commands, hooks, rules, and a built-in **MCP Server** for on-chain queries + agent wallet. Aligned with **SUI CLI v1.86+** (Protocol 147, mainnet v1.86.1), **SUI SDK v3** (`@mysten/sui` 3.2.x), **dApp Kit v3** (`@mysten/dapp-kit-react` / `@mysten/dapp-kit-core`), **Move 2024 Edition**, and **gRPC transport** (JSON-RPC shut down on public fullnodes — permanently deactivated 2026-07-31). Integrates [MystenLabs/skills](https://github.com/MystenLabs/skills) as source of truth (it replaces `MystenLabs/sui-dev-skills`, which was retired on 2026-11-02).
 
 Works with **Claude Code** (full plugin) and other AI development tools (rules-only) — see [Platform Guides](docs/platforms/).
 
@@ -87,7 +87,7 @@ Red Team simulates real attack vectors against your Move contracts — reentranc
 
 ### 🔌 MCP Server + Agent Wallet
 
-Built-in MCP server with 14 tools for on-chain queries and wallet operations (gRPC-only). JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`). The 2026-07-31 public deactivation date is history:
+Built-in MCP server with 14 tools for on-chain queries and wallet operations (gRPC-only). JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`). Public fullnodes stopped serving JSON-RPC on 2026-07-31. The tools:
 
 ```bash
 # Query tools (no approval needed)

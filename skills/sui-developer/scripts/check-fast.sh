@@ -14,9 +14,10 @@ fi
 
 # Check 1: Compilation
 echo "1️⃣ Checking compilation..."
+# pipefail: without it the test sees tee's exit status, and a failed build passes.
+set -o pipefail
 if ! sui move build 2>&1 | tee build.log; then
     echo "❌ Compilation failed"
-    cat build.log
     exit 1
 fi
 echo "✅ Compilation successful"

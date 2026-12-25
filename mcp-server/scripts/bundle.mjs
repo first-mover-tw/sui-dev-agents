@@ -161,7 +161,7 @@ if (process.argv.includes('--check')) {
     return !fs.existsSync(file) || !fs.readFileSync(file).equals(bytes);
   });
   const expected = new Set(outputs.map(([name]) => name));
-  const extra = fs.existsSync(OUT_DIR) ? fs.readdirSync(OUT_DIR).filter((f) => !expected.has(f)) : [];
+  const extra = fs.existsSync(OUT_DIR) ? fs.readdirSync(OUT_DIR).filter((f) => !expected.has(f) && f !== '.DS_Store') : [];
   if (stale.length > 0 || extra.length > 0) {
     for (const [name] of stale) {
       console.error(`mcp-server/bundle/${name} is not what src/ and package-lock.json build to.`);

@@ -20,6 +20,6 @@
     "ExecutorCap"
   ],
   "recommended_tools": [
-    "sui-multisig"
+    "sui-ts-sdk"
   ]
 }

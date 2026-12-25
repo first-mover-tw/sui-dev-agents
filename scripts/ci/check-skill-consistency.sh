@@ -33,7 +33,7 @@ JSONRPC_PATTERN_MARK="@mysten/sui/jsonRpc"
 # Lines that look like import statements but are actually documentation:
 #   //          — commented out
 #   - import    — markdown bullet or diff removal
-#   + import    — diff addition (still might be valid; we'll not skip these)
+#   + import    — diff addition (skipped here; the stricter jsonRpc pattern does flag it)
 #   > ...       — blockquote/callout
 #   | ... |     — markdown table row
 # Also skip if the line itself contains negative context words.

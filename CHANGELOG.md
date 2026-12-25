@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.3] - 2026-12-25
+
+### Fixed
+- **`SUI_NETWORK` set in your shell had no effect on the MCP server.** The plugin manifest set it to `testnet` itself. That entry is gone; the server still uses testnet when the variable is unset. If your shell already exports `SUI_NETWORK=mainnet`, the MCP tools, wallet tools included, now use mainnet. A value other than `mainnet`, `testnet`, `devnet` or `localnet` (`local`, for example) now stops the server at startup with an error that names the variable.
+- `deploy-devnet.sh` and `deploy-testnet.sh` also ask the node which chain it serves before publishing, so an environment named `testnet` that points at mainnet is refused. When the environment does not exist, the message says how to add it.
+- `check-standard.sh` and `check-strict.sh` only worked from their own directory, where there is no Move package. They now run from the package directory. All three `check-*.sh` scripts also reported success when the package did not compile; they now exit with code 1.
+- The `mainnet-guard` hook recognises Chinese prompts (主網, 部署, 發布, 升級, …). The `jsonrpc-warn` hook also covers `.jsx`, `.mts`, `.cts`, `.mjs` and `.cjs`, and flags `SuiJsonRpcClient` and `@mysten/sui/jsonRpc`.
+- `SUI_GRPC_URL` accepts an upper-case scheme, and a URL without a host is reported by variable name.
+- The ecosystem agent delegated to three skills that do not exist (`sui-multisig`, `sui-oracle`, `sui-nft-protocol`). Those entries are removed and the agent is pointed at the skills that cover the topics.
+- Docs: the Walrus config download fails on an HTTP error instead of saving the error page; Seal 503 responses that a retry cannot fix; the Predict no-trade window is measured from the order's price time; `PredictPreflightError`; LSP setup needs no file copied.
+
 ## [2.20.2] - 2026-12-25
 
 ### Fixed

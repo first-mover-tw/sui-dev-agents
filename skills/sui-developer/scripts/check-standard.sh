@@ -5,7 +5,7 @@ echo "🔍 Standard Mode Quality Check"
 echo ""
 
 # Run fast mode first
-./check-fast.sh || exit 1
+"$(dirname "${BASH_SOURCE[0]}")/check-fast.sh" || exit 1
 
 # Check 3: Move linter
 echo "3️⃣ Running Move linter..."

@@ -329,7 +329,7 @@ Claude Code → MCP Protocol (stdio) → mcp-server/bundle/server.mjs
 - `.claude-plugin/plugin.json` (`mcpServers`) - MCP server config (auto-loaded by plugin)
 - `.lsp.json` - move-analyzer LSP config
 
-**Usage:** LSP config can be copied to project root for IDE integration
+**Usage:** Claude Code reads the LSP config from the installed plugin; `move-analyzer` must be on `PATH`
 
 ---
 
@@ -338,7 +338,7 @@ Claude Code → MCP Protocol (stdio) → mcp-server/bundle/server.mjs
 ```
 sui-dev-agents/
 ├── .claude-plugin/
-│   ├── plugin.json                    # Plugin metadata (v2.3.0)
+│   ├── plugin.json                    # Plugin metadata, MCP server
 │   └── plugin-marketplace-metadata.json
 │
 ├── commands/                          # 9 commands

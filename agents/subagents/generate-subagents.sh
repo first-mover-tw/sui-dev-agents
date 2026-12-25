@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Generate all 18 subagent definitions
+# Generate the skill-running subagent definitions
 
 subagents=(
   "sui-full-stack:sui-full-stack:sui-core-agent"
@@ -15,10 +15,7 @@ subagents=(
   "sui-walrus:sui-walrus:sui-ecosystem-agent"
   "sui-zklogin:sui-zklogin:sui-ecosystem-agent"
   "sui-passkey:sui-passkey:sui-ecosystem-agent"
-  "sui-oracle:sui-oracle:sui-ecosystem-agent"
   "sui-deepbook:sui-deepbook:sui-ecosystem-agent"
-  "sui-nft-protocol:sui-nft-protocol:sui-ecosystem-agent"
-  "sui-multisig:sui-multisig:sui-ecosystem-agent"
   "sui-move-ts-bridge:sui-move-ts-bridge:sui-ecosystem-agent"
 )
 
@@ -48,4 +45,4 @@ EOF
 done
 
 echo ""
-echo "All 18 subagent definitions generated!"
+echo "${#subagents[@]} subagent definitions generated."

@@ -549,7 +549,7 @@ Built-in MCP server (`mcp-server/`) provides 14 tools for on-chain data queries 
 
 ### Configuration
 
-Set `SUI_NETWORK` (default: testnet) and optionally `SUI_GRPC_URL` to override the gRPC endpoint. Only point `SUI_GRPC_URL` at nodes you trust — transaction resolution depends on its object data. localnet gRPC is unverified; override via `SUI_GRPC_URL` if needed.
+Set `SUI_NETWORK` to `mainnet`, `testnet`, `devnet` or `localnet` (default: testnet; any other value stops the server at startup) and optionally `SUI_GRPC_URL` to override the gRPC endpoint. Only point `SUI_GRPC_URL` at nodes you trust — transaction resolution depends on its object data. localnet gRPC is unverified; override via `SUI_GRPC_URL` if needed.
 
 ---
 
@@ -569,14 +569,14 @@ Automatic verification hooks in `hooks/hooks.json`.
 
 | Hook | Trigger | Purpose |
 |------|---------|---------|
-| `mainnet-guard` | Prompt mentions mainnet together with publish/upgrade/deploy/migrate (English) | Add a pre-flight checklist to Claude's context |
+| `mainnet-guard` | Prompt mentions mainnet together with publish/upgrade/deploy/migrate (English or Chinese) | Add a pre-flight checklist to Claude's context |
 
 ### PostToolUse Hooks (2)
 
 | Hook | Trigger | Purpose |
 |------|---------|---------|
 | `move-lint` | `Edit`/`Write` on `.move` files | Run `sui move build --test` on the owning package; on failure, give Claude the compiler output |
-| `jsonrpc-warn` | `Edit`/`Write` on `.ts`/`.tsx`/`.js` files | Tell Claude which lines use removed JSON-RPC calls |
+| `jsonrpc-warn` | `Edit`/`Write` on TypeScript and JavaScript files | Tell Claude which lines use removed JSON-RPC calls or `SuiJsonRpcClient` |
 
 ### SessionStart Hook (1)
 
@@ -670,10 +670,7 @@ CI rebuilds the bundle and fails if the committed file differs. The bundle carri
 
 move-analyzer LSP configuration for IDE integration.
 
-**Usage:**
-```bash
-cp ~/.claude/plugins/sui-dev-agents/.lsp.json ./
-```
+**Usage:** nothing to copy. Claude Code reads the file from the installed plugin; it only needs `move-analyzer` on your `PATH` (see the `sui-install` skill).
 
 **Provides:**
 - Move syntax highlighting

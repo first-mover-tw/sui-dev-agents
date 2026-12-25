@@ -14,11 +14,10 @@ Provide integration patterns and code for SUI ecosystem tools (Kiosk, Walrus, zk
 | Decentralized storage | sui-walrus-subagent | sui-walrus |
 | OAuth authentication | sui-zklogin-subagent | sui-zklogin |
 | WebAuthn auth | sui-passkey-subagent | sui-passkey |
-| Oracle data feeds | sui-oracle-subagent | sui-oracle |
 | DEX integration | sui-deepbook-subagent | sui-deepbook |
-| NFT protocol | sui-nft-protocol-subagent | sui-nft-protocol |
-| Multi-signature | sui-multisig-subagent | sui-multisig |
 | Full integration | sui-move-ts-bridge-subagent | sui-move-ts-bridge |
+
+There is no dedicated subagent for these; use the skill named here: multisig → `sui-ts-sdk` (signing) and `sui-deployer` (publishing from a multisig address); oracle feeds → `sui-docs-query`; NFT and other object design → `sui-architect`.
 
 ## Coordination Pattern
 

@@ -1,18 +1,17 @@
 {
   "name": "sui-dev-agents",
   "displayName": "SUI Dev Agents",
-  "version": "2.3.0",
   "description": "Complete SUI blockchain development toolkit with SDK v3 support, dApp Kit v3, skills, agents, commands, hooks, MCP server, and rules for Move smart contracts, frontend integration, testing, and deployment",
-  "longDescription": "SUI Dev Agents provides a comprehensive toolkit for building production-ready SUI blockchain applications. Includes 23 user-invocable skills, 19 orchestration agents, 9 commands, 8 auto hooks, 5 rule files, and a built-in MCP server with 14 gRPC tools. Covers the complete development lifecycle: architecture planning, Move smart contract development, adversarial security testing (Red Team), on-chain contract analysis (Decompile), frontend integration with SDK v3 and dApp Kit v3, comprehensive testing with coverage analysis, agent wallet operations, multi-network deployment, and ecosystem integrations (Kiosk, zkLogin, DeepBook, Walrus, SuiNS, etc.). All gRPC-native — no JSON-RPC dependency.",
+  "longDescription": "SUI Dev Agents provides a comprehensive toolkit for building production-ready SUI blockchain applications. Includes 27 skills, 19 orchestration agents, 9 commands, 8 auto hooks, 5 rule files, and a built-in MCP server with 14 gRPC tools. Covers the complete development lifecycle: architecture planning, Move smart contract development, adversarial security testing (Red Team), on-chain contract analysis (Decompile), frontend integration with SDK v3 and dApp Kit v3, comprehensive testing with coverage analysis, agent wallet operations, multi-network deployment, and ecosystem integrations (Kiosk, zkLogin, DeepBook, Walrus, SuiNS, etc.). All gRPC-native — no JSON-RPC dependency.",
   "author": {
     "name": "Ramon Liao",
     "url": "https://x.com/RamonLiaoYC"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/ramonliao/sui-dev-agents"
+    "url": "https://github.com/first-mover-tw/sui-dev-agents"
   },
-  "homepage": "https://github.com/ramonliao/sui-dev-agents#readme",
+  "homepage": "https://github.com/first-mover-tw/sui-dev-agents#readme",
   "license": "MIT",
   "keywords": [
     "sui",
@@ -31,7 +30,7 @@
     "zklogin",
     "walrus",
     "grpc",
-    "sdk-v2",
+    "sdk-v3",
     "mcp",
     "red-team",
     "security"
@@ -45,7 +44,7 @@
   ],
   "icon": "🌊",
   "features": [
-    "23 user-invocable skills for SUI development",
+    "27 skills for SUI development",
     "19 hierarchical orchestration agents",
     "9 commands for fast operations",
     "8 auto hooks across 5 event types",
@@ -72,9 +71,9 @@
     "rules": true
   },
   "documentation": {
-    "quickstart": "https://github.com/ramonliao/sui-dev-agents#-quick-start",
-    "guide": "https://github.com/ramonliao/sui-dev-agents/blob/main/docs/QUICKSTART.md",
-    "examples": "https://github.com/ramonliao/sui-dev-agents#-usage-examples"
+    "quickstart": "https://github.com/first-mover-tw/sui-dev-agents#-quick-start",
+    "guide": "https://github.com/first-mover-tw/sui-dev-agents/blob/main/docs/QUICKSTART.md",
+    "examples": "https://github.com/first-mover-tw/sui-dev-agents#-usage-examples"
   },
   "tags": [
     "sui-blockchain",

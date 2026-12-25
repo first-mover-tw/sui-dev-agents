@@ -5,7 +5,7 @@ echo "🔒 Strict Mode Quality Check"
 echo ""
 
 # Run standard mode first
-./check-standard.sh || exit 1
+"$(dirname "${BASH_SOURCE[0]}")/check-standard.sh" || exit 1
 
 # Check 6: Deep security audit
 echo "6️⃣ Running deep security audit..."

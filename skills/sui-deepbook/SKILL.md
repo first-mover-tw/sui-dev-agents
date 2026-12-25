@@ -194,7 +194,7 @@ DeepBook is **not** an implicit dependency. Declare it explicitly:
 deepbook = { r.mvr = "@deepbook/core" }
 ```
 
-Use the MVR name, not a `git`/`rev = "main"` dependency (a floating `main` pulls whatever upstream merged, not the deployed package). `@deepbook/core` resolves on the MVR registry (`GET https://mainnet.mvr.mystenlabs.com/v1/names/@deepbook/core` → HTTP 200 on 2026-12-05), and the official `MystenLabs/skills` `deepbook-move` skill uses the same MVR name, but spells it `{ mvr = "@deepbook/core" }`, which does not parse on `sui` 1.85.2 (`Invalid dependency; dependencies must have exactly one of the following fields: system, git, r.<resolver>, local, or on-chain`); the `r.mvr` form above builds there (`sui move build -e mainnet` printed `INCLUDING DEPENDENCY deepbook`). Do **not** also list `Sui` / `Token` framework git dependencies: the Sui framework is an implicit dependency of the toolchain, and DeepBook's own `Move.toml` pulls its `token` package (`packages/deepbook/Move.toml` @ `v9.0.0`).
+Use the MVR name, not a `git`/`rev = "main"` dependency (a floating `main` pulls whatever upstream merged, not the deployed package). `@deepbook/core` resolves on the MVR registry (`GET https://mainnet.mvr.mystenlabs.com/v1/names/@deepbook/core` → HTTP 200 on 2026-12-25), and the official `MystenLabs/skills` `deepbook-move` skill uses the same MVR name, but spells it `{ mvr = "@deepbook/core" }`, which does not parse on `sui` 1.86.1 (`Invalid dependency; dependencies must have exactly one of the following fields: system, git, r.<resolver>, local, or on-chain`); the `r.mvr` form above builds there (`sui move build -e mainnet` printed `INCLUDING DEPENDENCY deepbook`). Do **not** also list `Sui` / `Token` framework git dependencies: the Sui framework is an implicit dependency of the toolchain, and DeepBook's own `Move.toml` pulls its `token` package (`packages/deepbook/Move.toml` @ `v9.0.0`).
 
 Minimal Move call (most teams should use the SDK instead — direct Move integration is for protocol composability):
 
@@ -316,8 +316,8 @@ For endpoints and the full indexer-vs-SDK guidance, see
 Expiry-based prediction markets — a **separate** Move package, NOT the CLOB (no Pool /
 BalanceManager / order book; trades price against an LP vault). Testnet and mainnet deployments are
 both recorded in `@mysten/deepbook-v3` 3.5.0 and both run the **queued (delayed-execution)** trading
-line: mints and early sells are placed with `enqueue*`, filled about 800 ms later at Pyth's signed
-price, and followed with `waitForOutcome`; the immediate `mint*` / `redeem` builders abort with
+line: mints and early sells are placed with `enqueue*`, filled at Pyth's signed price about 800 ms later
+(the launch default), and followed with `waitForOutcome`; the immediate `mint*` / `redeem` builders abort with
 `EDelayedExecutionRequired`. On 2026-12-25 both `ProtocolConfig`s read `version_watermark` 6, `trading_paused: false`, `frozen: false`.
 Three additions since 3.1.2: a builder code per queued order (`builder` on `queueTx.enqueue*` and the
 session wrappers); per-underlying fee terms (`read.underlyingFees('BTC')` for new markets,
@@ -329,7 +329,7 @@ wiring, the asynchronous PLP queue and pitfalls, see **[references/predict.md](r
 verified against the 3.5.0 tarball and `MystenLabs/deepbookv3` tags `predict-v6.0.0` / `predict-orders-v3.0.0` (older sections still cite `v9.0.0`). There is no published
 Predict indexer host (unverified — none published).
 
-Official counterparts (`MystenLabs/skills@a9fa7c73`): `deepbook-overview/` (contract info, pool and coin tables) and `deepbook-move/` (calling DeepBook from Move; MVR dependency; upstream spells it `{ mvr = "@deepbook/core" }`, which `sui` 1.85.2 rejects, use `{ r.mvr = "@deepbook/core" }`).
+Official counterparts (`MystenLabs/skills@a9fa7c73`): `deepbook-overview/` (contract info, pool and coin tables) and `deepbook-move/` (calling DeepBook from Move; MVR dependency; upstream spells it `{ mvr = "@deepbook/core" }`, which `sui` 1.86.1 rejects, use `{ r.mvr = "@deepbook/core" }`).
 
 ## Best practices
 

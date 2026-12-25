@@ -65,7 +65,7 @@ export const PAGE_FINGERPRINTS = {
   'sui-stack': async (html) => {
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)
     if (!main) return null
-    const paths = [...new Set([...main[1].matchAll(/href=(["'])(\/sui-stack\/[^"']*)\1/g)]
+    const paths = [...new Set([...main[1].matchAll(/href=(["'])(?:https:\/\/docs\.sui\.io)?(\/sui-stack\/[^"']*)\1/g)]
       .map(m => m[2].replace(/[?#].*$/, '').replace(/\/+$/, ''))
       .filter(path => path !== '/sui-stack'))].sort()
     // Floor: the index links to about 13 pages. Far fewer means the markup moved.

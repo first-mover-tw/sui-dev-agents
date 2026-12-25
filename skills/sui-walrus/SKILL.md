@@ -80,12 +80,15 @@ For crash-recoverable uploads use `writeBlobFlow` / `writeFilesFlow` (see the pa
 
 ### Install Walrus CLI
 
+Needs `suiup` and a Sui wallet config first; the `sui-install` skill covers both.
+
 ```bash
 # Install Walrus CLI (official releases, via suiup)
 suiup install walrus
 
 # Download the client config (contexts: testnet = default, mainnet)
-curl --create-dirs https://docs.wal.app/setup/client_config.yaml \
+# Overwrites an existing client_config.yaml: back yours up if you edited it.
+curl -fsS --create-dirs https://docs.wal.app/setup/client_config.yaml \
   -o ~/.config/walrus/client_config.yaml
 ```
 
