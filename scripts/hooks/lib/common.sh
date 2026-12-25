@@ -221,7 +221,7 @@ SUI_LITERAL_CALL="sui[[:blank:]]+client([[:blank:]]+--client\\.env[[:blank:]]+[A
 # string is left unpaired and the line refused. A second pass would pair up what the
 # first left over, and swallow whatever stands between.
 plain_sui_bare() {
-  local line=$1 subs=$2 mark=$3 bare
+  local line=$1 subs=$2 mark=$3 bare rc=0
   local strings="s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/${mark}/g"
   local -a content=()
   local variables='s/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/'"${mark}"'/g'
@@ -230,17 +230,17 @@ plain_sui_bare() {
     # (Only strings of safe characters: it cannot reach across a word.)
     content=(-e "s/\"([${SAFE_CHARS}]*)\"|'([${SAFE_CHARS}]*)'/${mark}\\1\\2/g")
   fi
-  if grep -qiE "[\"'][^\"']*(sui|client|${subs})[^\"']*[\"']" <<<"$line"; then
-    return 1
-  fi
+  # (Only "searched and did not match" passes, here and below: a failed tool refuses.)
+  grep -qiE "[\"'][^\"']*(sui|client|${subs})[^\"']*[\"']" <<<"$line" || rc=$?
+  [[ $rc -eq 1 ]] || return 1
   bare=$(printf '%s\n' "$line" | sed -E \
     -e "$variables" \
     ${content[@]+"${content[@]}"} -e "$strings" \
     -e 's/[[:blank:]][0-9]*>&[0-9]+([[:blank:];&|]|$)/ \1/g' \
-    -e "s/[[:blank:]][0-9]*>>?[[:blank:]]*[${SAFE_CHARS}]+/ /g")
-  if grep -qvE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare"; then
-    return 1
-  fi
+    -e "s/[[:blank:]][0-9]*>>?[[:blank:]]*[${SAFE_CHARS}]+/ /g") || return 1
+  rc=0
+  grep -qvE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare" || rc=$?
+  [[ $rc -eq 1 ]] || return 1
   printf '%s\n' "$bare"
 }
 
