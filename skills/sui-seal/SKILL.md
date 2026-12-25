@@ -15,6 +15,8 @@ Targets: `@mysten/seal` 2.0.4 (^2.0.4), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 20
 
 **Address aliases:** key servers from `seal-v0.6.16` accept a session-key signature from any signer in the user address's alias set (`0x2::address_alias::AliasKey`), including zkLogin padded and unpadded forms; earlier servers rejected a user address that had aliases enabled (`MystenLabs/seal` @ `seal-v0.6.16`: `crates/key-server/src/server.rs:149,383-386` `authorized_signer`, `sui_rpc_client.rs:386-390` `get_address_aliases`; at `seal-v0.6.15` the server called `has_address_aliases` and rejected, `server.rs:117,397`). On the client, `SessionKey.setPersonalMessageSignature` verifies through `suiClient.core.verifySignature(...)` and throws `InvalidPersonalMessageSignatureError("Not valid")` on `valid: false` (`@mysten/seal@2.0.4` `dist/session-key.mjs:79-84`).
 
+**Full-node requirement (`seal-v0.6.17`):** the key server leaves the user signature check and the alias check to its full node (gRPC `VerifySignature` with `check_address_aliases`), so operators need a full node >= Sui v1.83.1; on an older one every decrypt request fails. Clients: `503` `Failure` means the full node could not verify (RPC error or no verdict; retry), `403` `InvalidSignature` means the signature is invalid (do not retry) (`MystenLabs/seal` @ `seal-v0.6.17`: `crates/key-server/src/server.rs:330-355`, `sui_rpc_client.rs:322-350`, `errors.rs:97-114`).
+
 ## What Seal Does
 
 1. **Encrypt** data client-side using Seal SDK
