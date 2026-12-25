@@ -31,7 +31,7 @@ When invoked, follow these steps:
    ```bash
    sui client publish --gas-budget <amount>
    ```
-   The plugin's `tx-approval-guard` hook asks the user to confirm this command. In a non-interactive run nobody can answer and it is denied; use the `sui_wallet_publish` MCP tool there.
+   The plugin's `tx-approval-guard` hook asks the user to confirm this command. In a non-interactive run nobody can approve, so the publish is refused on both the CLI path and the MCP path (`sui_wallet_execute` needs a person too); deploy from a terminal or an interactive session.
 
 5. **Parse deployment result**:
    - Package ID

@@ -253,7 +253,7 @@ Check MCP server connection and available tools.
 /mcp-status
 → Server: sui-dev-mcp (gRPC)
 → Network: testnet
-→ Tools: 14 available
+→ Tools: 15 available
 ```
 
 ### `/sui-dev-agents:wallet-status`
@@ -350,9 +350,11 @@ Comprehensive testing framework.
 Staged deployment to networks.
 
 **Networks:**
-- Devnet (fully automated)
+- Devnet (quick iteration)
 - Testnet (confirmation required)
 - Mainnet (full security checklist)
+
+Every publish runs in the main conversation, where the hook asks you first; a subagent can only dry-run.
 
 **Best for:** Production deployment
 
@@ -388,7 +390,7 @@ Move Book code quality checklist analysis.
 Agent wallet operations via MCP server.
 
 **Features:**
-- Dry-run → approve → execute workflow
+- Dry run → you approve → `sui_wallet_execute` sends exactly what was simulated
 - Transfer, call, publish operations
 - SDK-based PTB (no CLI shell injection risk)
 
@@ -518,7 +520,7 @@ Agent({
 
 ### Overview
 
-Built-in MCP server (`mcp-server/`) provides 14 tools for on-chain data queries and wallet operations. It ships as one prebuilt file, `mcp-server/bundle/server.mjs`, so there is nothing to install: it needs only Node.js 22 or newer on `PATH`. Uses a single **gRPC client** (`SuiGrpcClient`, `@mysten/sui` SDK v3) for all tools — gRPC-only; the earlier JSON-RPC path has been removed. All responses use `safeStringify` for consistent BigInt handling.
+Built-in MCP server (`mcp-server/`) provides 15 tools for on-chain data queries and wallet operations. It ships as one prebuilt file, `mcp-server/bundle/server.mjs`, so there is nothing to install: it needs only Node.js 22 or newer on `PATH`. Uses a single **gRPC client** (`SuiGrpcClient`, `@mysten/sui` SDK v3) for all tools — gRPC-only; the earlier JSON-RPC path has been removed. All responses use `safeStringify` for consistent BigInt handling.
 
 ### Query Tools (10)
 
@@ -535,16 +537,23 @@ Built-in MCP server (`mcp-server/`) provides 14 tools for on-chain data queries 
 | `sui_resolve_name` | SuiNS bidirectional name resolution |
 | `sui_get_package` | Package modules, structs, functions |
 
-### Wallet Tools (4)
+### Wallet Tools (5)
 
 | Tool | Description |
 |------|-------------|
-| `sui_wallet_status` | Active address + balance |
-| `sui_wallet_transfer` | Transfer SUI/coins |
-| `sui_wallet_call` | Call Move function |
-| `sui_wallet_publish` | Publish Move package |
+| `sui_wallet_status` | Active address, network and SUI balance |
+| `sui_wallet_transfer` | Dry-run a SUI transfer; returns a `pending_id` |
+| `sui_wallet_call` | Dry-run a Move function call; returns a `pending_id` |
+| `sui_wallet_publish` | Build a package and dry-run its publish; returns a `pending_id` |
+| `sui_wallet_execute` | Sign and submit the transaction behind a `pending_id`; takes `pending_id` and `confirm_network` |
 
-**Security model:** Wallet tools use dry-run → `PENDING_APPROVAL` → execute flow. The `tx-approval-guard` hook asks for confirmation before a direct `sui client` signing command runs. It reads the command text, so it is a reminder, not a sandbox.
+**Security model:**
+
+- The dry-run tools (`sui_wallet_transfer`, `_call`, `_publish`) never sign. They return `status: "PENDING_APPROVAL"` with `pending_id`, `network`, `chain_id`, `signer`, the dry-run result and an `instruction`.
+- `sui_wallet_execute` signs the stored transaction, byte for byte what was simulated, only if the node's chain id matches the server's `SUI_NETWORK` label and `confirm_network`, and only for the address that simulated it. A `pending_id` works once, expires after 10 minutes, and at most 20 wait at a time (in the server's memory).
+- `sui_wallet_execute` carries `requiresUserInteraction`, so Claude Code asks a person on every call, even when an allow rule covers the tool. Where nobody can answer, the call is refused.
+- `status: "EXECUTED"` means the submission returned, not that the transaction succeeded: check `result`, where an on-chain failure shows as `result.$kind: "FailedTransaction"`.
+- The `wallet-execute-guard` and `tx-approval-guard` hooks (below) cover the MCP path and direct `sui client` commands. They are reminders, not a sandbox.
 
 ### Configuration
 
@@ -556,13 +565,25 @@ Set `SUI_NETWORK` to `mainnet`, `testnet`, `devnet` or `localnet` (default: test
 
 Automatic verification hooks in `hooks/hooks.json`.
 
-### PreToolUse Hooks (3)
+### PreToolUse Hooks (4)
 
 | Hook | Trigger | Purpose |
 |------|---------|---------|
-| `gas-budget-guard` | `Bash` with `sui client publish` / `upgrade` and `--gas-budget` of 10 SUI or more | Ask for confirmation before the command runs |
+| `gas-budget-guard` | `Bash` with `sui client publish` / `upgrade` and `--gas-budget` of 10 SUI or more | Ask for confirmation of a simulation with such a budget; for a command that signs, `tx-approval-guard` decides instead, and its question mentions the budget |
 | `red-team-guard` | `Bash` with `sui client publish` / `upgrade` | Remind Claude that the `sui-red-team` skill can be run first |
-| `tx-approval-guard` | `Bash` with a `sui client` command that signs or broadcasts (`publish`, `upgrade`, `call`, `ptb`, `transfer*`, `pay*`, `send-funds`, ...) | Ask for confirmation; `--dry-run`, `--dev-inspect`, `--preview`, `--serialize-unsigned-transaction`, `--help` and `-h` pass without a question |
+| `tx-approval-guard` | `Bash` with a `sui client` command that signs or broadcasts (`publish`, `upgrade`, `call`, `ptb`, `transfer*`, `pay*`, `send-funds`, ...), a `sui client switch`, or a script file that signs | Ask in the main conversation; refuse signing in a subagent |
+| `wallet-execute-guard` | The `sui-dev-mcp` tools `sui_wallet_execute`, `_transfer`, `_call` and `_publish` | Ask before `sui_wallet_execute`, refuse it in a subagent; dry runs pass |
+
+**`tx-approval-guard` in detail:**
+
+- **Network and signer.** The question shows the env alias, the chain id the node reports and the signer, with `MAINNET:` first on mainnet. A specific network is named only when the whole command is readable (`cd <dir>` and literal `sui client` calls that agree on the env); otherwise, or when the lookup fails, the first line is `NETWORK UNKNOWN`. Pin the env with `--client.env <alias>` directly after `sui client`.
+- **Subagents never sign.** In a subagent every signing command is refused, on every network, without calling `sui`. It can still simulate.
+- **Simulations.** `--dry-run`, `--dev-inspect`, `--preview`, `--serialize-unsigned-transaction`, `--help` and `-h` pass without a question when the line can be read exactly: plain words, `$NAME` variables, simple quoted strings, output redirections, and `;`, `&&`, `|` between commands. `sudo sui client publish --dry-run`, `bash -c "sui client publish --dry-run"`, a command substitution, a here-string or a trailing comment are asked anyway (refused in a subagent).
+- **`sui client switch`.** It passes without a question only when every switch call is written plainly with literal `--address`, `--env <alias on a non-mainnet chain>`, `--json`, `-q`/`--quiet` or `--help`/`-h`. Otherwise it asks; a subagent is refused.
+- **Scripts.** A script the command runs (`bash x.sh`, `source x.sh`, `./x`) is read one level deep. One with a signing line is asked (refused in a subagent), and so is one that cannot be read (missing, or over 262144 bytes) whose name says deploy, publish, upgrade or mainnet.
+- **Size bounds.** A command over 131072 bytes, more than 50 lines or 200 `;&|` pieces that sign, or more than 20 script files, 8 seconds of reading them, or too many directory changes to follow, ends in a question (refused in a subagent) rather than going through unread.
+
+**`wallet-execute-guard` in detail:** the question shows `Network (declared):` (what the call put in `confirm_network`) and `Pending:` (the `pending_id`). The first line is `MAINNET:` for a declared mainnet, and `NETWORK UNKNOWN` when the server is not the plugin's bundled one or `confirm_network` is missing or unknown. The dry-run tools pass, except on an older or hand-configured server that still takes `execute` on them: then they are asked, with `NETWORK UNKNOWN` and an `Action:` line.
 
 ### UserPromptSubmit Hook (1)
 
@@ -594,10 +615,49 @@ Automatic verification hooks in `hooks/hooks.json`.
 **Requirements and limits:**
 
 - The hook scripts need `bash` and `jq`. Without `jq` a hook reports an error, does nothing, and does not block the tool call. Shells without `bash` (PowerShell-only Windows) are not supported.
-- The Bash guards read the text of the command. A transaction started through a shell variable, an alias, a function or a script file is not seen, and neither is one whose words only appear after the shell has run something (`$'\x70ublish'`, `pub{l,x}ish`, a glob, base64), and `echo "sui client publish"` gets a question it did not need. Detection looks for the words `sui`, `client` and a subcommand in that order, on one line or spread over a multi-line command, so `sui client objects | grep transfer` is asked too, and so is a script that runs `sui client gas` and mentions `publish` further down. A budget passed as a variable (`--gas-budget $BUDGET`) is not checked.
-- A simulation flag only skips the question when the line can be read exactly: plain words, `$NAME` variables, simple quoted strings, output redirections, and `;`, `&&`, `|` between commands. `sudo sui client publish --dry-run`, `bash -c "sui client publish --dry-run"`, a command substitution, a here-string or a trailing comment are asked anyway.
-- Where nobody can answer a confirmation (`claude -p`, background agents), Claude Code treats the question as a denial and shows Claude the reason. Use the MCP wallet tools or `--dry-run` there.
+- Where nobody can answer a confirmation (`claude -p`, background agents), Claude Code treats the question as a denial and shows Claude the reason. `sui_wallet_execute` is refused there too. Simulate with `--dry-run` or the wallet dry-run tools, and sign from an interactive session or your own terminal.
 - `move-lint` runs a real build after each `.move` edit: it writes `build/`, may update `Move.lock`, may fetch dependencies, and is cancelled after 120 seconds. It stays off until the sui client is configured (`~/.sui/sui_config/client.yaml`, or `$SUI_CONFIG_DIR/client.yaml`).
+
+### Known limits of the signing guards
+
+The hooks read text; they are not a sandbox. They stop the ordinary way of signing without a person seeing it, not someone who sets out to obfuscate a shell command.
+
+**Not seen by the Bash hook (runs with no question):**
+
+- A program name or subcommand that is not written out: held in a variable (`$CLI client publish` where the name gives no hint, `a="client publish"; sui $a`, `set -- client publish; sui "$@"`), built by brace expansion (`sui {client,publish}`), a glob, `${IFS}`, a command substitution inside a word (`pub$(:)lish`), an alias, `eval`, words split across adjacent quoted strings inside `bash -c '…'`, `xargs` fed from `echo`, or zsh-only expansions. A gas budget passed as a variable is not checked either.
+- A `sui client switch` hidden the same way, in particular on a later line next to a plain, allowed one, or behind a keyword (`for …; do $S $C switch …`).
+- Scripts beyond the first level: what a script runs in turn, `make`, `npm run`, Python or Node programs. Also a path held in a variable (`$PWD/ship.sh`), a script fed to a shell on stdin, a directory created earlier in the same command, a launcher other than `sudo`, `env`, `time`, `nohup`, `exec`, `command`, `timeout`, `gtimeout`, `nice` and `xargs`, a redirection before the command (`2>/dev/null ./ship.sh`), a directly executed file whose `#!` names dash or ksh and has no shell suffix, an interpreter option whose value is not lower-case (`zsh -o PIPE_FAIL ship.sh`, `bash -O compat31 ship.sh`), `bash - ship.sh`, and a heredoc whose body is run by a shell named on a later line.
+- Without `--client.env`, the active env is read when the question is asked and used by `sui` later. Another terminal or session can switch it in between.
+
+**Asked or refused more than needed (the cost of broad detection):**
+
+- A subagent is refused any command that spells a signing call, even inside `grep`, a commit message or a heredoc. The same text asks in the main conversation, as does `sui client objects | grep transfer`.
+- `git switch` next to a `sui client` call, when a path or word is `sui` or `client` (`sui client envs; git -C ~/code/sui switch dev`).
+- A heredoc body (commit message, PR body, report) with a line naming a missing deploy-like script, when the opener line has a `#` or a shell word inside a quoted title (`gh pr create --title "Fix #12" …`).
+- A Bash call whose hook input `jq` cannot parse is refused (retry with plain text); so is a wallet call.
+- Commands over the size bounds.
+
+**Environment:** with `jq` missing, or failing on every call (for example a syntax error in `~/.jq`), the hooks are skipped. With `sui` missing, slow or answering something unexpected, the network is `NETWORK UNKNOWN` and you are still asked.
+
+**MCP:**
+
+- The hook matches a server named `sui-dev-mcp` (bundled, or configured by hand under that name). This server registered under another name is covered only by `requiresUserInteraction`; another wallet server is not covered at all.
+- The question for `sui_wallet_execute` shows the `pending_id` and the network, not the transaction. Read the contents in the dry-run output that carries the same `pending_id`.
+- A recipient shorter than 64 hex digits is zero-padded by the SDK, and the `to` field echoes what was typed: check the new coin's owner in the `dry_run` effects.
+- `EXECUTED` is not "succeeded" (see above).
+
+**A second layer:** permission rules in your settings ask independently of the hooks. They are also text matching, and this Bash rule asks for read-only `sui client` commands too:
+
+```json
+{
+  "permissions": {
+    "ask": [
+      "Bash(sui client:*)",
+      "mcp__plugin_sui-dev-agents_sui-dev-mcp__sui_wallet_execute"
+    ]
+  }
+}
+```
 
 ---
 
@@ -657,7 +717,7 @@ Rules are automatically applied by Claude in all SUI projects. They provide:
 
 ### MCP Server (`mcp-server/`)
 
-Built-in MCP server with 14 gRPC tools. Loaded automatically from `mcpServers` in the plugin manifest (`.claude-plugin/plugin.json`). The repository has no `.mcp.json` at its root on purpose: Claude Code would read one as project configuration when you open the repository itself, where `${CLAUDE_PLUGIN_ROOT}` has no value. To run the plugin from a working tree, MCP server included, start Claude Code with `claude --plugin-dir <path to the repository>`.
+Built-in MCP server with 15 gRPC tools. Loaded automatically from `mcpServers` in the plugin manifest (`.claude-plugin/plugin.json`). The repository has no `.mcp.json` at its root on purpose: Claude Code would read one as project configuration when you open the repository itself, where `${CLAUDE_PLUGIN_ROOT}` has no value. To run the plugin from a working tree, MCP server included, start Claude Code with `claude --plugin-dir <path to the repository>`.
 
 The plugin runs `mcp-server/bundle/server.mjs`, a single file built from `mcp-server/src/` with all of its npm dependencies inside (their licences are in `THIRD-PARTY-NOTICES.txt` next to it). After changing the source or a dependency, rebuild and commit it:
 ```bash

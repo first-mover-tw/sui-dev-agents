@@ -70,7 +70,7 @@ Analyze user requests, decompose into subtasks, route to appropriate category ag
 | "Move code", "smart contract", "module" | sui-development-agent (developer) | Implementation |
 | "frontend", "React", "TypeScript SDK" | sui-development-agent (frontend) | Frontend dev |
 | "test", "unit test", "integration test" | sui-development-agent (tester) | Testing phase |
-| "deploy", "publish", "mainnet" | sui-development-agent (deployer) | Deployment |
+| "deploy", "publish", "mainnet" | sui-development-agent (deployer) | Deployment preparation; every publish, mainnet included, runs in the main conversation |
 | "Kiosk", "Walrus", "zkLogin", "DeepBook" | sui-ecosystem-agent | Integration |
 | "security", "audit", "vulnerability" | sui-infrastructure-agent (security) | Security check |
 | "docs", "API", "documentation" | sui-infrastructure-agent (docs) | Documentation query |
@@ -98,7 +98,7 @@ Task decomposition:
 - Task 7: Testing (sui-development-agent → sui-tester-subagent)
 - Task 8: Red team (sui-development-agent → sui-red-team-subagent)
 - Task 9: Security scan (sui-infrastructure-agent → sui-security-guard-subagent)
-- Task 10: Deployment (sui-development-agent → sui-deployer-subagent). The deployer publishes only when `docs/security/red-team-report.md` from Task 8 lists no EXPLOITED findings and its fingerprint still matches the Move sources
+- Task 10: Deployment (sui-development-agent → sui-deployer-subagent). The deployer publishes only when `docs/security/red-team-report.md` from Task 8 lists no EXPLOITED findings and its fingerprint still matches the Move sources. The deployer prepares and hands back: every publish (devnet, testnet, mainnet) runs in the main conversation, because subagents cannot sign. If you are a subagent yourself, pass the publish commands up in your report
 
 Execution:
 1. Delegate Task 1 to sui-development-agent
