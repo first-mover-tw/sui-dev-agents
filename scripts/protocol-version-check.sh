@@ -1,109 +1,71 @@
 #!/bin/bash
-# Query current protocol version from RPC and compare with expected
+# Compare the protocol version of a Sui network with the one README.md declares.
+#
+# usage: protocol-version-check.sh [mainnet|testnet|devnet]
+#        (default: `sui client active-env`)
+# exit:  0 chain matches, or is newer (warning)
+#        1 chain is older
+#        2 could not determine
 
 set -e
 
-EXPECTED_VERSION=119
-EXPECTED_SUI_VERSION="1.69"
+die() {
+    echo "❌ ERROR: $1" >&2
+    exit 2
+}
 
 echo "=== Sui Protocol Version Check ==="
 echo ""
 
-# Check sui CLI
-if ! command -v sui &> /dev/null; then
-    echo "❌ ERROR: sui CLI not found"
+if [ $# -gt 0 ]; then
+    NETWORK="$1"
+else
+    command -v sui > /dev/null 2>&1 ||
+        die "sui CLI not found; pass a network: mainnet|testnet|devnet"
+    # stdin closed: without a client config, sui would otherwise prompt
+    NETWORK=$(sui client active-env 2> /dev/null < /dev/null) ||
+        die "'sui client active-env' failed; pass a network: mainnet|testnet|devnet"
+fi
+
+# Only these fixed URLs are ever requested; the name is never built into one.
+case "$NETWORK" in
+    mainnet) URL="https://graphql.mainnet.sui.io/graphql" ;;
+    testnet) URL="https://graphql.testnet.sui.io/graphql" ;;
+    devnet) URL="https://graphql.devnet.sui.io/graphql" ;;
+    *) die "unknown environment '$NETWORK'; expected mainnet|testnet|devnet" ;;
+esac
+
+# The expected version is the `Protocol N` on line 3 of the repo README.
+# PROTOCOL_CHECK_README is for the tests.
+README="${PROTOCOL_CHECK_README:-$(dirname "${BASH_SOURCE[0]}")/../README.md}"
+EXPECTED=$(sed -n '3p' "$README" 2> /dev/null | grep -oE 'Protocol [0-9]+' | head -n 1 | sed 's/^Protocol //')
+[ -n "$EXPECTED" ] || die "no 'Protocol <number>' on line 3 of $README"
+
+echo "Network: $NETWORK ($URL)"
+
+REPLY=$(curl -sS --max-time 15 \
+    -H "Content-Type: application/json" \
+    -d '{"query":"{ protocolConfigs { protocolVersion } }"}' \
+    "$URL") || die "request to $URL failed"
+
+CURRENT=$(printf '%s' "$REPLY" | grep -oE '"protocolVersion":[0-9]+[},]' | head -n 1 | sed 's/[^0-9]//g')
+[ -n "$CURRENT" ] || die "no protocol version in the reply from $URL"
+
+echo "Current Protocol Version: $CURRENT"
+echo "Expected Protocol Version: $EXPECTED"
+if command -v sui > /dev/null 2>&1; then
+    echo "Sui CLI Version: $(sui --version 2> /dev/null | head -n 1)"
+fi
+echo ""
+
+if [ "$CURRENT" -eq "$EXPECTED" ]; then
+    echo "✓ Protocol version matches the expected version ($EXPECTED)"
+elif [ "$CURRENT" -gt "$EXPECTED" ]; then
+    echo "⚠️  WARNING: Protocol version ($CURRENT) is NEWER than expected ($EXPECTED)"
+    echo "  Skills and agents may not cover the latest features; check for a plugin update."
+else
+    echo "❌ ERROR: Protocol version ($CURRENT) is OLDER than expected ($EXPECTED)"
+    echo "  $NETWORK has not reached the protocol this plugin targets."
+    echo "  Update the CLI for it: suiup install sui@$NETWORK"
     exit 1
 fi
-
-# Get active environment
-ACTIVE_ENV=$(sui client active-env 2>/dev/null || echo "none")
-echo "Active Environment: $ACTIVE_ENV"
-echo ""
-
-# Get RPC URL for current environment
-RPC_URL=$(sui client active-env --json 2>/dev/null | grep -o '"https\?://[^"]*"' | tr -d '"' || echo "")
-
-if [ -z "$RPC_URL" ]; then
-    echo "❌ Could not determine RPC URL for environment: $ACTIVE_ENV"
-    exit 1
-fi
-
-echo "RPC URL: $RPC_URL"
-echo ""
-
-# Query protocol version via sui CLI (JSON-RPC is deprecated; permanent deactivation 2026-07-31)
-echo "Querying protocol version..."
-echo ""
-echo "⚠️  NOTE: JSON-RPC is deprecated — public endpoints are being shut down in July 2026; permanent deactivation on July 31, 2026."
-echo "   Use gRPC or GraphQL for production applications."
-echo ""
-
-PROTOCOL_VERSION=$(sui client protocol-config --json 2>/dev/null | grep -o '"protocolVersion":[0-9]*' | sed 's/"protocolVersion"://' || echo "")
-
-# Fallback: try sui client call
-if [ -z "$PROTOCOL_VERSION" ]; then
-    PROTOCOL_VERSION=$(sui client envs --json 2>/dev/null | grep -o '"protocol_version":[0-9]*' | head -1 | sed 's/"protocol_version"://' || echo "")
-fi
-
-# Fallback: try JSON-RPC (deprecated; permanent deactivation 2026-07-31)
-if [ -z "$PROTOCOL_VERSION" ]; then
-    echo "⚠️  Falling back to JSON-RPC (deprecated)..."
-    PROTOCOL_VERSION=$(curl -s "$RPC_URL" \
-        -X POST \
-        -H "Content-Type: application/json" \
-        -d '{
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "sui_getLatestSuiSystemState",
-            "params": []
-        }' | grep -o '"protocolVersion":"[0-9]*"' | sed 's/"protocolVersion":"\([0-9]*\)"/\1/' || echo "")
-fi
-
-if [ -z "$PROTOCOL_VERSION" ]; then
-    echo "❌ ERROR: Could not fetch protocol version"
-    echo ""
-    echo "Troubleshooting:"
-    echo "  1. Check network connection"
-    echo "  2. Verify sui CLI is configured: sui client active-env"
-    echo "  3. Try: sui client protocol-config"
-    exit 1
-fi
-
-echo "Current Protocol Version: $PROTOCOL_VERSION"
-echo "Expected Protocol Version: $EXPECTED_VERSION"
-echo ""
-
-# Compare versions
-if [ "$PROTOCOL_VERSION" -eq "$EXPECTED_VERSION" ]; then
-    echo "✓ Protocol version matches expected version ($EXPECTED_VERSION)"
-    echo "  Your environment is compatible with Sui v$EXPECTED_SUI_VERSION"
-elif [ "$PROTOCOL_VERSION" -gt "$EXPECTED_VERSION" ]; then
-    echo "⚠️  WARNING: Protocol version ($PROTOCOL_VERSION) is NEWER than expected ($EXPECTED_VERSION)"
-    echo ""
-    echo "  Your environment is ahead of the expected Sui v$EXPECTED_SUI_VERSION"
-    echo "  This plugin was built for Sui v$EXPECTED_SUI_VERSION (Protocol $EXPECTED_VERSION)"
-    echo ""
-    echo "  Actions:"
-    echo "  1. Skills and agents should still work but may not use latest features"
-    echo "  2. Consider updating plugin or check for newer version"
-    echo "  3. Test skills carefully before production use"
-elif [ "$PROTOCOL_VERSION" -lt "$EXPECTED_VERSION" ]; then
-    echo "❌ ERROR: Protocol version ($PROTOCOL_VERSION) is OLDER than expected ($EXPECTED_VERSION)"
-    echo ""
-    echo "  Your environment is behind Sui v$EXPECTED_SUI_VERSION"
-    echo "  This plugin requires at least Sui v$EXPECTED_SUI_VERSION (Protocol $EXPECTED_VERSION)"
-    echo ""
-    echo "  Actions:"
-    echo "  1. Update sui CLI: cargo install --locked --git https://github.com/MystenLabs/sui.git --branch $EXPECTED_SUI_VERSION sui"
-    echo "  2. Or use a different environment (testnet/mainnet may be on newer protocol)"
-    echo "  3. Check: sui client switch --env testnet"
-fi
-
-echo ""
-
-# Show sui CLI version for reference
-SUI_CLI_VERSION=$(sui --version 2>/dev/null | head -n1 || echo "unknown")
-echo "Sui CLI Version: $SUI_CLI_VERSION"
-echo ""
-
-echo "=== Protocol Version Check Complete ==="

@@ -24,6 +24,9 @@ jobs:
       - name: Run hook behaviour tests
         run: node --test scripts/ci/tests/hooks.test.mjs
 
+      - name: Run protocol version check tests
+        run: node --test scripts/ci/tests/protocol-version-check.test.mjs
+
   check-mcp-bundle:
     runs-on: ubuntu-latest
     steps:
