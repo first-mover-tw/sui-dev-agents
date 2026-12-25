@@ -8,8 +8,8 @@
 > (`dist/**/*.d.mts`, `dist/deployments/*.mjs`, `PREDICT.md`), `MystenLabs/deepbookv3` Move source at the
 > deployed tags `predict-v6.0.0` / `predict-orders-v3.0.0` / `sessions-v5.0.0`, and read-only GraphQL
 > reads of both networks. Lines marked with one of those tags were read there; unmarked
-> `packages/<pkg>/sources/…` lines are at `v9.0.0` (`8a46552d`, 2026-10-28) unless marked `@ 4d752fb8`
-> or `@main`, and the deployed Predict / orders source has moved past them (treat as approximate).
+> `packages/<pkg>/sources/…` lines are at `v9.0.0` (`8a46552d`, 2026-10-28), except the sections listed
+> below and lines marked `@ 4d752fb8` or `@main`, and the deployed Predict / orders source has moved past them (treat as approximate).
 >
 > **Staleness warning for older notes.** `4d752fb8` is still the `sourceCommit` the SDK records for
 > `deepbook-predict-testnet` (unchanged from 2.6.4 to 3.5.0), but it is a deployment-branch commit
@@ -89,7 +89,9 @@ const markets = await client.predict.read.markets();
 
 Three namespaces: `client.predict.tx` (transaction builders), `.read` (state + pricing + quotes),
 `.decode` (execution-result parsers). **Assert the Predict package id at startup, not the deployment
-name or `sourceCommit`.** `getDeployment(network)` returns only `{ deployment, network, chainId,
+name or `sourceCommit`.** This catches SDK drift in `packages.predict` only: not `predictOrders` or
+sessions, and not on-chain retirement (a pinned SDK keeps passing after a watermark bump). For Predict
+retirement check `(await client.predict.read.executionMode()) === 'delayed'`. `getDeployment(network)` returns only `{ deployment, network, chainId,
 sourceCommit }` labels (`dist/deployments/index.d.mts`); the ids live in `getConfig(network)`.
 Name + `sourceCommit` is not enough because **both are identical in 2.6.4, 3.1.2 and 3.5.0**
 (`deepbook-predict-testnet` / `4d752fb8`, `deepbook-predict-mainnet` / `7b169bde`) while the
@@ -178,8 +180,8 @@ LIVE            now < expiry, not settled
         │                         different one aborts. Gated only on version (NOT on the
         │                         valuation lock), so it is callable after expiry too
         ▼
-NO-TRADE WINDOW  expiry - now <= no_trade_window_ms → mint admission / quote abort
-        │        ETradeWindowClosed (protocol_config.move:591-599 @ 4d752fb8). Settlement paths stay open
+NO-TRADE WINDOW  expiry - now <= no_trade_window_ms → enqueue_* refuses (EPastCutoff);
+        │        quotes still succeed. Settlement paths stay open
         ▼
 EXPIRED-UNSETTLED   now >= expiry — no Pricer obtainable
         │   rebalance_expiry_cash silently no-ops here (plp.move:924), but a flush's
@@ -315,9 +317,11 @@ What the on-chain entry points enforce at placement (`delayed-execution.md` "Pla
   market keeps its own, read with `read.feePolicy(market)` (`dist/predict/client.d.mts:836-843`;
   `set_underlying_fees`, `config/protocol_config.move:473` @ `predict-v6.0.0`).
 - **Subsidy default:** `cost.feeIncentiveSubsidy` and the `cost` previews assume **no** subsidy when
-  `feeIncentiveSubsidyRate` is omitted (before 3.2.0: 20%). Pass
-  `(await client.predict.read.queue(m)).protocol.feeIncentiveSubsidyRate` (`dist/predict/cost.d.mts:129-135`);
-  the BTC and ETH rate read 10% on both networks on 2026-12-25.
+  `feeIncentiveSubsidyRate` is omitted (before 3.2.0: 20%). The rate alone changes nothing: the
+  subsidy is `min(fee × rate, feeIncentiveBalance ?? 0n)`, so pass both (`dist/predict/cost.mjs:206,340`).
+  The rate is `(await client.predict.read.queue(m)).protocol.feeIncentiveSubsidyRate` (BTC and ETH
+  read 10% on both networks on 2026-12-25); the balance is the market's `fee_incentive_balance`
+  (devInspect `expiryMarketMoveCalls.feeIncentiveBalance`).
 
 ## Entry points
 
@@ -341,9 +345,12 @@ Read-only (devInspect): `quote_mint` / `quote_mint_for_account` (re-bodied on th
 pricing at the clock from v4), `quote_mint_exact_cost_for_account` (`expiry_market.move:526`), `quote_close` (`:669`),
 `queue::quote_redeem_open` (`predict_orders/queue.move:211`), `current_nav` (`:424`),
 `live_order_value` (`:435`), `settled_order_payout` (`:444`). Upstream's own
-docstring says `quote_mint` mutates no market state, but it takes `&mut TxContext` in its signature
-and applies the mint gates (it aborts inside the no-trade window); that docstring check was made at
-`4d752fb8` and not re-read at `v9.0.0`. The EWMA congestion surcharge is retired in v4 (`EEwmaRetired`).
+docstring says `quote_mint` mutates no market state, but it takes `&mut TxContext` in its signature.
+**The mint quotes do not abort inside the no-trade window:** they check only the pricer binding and
+`now < expiry` (`docs/concepts/delayed-execution.md:369`, `expiry_market.move:2653-2668` @
+`predict-v6.0.0`), while `enqueue_*` aborts `EPastCutoff` once the order's τ reaches the cutoff
+(`predict_orders/queue.move:1296-1297`, `order_queue.move:539-541` @ `predict-v6.0.0`). A successful
+quote is not proof the order can still be placed. The EWMA congestion surcharge is retired in v4 (`EEwmaRetired`).
 
 ## Oracles (Propbook, not Predict)
 
@@ -409,7 +416,7 @@ snapshot stage → value_expiry×N → finish_flush   → mints/burns PLP at the
    aborts on v4+): quote an Open record with `read.quoteSell`. For a no-chain preview there is the
    `cost` namespace (`cost.mintCost`, `cost.mintCostForBudget`, `cost.settledPayout`, …;
    `dist/predict/cost.d.mts`), an integer port of the fee path; pass it `read.feePolicy(market)` and
-   the live `feeIncentiveSubsidyRate` (omitted means no subsidy),
+   both `feeIncentiveSubsidyRate` and `feeIncentiveBalance` (either omitted means no subsidy),
    because neither recorded deployment's fee template matches `cost.SHIPPED_FEE_POLICY` any more
    (`client.d.mts` `feePolicy` docstring).
 2. **Public read APIs** (indexed views) for history and discovery: **unverified — none published.**
@@ -548,9 +555,9 @@ tick alignment).
     (`dist/predict/config/generated.mjs:7`).
 12. `getUnits()` returns four fields but the SDK only actually consumes `positionLotSize`; the other
     three are still hardcoded internally.
-13. **The no-trade window is a runtime value, not the compiled default.** Admission aborts
-    `ETradeWindowClosed` once `expiry - now <= no_trade_window_ms` (`config/protocol_config.move:591-599`
-    at `4d752fb8`). The compiled default is 2_000 ms (min 0; `config/config_constants.move:495-508` @
+13. **The no-trade window is a runtime value, not the compiled default.** Placement aborts
+    `EPastCutoff` once τ reaches `expiry - max(no_trade_window_ms, stall_timeout_ms + 5_000)`
+    (`predict_orders/order_queue.move:539-541` @ `predict-v6.0.0`); quotes do not. The compiled default is 2_000 ms (min 0; `config/config_constants.move:495-508` @
     `v9.0.0`), but both live `ProtocolConfig`s read `15000` (15s) on 2026-12-25 — a time-bound read of an
     admin-mutable value. Read the object; do not hardcode. A queued order's deadline must also
     sit at least 5 s before expiry (`EInvalidOrderTiming`).
