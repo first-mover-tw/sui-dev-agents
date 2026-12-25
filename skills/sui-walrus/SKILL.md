@@ -148,20 +148,22 @@ module nft::metadata {
 
 ### Upload from Browser
 
-Use the real `@mysten/walrus` extension on a v2 Sui client (see the `$extend(walrus())` examples earlier in this file). There is no separate `@walrus-sdk/client` package — that name is fabricated. A minimal upload + Move-call pattern looks like:
+Use the real `@mysten/walrus` extension on a sui 3.x client (see the `$extend(walrus())` examples earlier in this file). There is no separate `@walrus-sdk/client` package — that name is fabricated. A minimal upload + Move-call pattern looks like:
 
 ```typescript
-// @check:skip
+import type { Signer } from '@mysten/sui/cryptography';
 import { SuiGrpcClient } from '@mysten/sui/grpc';
 import { walrus } from '@mysten/walrus';
 import { Transaction } from '@mysten/sui/transactions';
+
+const PACKAGE_ID = '0xYOUR_PACKAGE_ID'; // your published `nft` package
 
 const client = new SuiGrpcClient({
   network: 'testnet',
   baseUrl: 'https://fullnode.testnet.sui.io:443',
 }).$extend(walrus());
 
-async function uploadNFTMetadata(file: File, signer) {
+async function uploadNFTMetadata(file: File, signer: Signer) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { blobId } = await client.walrus.writeBlob({
     blob: bytes,
@@ -171,10 +173,19 @@ async function uploadNFTMetadata(file: File, signer) {
   });
 
   const tx = new Transaction();
-  tx.moveCall({
-    target: `${PACKAGE_ID}::nft::create_nft`,
+  const nft = tx.moveCall({
+    target: `${PACKAGE_ID}::metadata::create_nft`,
     arguments: [tx.pure.string('My NFT'), tx.pure.string(blobId)],
   });
+  // `NFT` has no `drop`, so the PTB must consume the returned object.
+  tx.transferObjects([nft], signer.toSuiAddress());
+
+  const result = await client.signAndExecuteTransaction({ signer, transaction: tx });
+  // A finalized transaction can still fail (Move abort, gas).
+  if (result.$kind === 'FailedTransaction') {
+    throw new Error(`Transaction failed: ${result.FailedTransaction.status.error?.message}`);
+  }
+  await client.waitForTransaction({ digest: result.Transaction.digest });
 
   return blobId;
 }
