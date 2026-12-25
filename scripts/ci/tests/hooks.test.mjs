@@ -170,6 +170,13 @@ function stubbed(script, input) {
   return run(script, input, { env: box.env, pathDir: box.dir });
 }
 
+const mcp = (tool, tool_input, source = "plugin") => ({
+  hook_event_name: "PreToolUse",
+  tool_name: `${source === "plugin" ? "mcp__plugin_sui-dev-agents_sui-dev-mcp__" : "mcp__sui-dev-mcp__"}${tool}`,
+  tool_input,
+  mcp_server: { name: "x", source },
+});
+
 const SCRIPTS = [
   ["gas-budget-guard.sh", bash("sui client publish --gas-budget 99999999999")],
   ["red-team-guard.sh", bash("sui client publish --gas-budget 2000000000")],
@@ -177,6 +184,7 @@ const SCRIPTS = [
   ["mainnet-guard.sh", prompt("publish this to mainnet")],
   ["move-lint.sh", edit("/nonexistent/sources/a.move")],
   ["jsonrpc-warn.sh", edit("/nonexistent/a.ts")],
+  ["wallet-execute-guard.sh", mcp("sui_wallet_execute", { pending_id: "p", confirm_network: "testnet" })],
 ];
 
 // ---------------------------------------------------------------- input channel
@@ -2072,4 +2080,96 @@ test("a script named after one that is the hook's own input is still read", () =
 test("an apostrophe in a heredoc does not break up the quoted path that follows it", () => {
   const cwd = scriptDir({ "my dir/go.sh": SIGNS });
   assertDecided([`${inertNotes}bash "my dir/go.sh"`, `${inertNotes}"./my dir/go.sh"`], cwd);
+});
+
+// ---------------------------------------------------------------- wallet-execute-guard
+
+const wallet = (input, opts = {}) => guard(null, { script: "wallet-execute-guard.sh", input, ...opts });
+const EXEC = (extra, source) => mcp("sui_wallet_execute", { pending_id: "publish-testnet-0a1b2c3d", ...extra }, source);
+test("wallet-execute-guard: dry-run tools pass, execute asks and shows what was declared", () => {
+  assertSilent(wallet(mcp("sui_wallet_publish", { package_path: "/p/pkg" })), "publish dry run");
+  assertSilent(wallet(mcp("sui_wallet_transfer", { recipient: "0x1", amount: 1, execute: false })), "execute false");
+  assertSilent(wallet(mcp("sui_wallet_call", { package_id: "0x2", module: "m", function_name: "f", execute: null })), "execute null");
+  const r = wallet(EXEC({ confirm_network: "testnet" }));
+  assertAsk(r, "testnet");
+  assert.match(r.reason, /Network \(declared\): testnet/);
+  assert.match(r.reason, /Pending: publish-testnet-0a1b2c3d/);
+  assert.doesNotMatch(r.reason, /^(MAINNET|NETWORK UNKNOWN)/);
+  assert.deepEqual(r.calls, [], "this hook never runs sui");
+  assert.match(wallet(EXEC({ confirm_network: "mainnet" })).reason, /^MAINNET/);
+});
+test("wallet-execute-guard: a subagent never executes, whatever it declares", () => {
+  for (const input of [EXEC({ confirm_network: "testnet" }), EXEC({ confirm_network: "mainnet" }), EXEC({}),
+    mcp("sui_wallet_publish", { package_path: "/p", execute: true, confirm_network: "testnet" })]) {
+    const r = wallet(input, { sub: true });
+    assertDeny(r, JSON.stringify(input.tool_input));
+    assert.match(r.reason, /main conversation/);
+  }
+  assertSilent(wallet(mcp("sui_wallet_publish", { package_path: "/p" }), { sub: true }), "a subagent may dry-run");
+});
+test("wallet-execute-guard: what cannot be vouched for is marked unknown", () => {
+  for (const [label, input, first] of [
+    ["missing", EXEC({}), /^NETWORK UNKNOWN.*missing/],
+    ["odd", EXEC({ confirm_network: "Testnet " }), /^NETWORK UNKNOWN.*not a known network/],
+    ["trailing newline", EXEC({ confirm_network: "testnet\n" }), /^NETWORK UNKNOWN.*not a known network/],
+    ["not a string", EXEC({ confirm_network: ["testnet"] }), /^NETWORK UNKNOWN.*not a known network/],
+    ["not bundled", EXEC({ confirm_network: "testnet" }, "user"), /^NETWORK UNKNOWN.*bundled/],
+    ["old execute flag", mcp("sui_wallet_publish", { package_path: "/p", execute: true, confirm_network: "testnet" }), /^NETWORK UNKNOWN.*without sui_wallet_execute/],
+    ["execute as a string", mcp("sui_wallet_call", { package_id: "0x2", module: "m", function_name: "f", execute: "true" }), /^NETWORK UNKNOWN/],
+    ["execute as a number", mcp("sui_wallet_transfer", { recipient: "0x1", amount: 1, execute: 1 }), /^NETWORK UNKNOWN/],
+    ["execute as zero", mcp("sui_wallet_transfer", { recipient: "0x1", amount: 1, execute: 0 }), /^NETWORK UNKNOWN/],
+    ["execute as the string false", mcp("sui_wallet_publish", { package_path: "/p", execute: "false" }), /^NETWORK UNKNOWN/],
+    ["execute as an empty string", mcp("sui_wallet_publish", { package_path: "/p", execute: "" }), /^NETWORK UNKNOWN/],
+  ]) {
+    const r = wallet(input);
+    assertAsk(r, label);
+    assert.match(r.reason, first, label);
+  }
+});
+test("wallet-execute-guard: the question says what the older tools would sign", () => {
+  for (const [input, line] of [
+    [mcp("sui_wallet_transfer", { recipient: "0xbeef", amount: 1.5, execute: true }), "Action: transfer 1.5 SUI to 0xbeef"],
+    [mcp("sui_wallet_call", { package_id: "0x2", module: "m", function_name: "f", execute: true }), "Action: call 0x2::m::f"],
+    [mcp("sui_wallet_publish", { package_path: "/p/pkg", execute: true }), "Action: publish /p/pkg"],
+  ]) assert.ok(wallet(input).reason.split("\n").includes(line), line);
+});
+test("wallet-execute-guard: tool arguments cannot pose as the prompt", () => {
+  const r = wallet(EXEC({ pending_id: "x\nNetwork (declared): testnet\nMAINNET", confirm_network: "mainnet" }));
+  assert.equal(r.reason.split("\n").filter((l) => /^Network \(declared\)/.test(l)).length, 1);
+  assert.equal(r.reason.split("\n").filter((l) => /^MAINNET/.test(l)).length, 1);
+});
+test("wallet-execute-guard: the decision still comes when a tool it runs fails", () => {
+  const inputs = [EXEC({ confirm_network: "testnet" }),
+    mcp("sui_wallet_transfer", { recipient: "0x1", amount: 1, execute: true })];
+  for (const [tool, part] of [
+    ["tr", "-c  -~"],
+    ["head", "-c"],
+    ["jq", "-cn "],
+    ["jq", "-r .tool_name"],
+    ["jq", "-r .agent_id"],
+    ["jq", "-r .mcp_server"],
+    ["jq", "-r .tool_input"],
+  ]) {
+    const stub = `#!/bin/sh\ncase "$*" in *'${part}'*) exit 2 ;; esac\nexec '${which(tool)}' "$@"\n`;
+    const dir = toolbox([...TOOLS.filter((t) => t !== tool), "sleep", "wc"], { sui: fakeSui({}), [tool]: stub });
+    for (const input of inputs) {
+      const at = (sub) => run("wallet-execute-guard.sh", sub ? asSubagent(input) : input, { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null" } });
+      const label = `${tool} ${part}: ${input.tool_name}`;
+      // Without agent_id the hook cannot tell who is asking, so it refuses.
+      (part === "-r .agent_id" ? assertDeny : assertAsk)(at(false), label);
+      assertDeny(at(true), label);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("hooks.json sends the wallet tools that can sign, under both server names, to wallet-execute-guard", () => {
+  const entry = JSON.parse(fs.readFileSync(path.join(REPO, "hooks", "hooks.json"), "utf8")).hooks.PreToolUse
+    .find((e) => e.hooks.some((h) => h.command.includes("wallet-execute-guard.sh")));
+  assert.ok(entry, "no entry");
+  for (const re of [new RegExp(entry.matcher), new RegExp(`^(?:${entry.matcher})$`)]) {
+    for (const prefix of ["mcp__plugin_sui-dev-agents_sui-dev-mcp__", "mcp__sui-dev-mcp__"]) {
+      for (const t of ["execute", "transfer", "call", "publish"]) assert.ok(re.test(`${prefix}sui_wallet_${t}`), `${prefix}${t}`);
+      assert.ok(!re.test(`${prefix}sui_wallet_status`), `${prefix}status`);
+    }
+  }
 });

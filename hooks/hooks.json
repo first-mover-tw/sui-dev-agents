@@ -21,6 +21,17 @@
             "description": "Ask before a direct sui client command that signs a transaction"
           }
         ]
+      },
+      {
+        "matcher": "mcp__(plugin_sui-dev-agents_)?sui-dev-mcp__sui_wallet_(execute|transfer|call|publish)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/wallet-execute-guard.sh",
+            "timeout": 30,
+            "description": "Ask before an MCP wallet tool signs a transaction; refuse it for a subagent"
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
