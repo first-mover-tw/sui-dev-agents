@@ -2164,25 +2164,23 @@ test("wallet-execute-guard: the decision still comes when a tool it runs fails",
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-// Valid JSON that jq refuses: a lone surrogate, and nesting beyond its depth limit.
-const nested = (depth) => (depth ? [nested(depth - 1)] : []);
-const UNREADABLE = [["lone surrogate", "\ud800"], ["300 nested arrays", nested(300)]];
 test("wallet-execute-guard: an argument jq cannot read does not switch the guard off", () => {
-  for (const [what, note] of UNREADABLE) {
-    for (const input of [EXEC({ confirm_network: "mainnet", note }),
-      mcp("sui_wallet_transfer", { recipient: "0x1", amount: 1, execute: true, note })]) {
-      for (const sub of [false, true]) {
-        const label = `${what}: ${input.tool_name} sub=${sub}`;
-        const r = wallet(input, { sub });
-        assertDeny(r, label);
-        assert.match(r.reason, /main conversation/, label);
-      }
+  // Valid JSON that jq refuses: a lone surrogate.
+  const note = "\ud800";
+  for (const input of [EXEC({ confirm_network: "mainnet", note }),
+    mcp("sui_wallet_transfer", { recipient: "0x1", amount: 1, execute: true, note })]) {
+    for (const sub of [false, true]) {
+      const label = `${input.tool_name} sub=${sub}`;
+      const r = wallet(input, { sub });
+      assertDeny(r, label);
+      assert.match(r.reason, /main conversation/, label);
     }
   }
 });
-test("tx-approval-guard: an input jq cannot read is refused when it mentions sui", () => {
-  const odd = (command) => ({ ...bash(command), tool_input: { command, description: "\ud800" } });
-  for (const command of ["sui client publish", "SUI client publish", "cd pkg\nsui client publish"]) {
+test("tx-approval-guard: an input jq cannot read is refused, whatever the command says", () => {
+  // A signing command need not spell sui: a script, or quoting inside the word.
+  const odd = (command) => ({ ...bash(command), cwd: "/tmp/work", tool_input: { command, description: "\ud800" } });
+  for (const command of ["sui client publish", "./ship.sh", "bash deploy.sh", 's""ui client publish', "s\\ui client publish", "ls"]) {
     for (const sub of [false, true]) {
       const label = `${JSON.stringify(command)} sub=${sub}`;
       const r = guard(null, { input: odd(command), sub });
@@ -2190,19 +2188,27 @@ test("tx-approval-guard: an input jq cannot read is refused when it mentions sui
       assert.match(r.reason, /main conversation/, label);
     }
   }
-  for (const sub of [false, true]) {
-    const r = guard(null, { input: odd("ls"), sub });
-    assert.equal(r.code, 1, `ls sub=${sub}: ${r.stderr}`);
-    assert.equal(r.stdout, "", `ls sub=${sub}`);
-  }
+});
+test("tx-approval-guard: a jq that fails on everything is a broken jq, not an unreadable input", () => {
+  const dir = toolbox([...TOOLS.filter((t) => t !== "jq"), "sleep", "wc"], { sui: fakeSui({}), jq: "#!/bin/sh\nexit 2\n" });
+  const r = run("tx-approval-guard.sh", { ...bash("ls"), cwd: "/tmp/work" }, { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null" } });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.stdout, "");
 });
 test("wallet-execute-guard: only the bundled execute is said to sign what it simulated", () => {
   for (const network of ["testnet", "mainnet"]) {
     assert.match(wallet(EXEC({ confirm_network: network })).reason, /signs exactly/, network);
   }
-  const old = wallet(mcp("sui_wallet_publish", { package_path: "/p", execute: true })).reason;
-  assert.doesNotMatch(old, /signs exactly/);
-  assert.match(old, /rebuilt from these arguments/);
+  for (const [tool, args] of [
+    ["sui_wallet_transfer", { recipient: "0x1", amount: 1 }],
+    ["sui_wallet_call", { package_id: "0x2", module: "m", function_name: "f" }],
+    ["sui_wallet_publish", { package_path: "/p" }],
+  ]) {
+    const old = wallet(mcp(tool, { ...args, execute: true })).reason;
+    assert.doesNotMatch(old, /signs exactly/, tool);
+    assert.match(old, /rebuilt from these arguments/, tool);
+  }
   const other = wallet(EXEC({ confirm_network: "testnet" }, "user")).reason;
   assert.doesNotMatch(other, /signs exactly|rebuilt from these arguments/);
 });

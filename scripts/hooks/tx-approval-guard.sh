@@ -429,11 +429,13 @@ check_script() {
 }
 
 # A description can make jq refuse the whole input (a lone surrogate, very deep nesting), and
-# then neither the command nor the caller can be read: refuse it when it mentions sui, in any
-# case and also behind an escaped newline. (Without jq HOOK_INPUT is empty.)
+# then neither the command nor the caller can be read, and a command that signs need not spell
+# sui: refuse whatever has a tool_input, a key the harness writes. A jq that is missing
+# (HOOK_INPUT is empty) or fails on anything is not that: the hook is skipped.
 if ! hook_read_input; then
-  [[ "$HOOK_INPUT" == *[sS][uU][iI]* ]] || exit 1
-  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"The hook could not read the input of this command, and it mentions sui, so it was refused. Retry it with plain text from the main conversation."}}'
+  [[ "$HOOK_INPUT" == *'"tool_input"'* ]] || exit 1
+  jq -n 1 >/dev/null 2>&1 || exit 1
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"The hook could not read the input of this command, so it was refused. Retry it with plain text from the main conversation."}}'
   exit 0
 fi
 cmd=$(hook_field '.tool_input.command') || exit 1
