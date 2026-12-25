@@ -140,13 +140,13 @@ regen.
 
 ```bash
 git clone --filter=blob:none --no-checkout --depth 1 \
-  --branch mainnet-v1.85.2 https://github.com/MystenLabs/sui.git /tmp/sui-fw
+  --branch mainnet-v1.86.1 https://github.com/MystenLabs/sui.git /tmp/sui-fw
 cd /tmp/sui-fw && git sparse-checkout set --cone crates/sui-framework/packages && git checkout
 node scripts/ci/move-symbols/build-index.mjs --src /tmp/sui-fw
 ```
 
 `known-failures.txt` holds `<md path> <symbol>` pairs that already fail; only new pairs break
-the build. It is empty — the corpus was clean at `mainnet-v1.85.2` — and padding it to silence
+the build. It is empty — the corpus was clean at `mainnet-v1.86.1` — and padding it to silence
 a real fabrication defeats the gate.
 
 ## Move build check
@@ -189,7 +189,7 @@ block now compiles, or moved, or was deleted) **fails the run on this repo**, be
 printed under a ✅ is a note nobody acts on, and the id it abandons is free for a later block to
 inherit.
 
-Two floors keep the gate from being green for the wrong reason: all 16 compile units must be
+Two floors keep the gate from being green for the wrong reason: all 17 compile units must be
 found (a selection regex that stops matching would otherwise check nothing), and at most 6 may be
 baselined. Neither has headroom: slack is exactly what lets a block or two disappear unnoticed. The cap is on exemptions rather than an absolute count of passes on purpose — an
 absolute floor holds only while the corpus size is frozen, so adding new passing blocks would buy

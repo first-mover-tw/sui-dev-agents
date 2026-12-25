@@ -305,6 +305,15 @@ export function parseContractError(error: any): {
   }
 
   // Transaction errors
+  // Refused at signing/simulation (nothing charged): budget below the node's minimum
+  if (errorMsg.includes('is lower than min') || errorMsg.includes('GasBudgetTooLow')) {
+    return {
+      title: 'Gas Budget Too Low',
+      message: 'The gas budget is below the minimum for this transaction.',
+      action: 'Raise the gas budget and try again',
+    };
+  }
+
   if (errorMsg.includes('InsufficientGas')) {
     return {
       title: 'Insufficient Gas',

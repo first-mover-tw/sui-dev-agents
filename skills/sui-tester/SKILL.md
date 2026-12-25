@@ -16,7 +16,7 @@ This skill provides comprehensive testing across all layers:
 - **Property-Based Tests** - Test invariants with random inputs
 - **Gas Benchmarks** - Measure and track gas consumption
 
-## SUI Protocol 127 Testing Updates (shipped testnet v1.74.0; mainnet is now v1.85.2 / P144)
+## SUI Protocol 127 Testing Updates (shipped testnet v1.74.0; mainnet is now v1.86.1 / P147)
 
 **Key changes affecting testing (June 2026):**
 - **Move Linter (P128 / v1.74.1+):** `sui move lint` runs Move linters on the package. Lints also run in `sui move build`/`test` by default — `--no-lint` to skip, `--lint` for extra linters. Wire into CI alongside `sui move test`. At 1.85.2 lint/warning levels can also be pinned in `Move.toml` (`[lints]`, `[warnings]`, with `.build` / `.test` sub-tables; an unknown name fails the build, `external-crates/move/crates/move-package/src/schema/manifest.rs:59-60,112-114,158-177` @ `mainnet-v1.85.2`), e.g. `[lints.test]` to `deny` something only for tests. The optional lint `mutation_in_match_guard` (`move-compiler/src/linters/mod.rs:244,319`) flags `match` guards that may mutate state — guards can run more than once — and is worth turning on in CI: `[lints] mutation_in_match_guard = "deny"`.

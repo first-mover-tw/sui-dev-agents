@@ -4,7 +4,7 @@ Execute the **sui-deployer** skill for staged deployment.
 
 ## Platform Version
 
-Baseline: SUI CLI v1.85+ / Protocol 144 (mainnet v1.85.2, December 2026). Introduced with Protocol 124 (testnet v1.72.2, mainnet v1.71.1, March 2026) and still available: CLI `--no-tree-shaking` flag, publish/upgrade flag fix, compatibility verification default, CLI auto-completion via `sui completion --generate`.
+Baseline: SUI CLI v1.86+ / Protocol 147 (mainnet v1.86.1, December 2026). Introduced with Protocol 124 (testnet v1.72.2, mainnet v1.71.1, March 2026) and still available: CLI `--no-tree-shaking` flag, publish/upgrade flag fix, compatibility verification default, CLI auto-completion via `sui completion --generate`.
 
 ## Instructions
 

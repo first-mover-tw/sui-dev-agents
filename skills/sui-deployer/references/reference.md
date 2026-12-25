@@ -22,7 +22,7 @@ sui client call --package 0x2 --module package --function make_immutable \
 
 ## Gas Budget Guidelines
 
-Protocol 143 charges every publish/upgrade up front: 1 SUI + 0.01 SUI per module + 0.01 SUI per listed dependency, before computation and storage (`pre_execution.rs:7-35` @ `mainnet-v1.85.2`; details in SKILL.md). The budget must exceed that charge, so the pre-P143 budgets (0.1-0.5 SUI) fail `InsufficientGas`.
+Protocol 143 charges every publish/upgrade up front: 1 SUI + 0.01 SUI per module + 0.01 SUI per listed dependency, before computation and storage (`crates/sui-types/src/gas/pre_execution.rs:18-39` @ `mainnet-v1.86.1`; details in SKILL.md). The budget must cover the minimum budget plus that charge, or a 1.86.1 node rejects it at signing and simulation with `GasBudgetTooLow` (`crates/sui-transaction-checks/src/lib.rs:374-393`); the pre-P143 budgets (0.1-0.5 SUI) are all too low.
 
 | Operation | P143 charge (0-2 dependencies) | Starting budget (rule of thumb, confirm by dry-run) |
 |-----------|-------------------|-------------------|
