@@ -10,6 +10,8 @@ set -euo pipefail
 cmd=$(hook_input_field '.tool_input.command') || exit 1
 [[ -n "$cmd" ]] || exit 0
 
+hook_require_awk || exit 1
+
 if sui_client_runs "$cmd" 'publish|upgrade'; then
   emit_context PreToolUse "Deploy operation detected (sui client publish/upgrade). If this package has not been through adversarial testing yet, consider running the sui-red-team skill before deploying."
 fi

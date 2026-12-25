@@ -25,6 +25,16 @@ hook_require_jq() {
   fi
 }
 
+# hook_require_awk
+# The same for awk, which the command guards join lines with: without it they would
+# see no command at all and stay silent.
+hook_require_awk() {
+  if ! command -v awk >/dev/null 2>&1; then
+    echo "sui-dev-agents ${HOOK_NAME}: awk not found on PATH, hook skipped (install awk to enable it)" >&2
+    return 1
+  fi
+}
+
 # hook_input_field <jq-path>
 # Prints the field from the JSON on stdin; prints nothing when it is absent.
 # Returns 1 with a message on stderr when jq is missing or stdin is not JSON
@@ -113,9 +123,17 @@ join_continuations() {
 #   made of things this file can read exactly (see plain_sui_calls_have_flag).
 #   Everything else asks.
 
+# What can stand glued in front of a word and leave it a word of its own: blanks, the
+# end of a substitution, or a variable that may be empty (`$(:)client`, `${X}publish`,
+# read here as `$xpublish`; "%" is the mark for a variable in a reduced line).
+SUI_BEFORE_WORD='([[:space:])`]|[$%][a-z0-9_@*]*)'
+# What can follow the word "client" without a blank and still leave it `client`:
+# `client</dev/null`, `client>out`, `client$NOPE`.
+SUI_CLIENT_WORD='client([^[:alnum:]_-][^[:space:]]*)?'
+
 # sui_tx_regex <subcommand-alternation>
 sui_tx_regex() {
-  printf '%s' "sui[^[:space:]]*[[:space:]]+(.*[[:space:]])?client[[:space:]]+(.*[[:space:]])?(${1})([^[:alnum:]_-]|\$)"
+  printf '%s' "sui[^[:space:]]*[[:space:]]+(.*${SUI_BEFORE_WORD})?${SUI_CLIENT_WORD}[[:space:]]+(.*${SUI_BEFORE_WORD})?(${1})([^[:alnum:]_-]|\$)"
 }
 
 # sui_client_runs <shell-command> <subcommand-alternation>
@@ -183,22 +201,27 @@ SUI_LITERAL_CALL="sui[[:blank:]]+client([[:blank:]]+--client\\.env[[:blank:]]+[A
 # strings replaced by <mark> and simple redirections removed. Returns 1 when the
 # line is not made only of things that can be read exactly. Several lines at once
 # work the same way: all of them have to pass. With "keep", a simple string without
-# blanks leaves its content after the mark (`s"ui"` is <mark> between s and ui).
+# blanks leaves its content after the mark (`s"ui"` is <mark> between s and ui) and a
+# variable leaves its name after "%".
+# Strings are replaced in one pass, left to right: a quote that is inside another
+# string is left unpaired and the line refused. A second pass would pair up what the
+# first left over, and swallow whatever stands between.
 plain_sui_bare() {
   local line=$1 subs=$2 mark=$3 bare
-  local strings="s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/${mark}/g" first
-  first=$strings
+  local strings="s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/${mark}/g"
+  local -a content=()
   local variables='s/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/'"${mark}"'/g'
   if [[ "${4:-}" == keep ]]; then
-    variables='s/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/'"${mark}"'\1\2/g'
-    first="s/\"([${SAFE_CHARS}]*)\"|'([${SAFE_CHARS}]*)'/${mark}\\1\\2/g"
+    variables='s/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/%\1\2/g'
+    # (Only strings of safe characters: it cannot reach across a word.)
+    content=(-e "s/\"([${SAFE_CHARS}]*)\"|'([${SAFE_CHARS}]*)'/${mark}\\1\\2/g")
   fi
   if grep -qiE "[\"'][^\"']*(sui|client|${subs})[^\"']*[\"']" <<<"$line"; then
     return 1
   fi
   bare=$(printf '%s\n' "$line" | sed -E \
     -e "$variables" \
-    -e "$first" -e "$strings" \
+    ${content[@]+"${content[@]}"} -e "$strings" \
     -e 's/[[:blank:]][0-9]*>&[0-9]+([[:blank:];&|]|$)/ \1/g' \
     -e "s/[[:blank:]][0-9]*>>?[[:blank:]]*[${SAFE_CHARS}]+/ /g")
   if grep -qvE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare"; then
@@ -281,15 +304,22 @@ sui_too_large_to_read() {
 # subcommand. A simulation flag on one call says nothing about `sui client "pub"lish`
 # next to it, which the detection rule does not count as a transaction.
 sui_subcommands_literal() {
-  local lines bare pieces others
-  lines=$(sui_client_lines "$1" '[^[:space:]]+')
-  [[ -n "$lines" ]] || return 0
+  local lines bare pieces others stripped rc=0
+  # The caller has found such lines: none now means a tool failed. In every search
+  # below only "looked and found none" may exempt.
+  lines=$(sui_client_lines "$1" '[^[:space:]]+') || return 1
+  [[ -n "$lines" ]] || return 1
   bare=$(plain_sui_bare "$lines" "$2" @ keep) || return 1
-  pieces=$(tr ';&|' '\n\n\n' <<<"$bare")
-  others=$(grep -vE "^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]+)*([${SAFE_CHARS}]*/)?${SUI_LITERAL_CALL}\$" <<<"$pieces") || return 0
-  # Is one of the rest a `sui client` call all the same, once the marks are gone?
-  others=$(tr -d '@' <<<"$others")
-  ! grep -qiE 'sui[^[:space:]]*[[:space:]]+(.*[[:space:]])?client([[:space:]]|$)' <<<"$others"
+  pieces=$(tr ';&|' '\n\n\n' <<<"$bare") || return 1
+  [[ -n "$pieces" ]] || return 1
+  others=$(grep -vE "^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]+)*([${SAFE_CHARS}]*/)?${SUI_LITERAL_CALL}\$" <<<"$pieces") || rc=$?
+  [[ $rc -ne 1 ]] || return 0
+  [[ $rc -eq 0 ]] || return 1
+  # Is one of the rest a `sui client` call all the same, with or without the string marks?
+  stripped=$(tr -d '@' <<<"$others") || return 1
+  rc=0
+  grep -qiE "sui[^[:space:]]*[[:space:]]+(.*${SUI_BEFORE_WORD})?client([^[:alnum:]_-]|\$)" <<<"$others"$'\n'"$stripped" || rc=$?
+  [[ $rc -eq 1 ]]
 }
 
 # sui_tx_needs_decision <cmd> <subcommand-alternation> <simulation-flags>
@@ -408,7 +438,10 @@ emit_system_message() {
 SUI_CHAIN_MAINNET=35834a8a
 SUI_CHAIN_TESTNET=4c78adac
 
-# All sui calls of one hook share this deadline (hooks.json allows 30 s).
+# All sui calls of one hook share this deadline (hooks.json allows 30 s). It counts
+# from the start of the hook (this file is sourced first), so that reading a long
+# command and waiting for sui stay within it together.
+SUI_STARTED_AT=$SECONDS
 SUI_DEADLINE_AT=""
 
 # sui_read <sui-arguments...>
@@ -421,7 +454,7 @@ sui_read() {
   SUI_OUT=""
   # At most 20: the deadline has to end before the hook's timeout in hooks.json.
   [[ "$secs" =~ ^0*([0-9]|1[0-9]|20)$ ]] || secs=8
-  [[ -n "$SUI_DEADLINE_AT" ]] || SUI_DEADLINE_AT=$((SECONDS + 10#$secs))
+  [[ -n "$SUI_DEADLINE_AT" ]] || SUI_DEADLINE_AT=$((SUI_STARTED_AT + 10#$secs))
   left=$((SUI_DEADLINE_AT - SECONDS))
   ((left > 0)) || return 2
   while IFS= read -r -t "$left" line; do

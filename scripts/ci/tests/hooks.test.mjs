@@ -1135,6 +1135,12 @@ test("tx-approval-guard: a network is named only for a command that can be read 
     `${S} $(cat args)`,
     `${P} # note`,
     `x="a\n"; ${S}`,
+    // apostrophes in two double-quoted strings must not pair up and swallow what
+    // stands between them
+    `${S} "it's" ; s\\ui cl\\ient pub\\lish ; cd "that's"`,
+    `cd "it's" ; source ./use-mainnet.sh ; cd "that's" ; sui client publish`,
+    `cd "bob's" && export PATH=/tmp/x && cd "alice's" && sui client publish`,
+    `${S} "it's"; read HOME; cd "that's"`,
     // conservative: nothing here changes the env, but a quoted string mentions sui
     "sui client --client.env testnet call --package 0x2 --module m --function f --type-args '0x2::sui::SUI'",
   ]) {
@@ -1158,6 +1164,9 @@ test("tx-approval-guard: a network is named only for a command that can be read 
     assert.match(r.reason, /^Network: testnet \(chain 4c78adac\)/, c);
   }
   assert.match(guard(PIN("mainnet")).reason, /^MAINNET/);
+  // the case that was labelled testnet while its second publish went to mainnet
+  const two = guard(`${S} "it's" ; s\\ui cl\\ient pub\\lish ; cd "that's"`, { sui: { active: "mainnet" } });
+  assert.match(two.reason, /^NETWORK UNKNOWN/);
 });
 test("tx-approval-guard: every lookup for a pinned command is made on the pinned env", () => {
   const r = guard(PIN("local-fork"));
@@ -1341,4 +1350,86 @@ test("tx-approval-guard: a simulation exempts only when every sui client call ha
     `${D}; echo "done: ok" 'x'`,
     `FOO="a b" BAR='c' /opt/homebrew/bin/sui client publish --dry-run`,
   ]) assertSilent(guard(c, { sub: true }), c);
+});
+
+// ---------------------------------------------------------------- review fixes
+
+test("the reduction refuses two apostrophes that sit in different double-quoted strings", () => {
+  for (const c of [`sui client publish "a'b" ; foo "c'd" --dry-run`, `cd "it's" ; source x ; cd "that's" ; sui client publish`,
+    `sui client publish "it's" ; X ; "that's"`, `x "'" ; y ; "'"`]) {
+    for (const how of ["_", "@ keep"]) {
+      const r = lib(`c=$(cat); plain_sui_bare "$c" "$SUI_TX_SUBCOMMANDS" ${how} || echo refused`, { input: c });
+      assert.equal(r.stdout.trim(), "refused", `${how}: ${c}`);
+    }
+  }
+  const c = `sui client publish "a'b" ; foo "c'd" --dry-run`;
+  assertAsk(guard(c), c);
+  assertDeny(guard(c, { sub: true }), c);
+});
+test("tx-approval-guard sees a redirection or expansion glued to the words", () => {
+  const D = "sui client publish --dry-run";
+  for (const c of [
+    "sui client</dev/null publish",
+    "sui client>out publish",
+    "sui client$NOPE publish",
+    `${D}\nsui client>x publish`,
+    "sui $(:)client publish",
+    "sui `:`client publish",
+    "sui ${X}client publish",
+    "sui client $(:)publish",
+    "sui client ${X}publish",
+    "sui</dev/null client publish",
+    "sui client publish>out",
+    "sui\tclient\tpublish",
+    `${D}; sui client$NOPE "pub"lish`,
+    `${D}; s"ui" client$NOPE "pub"lish`,
+    `${D}; sui \${X}client "pub"lish`,
+    `${D}\nsui client>x "pub"lish`,
+  ]) {
+    assertAsk(guard(c), c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.deepEqual(sub.calls, [], c);
+  }
+  for (const c of ["sui client gas>out", "cat ~/.sui/sui_config/client.yaml | grep publish", "sui move test ./client call"]) {
+    assertSilent(guard(c, { sub: true }), c);
+  }
+});
+test("the lookup deadline counts from the start of the hook, not from the first lookup", () => {
+  // two seconds of parsing stand in for a slow command
+  const r = lib(`sleep 2; SUI_HOOK_DEADLINE_SECS=5; sui_net_resolve; echo "$((SECONDS))|$NET_WHY"`,
+    { sui: { hang: ["chain-identifier"] } });
+  const [took, why] = r.stdout.trim().split("|");
+  assert.ok(Number(took) <= 5, `${took} s`);
+  assert.match(why, /did not answer in time/);
+});
+test("tx-approval-guard: a slow parse and a stuck sui together still end inside the deadline", () => {
+  const line = Array(4).fill("sui client publish --dry-run").join("; ");
+  const c = [...Array(49).fill(line), "sui client publish"].join("\n");
+  const box = withSui({ hang: ["chain-identifier"] });
+  const t = Date.now();
+  // parsing this takes some seconds; with the deadline counted after it, 10 + that
+  const r = run("tx-approval-guard.sh", bash(c), { env: { ...box.env, SUI_HOOK_DEADLINE_SECS: "10" }, pathDir: box.dir });
+  const ms = Date.now() - t;
+  fs.rmSync(box.dir, { recursive: true, force: true });
+  assertAsk(r, "slow parse, stuck sui");
+  assert.ok(ms < 12200, `${ms} ms`);
+});
+test("the subcommand check does not exempt when one of its searches fails", () => {
+  const ask = (stub) => lib(`${stub}; sui_subcommands_literal "sui client publish --dry-run; echo ok" "$SUI_TX_SUBCOMMANDS" && echo exempt || echo decide`).stdout.trim();
+  assert.equal(ask(":"), "exempt");
+  assert.equal(ask("sui_client_lines() { :; }"), "decide", "no lines found");
+  assert.equal(ask('grep() { [[ "$1" == -vE ]] && return 2; command grep "$@"; }'), "decide", "grep error on the pieces");
+  assert.equal(ask('grep() { [[ "$1" == -qiE && "$2" == sui* ]] && return 2; command grep "$@"; }'), "decide", "grep error on the rest");
+  assert.equal(ask('tr() { [[ "$1" == ";&|" ]] && return 127; command tr "$@"; }'), "decide", "tr failed");
+});
+test("without awk the command guards fail visibly instead of seeing nothing", () => {
+  const dir = toolbox([...TOOLS.filter((t) => t !== "awk"), "sleep", "wc"], { sui: fakeSui({}) });
+  for (const script of ["gas-budget-guard.sh", "red-team-guard.sh", "tx-approval-guard.sh"]) {
+    const r = run(script, bash("sui client publish --gas-budget 99999999999"), { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null" } });
+    assert.equal(r.code, 1, `${script}: exit ${r.code} ${r.stdout}`);
+    assert.match(r.stderr, /awk not found/, script);
+    assert.equal(r.stdout, "", script);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
 });
