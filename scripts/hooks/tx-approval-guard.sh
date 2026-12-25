@@ -58,7 +58,8 @@ set -euo pipefail
 # Also not seen: a directly executed file whose `#!` names dash or ksh and has no .sh,
 # .bash or .zsh suffix; a script started by a launcher other than sudo, env, time,
 # nohup, exec, command, timeout, gtimeout, nice and xargs (`caffeinate`, `stdbuf`,
-# `setsid`, `builtin`, `find -exec`); and one with a redirection before it
+# `setsid`, `builtin`, `find -exec`), or by xargs with `-S <n>` or a long option that
+# takes a separate value (`--max-args 1`); and one with a redirection before it
 # (`2>/dev/null ./x.sh`).
 #
 # This is a reminder, not a sandbox: it reads the command text, so a transaction hidden
@@ -399,14 +400,14 @@ check_script() {
         return 0
       fi
     elif [[ ! -e "$path" && "$kind" == [wi] ]]; then
-      # A path only seen by reading a heredoc's text with the quotes ignored: not judged
-      # by its name.
+      # A path in the text of a heredoc that no shell is given: not judged by its name.
       continue
     fi
     ran=0
     [[ "$kind" != [Ii] ]] || ran=1
     rc=0
-    script_signs "$path" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS" "$ran" || rc=$?
+    # (Not the loop's input: a candidate such as /dev/stdin would read the rest of the list.)
+    script_signs "$path" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS" "$ran" </dev/null || rc=$?
     case $rc in
       0)
         decide_script signs "$path"

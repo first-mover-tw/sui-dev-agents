@@ -2003,3 +2003,73 @@ test("nested changes of directory are followed, and too many of them are not wav
     ...Object.fromEntries(dirs.map((d) => [`${d}/x`, ""])) });
   assertDecided(["cd a && cd b && ./go.sh", `${dirs.map((d) => `cd ${d}`).join("; ")}; ./ok.sh`], cwd);
 });
+
+const inertNotes = "cat > notes.md <<'EOF'\ndon't\nEOF\n";
+test("a missing deploy script is still judged by name next to a heredoc", () => {
+  const cwd = scriptDir({});
+  assertDecided([
+    `${inertNotes}./deploy-mainnet.sh`,
+    `${inertNotes}cd "$ROOT" && bash deploy-mainnet.sh`,
+    'bash -c "echo $((1<<2)); ./deploy-mainnet.sh"',
+    "bash -c 'cd x; ./deploy-mainnet.sh' <<'EOF'\ny\nEOF",
+    // the body is fed to a shell
+    "bash <<'EOF'\n./deploy-mainnet.sh\nEOF",
+    "cat <<'EOF' | sh\n./deploy-mainnet.sh\nEOF",
+    "source /dev/stdin <<'EOF'\n./deploy-mainnet.sh\nEOF",
+    // not a heredoc, or not one that ends
+    "cat <<'EOF'\n./deploy-mainnet.sh",
+    'echo "usage: x <<EOF"\n./deploy-mainnet.sh\nEOF',
+    'echo "write <<EOF first"\n./deploy-mainnet.sh\nEOF',
+    "# like <<EOF\n./deploy-mainnet.sh\nEOF",
+    "echo $((1<<n))\n./deploy-mainnet.sh\nn",
+    "cat <<EOF\n\tEOF\nEOF\n./deploy-mainnet.sh",
+  ], cwd);
+});
+test("a path in the text of a heredoc is not refused, whatever else the text holds", () => {
+  const cwd = scriptDir({});
+  const body = "Merged `origin/mainnet` in.";
+  assertQuiet([
+    `git commit -F - <<'EOF'\n${body}\nEOF`,
+    `cat > report.md <<'EOF'\n${body}\nEOF`,
+    `cat > report.md <<'EOF'\nDon't stop.\n${body}\nEOF`,
+    `cat <<-EOF > report.md\n\t${body}\n\tEOF`,
+  ], cwd);
+});
+test("every change of directory counts, repeated words included", () => {
+  const up = scriptDir({ "ship.sh": SIGNS, "x/y/keep": "" });
+  assertDecided(["cd .. && cd .. && ./ship.sh"], path.join(up, "x", "y"));
+  const down = scriptDir({ "m/m/ship.sh": SIGNS });
+  assertDecided(["cd m && cd m && ./ship.sh"], down);
+  const both = scriptDir({ "go.sh": "#!/bin/bash\necho ok\n", "contracts/go.sh": SIGNS });
+  assertDecided(["cd contracts && ./go.sh"], both);
+});
+test("going through sibling packages one by one is not refused", () => {
+  const names = ["a", "b", "c", "d", "e", "f"];
+  const cwd = scriptDir(Object.fromEntries(names.map((n) => [`${n}/run.sh`, "#!/bin/bash\necho ok\n"])));
+  assertQuiet([
+    names.map((n, i) => `cd ${i ? "../" : ""}${n} && ./run.sh`).join("; "),
+    names.map((n) => `cd ${n} && ./run.sh && cd ..`).join("; "),
+  ], cwd);
+});
+test("more changes of directory than are followed are not waved through", () => {
+  const cwd = scriptDir({ "ok.sh": "#!/bin/bash\necho ok\n" });
+  const c = `${"cd .; ".repeat(201)}./ok.sh`;
+  assertDecided([c], cwd);
+  assert.match(guard(c, { cwd }).reason, /more script files than can be read/);
+});
+test("a launcher's duration may be a variable or start with a point", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS });
+  assertDecided(["timeout $T ./ship.sh", "timeout .5 ./ship.sh"], cwd);
+});
+test("a long option of a shell does not swallow the script", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS });
+  assertDecided(["bash -login ship.sh", "bash -norc ship.sh", "bash -posix ship.sh", "bash -euo pipefail ship.sh"], cwd);
+});
+test("a script named after one that is the hook's own input is still read", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS });
+  assertDecided(["source /dev/stdin; ./ship.sh", "bash /dev/fd/0 && ./ship.sh"], cwd);
+});
+test("an apostrophe in a heredoc does not break up the quoted path that follows it", () => {
+  const cwd = scriptDir({ "my dir/go.sh": SIGNS });
+  assertDecided([`${inertNotes}bash "my dir/go.sh"`, `${inertNotes}"./my dir/go.sh"`], cwd);
+});

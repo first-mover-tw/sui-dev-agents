@@ -429,10 +429,12 @@ sui_large_gas_budget() {
 SUI_MAX_SCRIPT_BYTES=262144
 # The directories a command changes to that are followed.
 SUI_MAX_SCRIPT_DIRS=20
+# The `cd` and `pushd` words of one command that are followed.
+SUI_MAX_SCRIPT_CDS=200
 
 # Where a command can start: the start of the command or after an operator or a quote,
 # then any wrappers, shell keywords and VAR=value words.
-SUI_AT_COMMAND=$'(^|[;&|(){}`"\'\n])[[:space:]]*(((sudo|env|time|nohup|exec|command|timeout|gtimeout|nice|xargs|then|do|else|elif|if|while|until|!)[[:space:]]+(-[^[:space:]]*[[:space:]]+([^-[:space:]/.][^[:space:]/]*[[:space:]]+)?)*([0-9][^[:space:]/]*[[:space:]]+)?)|([A-Za-z_][A-Za-z0-9_]*\\+?=[^[:space:]]*[[:space:]]+))*'
+SUI_AT_COMMAND=$'(^|[;&|(){}`"\'\n])[[:space:]]*(((sudo|env|time|nohup|exec|command|timeout|gtimeout|nice|xargs|then|do|else|elif|if|while|until|!)[[:space:]]+(-[^[:space:]]*[[:space:]]+([^-[:space:]/.][^[:space:]/]*[[:space:]]+)?)*([0-9.$][^[:space:]/]*[[:space:]]+)?)|([A-Za-z_][A-Za-z0-9_]*\\+?=[^[:space:]]*[[:space:]]+))*'
 # What a command that may run a script file holds: a shell's name anywhere, or in
 # command position `source`, `.`, `eval`, or a word with "/" or a script suffix.
 SUI_SHELL_WORD=$'(^|[^A-Za-z0-9_.-])([Bb][Aa]|[Zz])?[Ss][Hh]($|[[:space:]"\'<>;&|)])'
@@ -448,17 +450,16 @@ script_possible() {
 # script_words
 # Filter: the words of a command (continuations joined) that run a script, one line
 # each: "I<word>" when a shell, `source` or `.` in command position is told to run it,
-# "W<word>" otherwise, in lower case when only the second reading of a command with a
-# heredoc found it; and "D<dir>" for every `cd` or `pushd`. It does not parse shell: quotes keep a word together, and where that may hide a command
+# "W<word>" otherwise, in lower case when it stands in the body of a heredoc that ends and
+# is not fed to a shell; and "D<dir>" for every `cd` or `pushd`. It does not parse shell: quotes keep a word together, and where that may hide a command
 # (a heredoc, an unpaired quote, `-c`, `eval`, a substitution inside quotes) the text
 # is read a second time with the quotes ignored.
 script_words() {
   awk '
   function emit(x, ran,   t) {
     if (x == "" || x ~ /\n/) return
-    if (!blind) aware[x] = 1
     t = ran ? "I" : "W"
-    if (blind && heredoc && !(x in aware)) t = tolower(t)
+    if (body) t = tolower(t)
     if ((t x) in seen) return
     seen[t x] = 1
     print t x
@@ -472,13 +473,18 @@ script_words() {
     if (cdarg) {
       if (x ~ /^-/) return
       cdarg = 0
-      if (x !~ /\n/ && !(("D" x) in seen)) { seen["D" x] = 1; print "D" x }
+      if (x !~ /\n/) print "D" x
       return
     }
     if (interp) {
-      if (optval) { optval = 0; return }
+      # (A value of -o is a plain name: `-login` and `-norc` hold an "o" and take none.)
+      if (optval) {
+        taken = (optval == 2 || x ~ /^[a-z_]+$/)
+        optval = 0
+        if (taken) return
+      }
       if (x ~ /^[-+]./) {
-        if (x == "--rcfile" || x == "--init-file") optval = 1
+        if (x == "--rcfile" || x == "--init-file") optval = 2
         else if (x !~ /^--/) {
           if (x ~ /^-[A-Za-z]*c[A-Za-z]*$/) { again = 1; isc = 1 }
           if (x ~ /^[-+][A-Za-z]*[oO][A-Za-z]*$/) optval = 1
@@ -567,16 +573,61 @@ script_words() {
     w = ""; have = 0; quote = ""
     cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = ""; wrapval = 0; redir = 0; cdarg = 0; duration = 0
   }
+  function odd(text, mark) { return gsub(mark, "", text) % 2 }
+  # The word that ends the heredoc a line opens; "" when the "<<" may be something else.
+  function opener(l,   before, rest, s, q) {
+    if (!match(l, /<<-?[ \t]*[\\\047"]?[A-Za-z_][A-Za-z0-9_-]*/)) return ""
+    before = substr(l, 1, RSTART - 1)
+    s = substr(l, RSTART, RLENGTH)
+    rest = substr(l, RSTART + RLENGTH)
+    if (before ~ /<$/ || before ~ /\(\(/ || before ~ /(^|[ \t;&|()])#/) return ""
+    if (before !~ /\$\(/ && (odd(before, "\"") || odd(before, sq))) return ""
+    dashed = (s ~ /^<<-/)
+    sub(/^<<-?[ \t]*/, "", s)
+    q = substr(s, 1, 1)
+    if (q == "\"" || q == sq || q == "\\") s = substr(s, 2)
+    if (q == "\"" || q == sq) {
+      if (substr(rest, 1, 1) != q) return ""
+      rest = substr(rest, 2)
+    }
+    if (rest !~ /^($|[ \t\r;&|()<>])/) return ""
+    return s
+  }
+  # May the line that opens a heredoc hand its body to a shell?
+  function fed_to_shell(l) {
+    l = tolower(l)
+    return l ~ /(^|[^a-z0-9_.-])((ba|z|da|k)?sh|ssh|source|eval)([^a-z0-9_.-]|$)/ || l ~ /\/dev\/stdin|\$[{]?shell|(^|[ \t;&|(])\.[ \t]|[|][ \t]*$/
+  }
+  # Every line, keeping track of heredoc bodies: the quoting around a body is put back
+  # after it, so that an apostrophe inside does not reach the commands that follow.
+  function read_all(   i, j, k, s, until, quote0, w0, have0) {
+    until = 0; body = 0
+    for (i = 1; i <= NR; i++) {
+      if (i == until) { until = 0; body = 0; quote = quote0; w = w0; have = have0 }
+      read_line(lines[i])
+      if (until) continue
+      s = opener(lines[i])
+      # (Only a heredoc whose end is there.)
+      if (s == "" || (dashed ? stripped_at[s] : at[s]) <= i) continue
+      for (j = i + 1; j <= NR; j++) {
+        k = lines[j]
+        if (dashed) sub(/^\t+/, "", k)
+        if (k == s) break
+      }
+      until = j; body = !fed_to_shell(lines[i])
+      quote0 = quote; w0 = w; have0 = have
+    }
+  }
   BEGIN { sq = sprintf("%c", 39); start() }
-  /(^|[^<])<<([^<]|$)/ { heredoc = 1 }
-  { lines[NR] = $0; read_line($0) }
+  { lines[NR] = $0; at[$0] = NR; k = $0; sub(/^\t+/, "", k); stripped_at[k] = NR }
   END {
+    read_all()
     if (quote != "") again = 1
     endword()
     if (!again) exit
     blind = 1
     start()
-    for (i = 1; i <= NR; i++) read_line(lines[i])
+    read_all()
     endword()
   }'
 }
@@ -587,12 +638,14 @@ script_words() {
 # the command changes to where it exists (as a missing file in <cwd> when nowhere).
 # Returns 1 when a tool fails, 2 when there are too many directories to follow.
 script_candidates() {
-  local cwd=$2 found line word base target hit known
+  local cwd=$2 found line word base target hit known cds=0
   local -a dirs=()
   found=$(printf '%s\n' "$1" | join_continuations | script_words) || return 1
   # The directories first: each against <cwd> and the ones before it.
   while IFS= read -r line; do
     [[ "$line" == D* ]] || continue
+    cds=$((cds + 1))
+    ((cds <= SUI_MAX_SCRIPT_CDS)) || return 2
     word=${line:1}
     if [[ "$word" == "~" || "$word" == "~/"* ]]; then
       word=$HOME${word:1}
@@ -602,7 +655,7 @@ script_candidates() {
       [[ "$word" != /* ]] || target=$word
       [[ -d "$target" ]] || continue
       for known in "$cwd" ${dirs[@]+"${dirs[@]}"}; do
-        [[ "$known" != "$target" ]] || continue 2
+        [[ ! "$known" -ef "$target" ]] || continue 2
       done
       dirs+=("$target")
       ((${#dirs[@]} <= SUI_MAX_SCRIPT_DIRS)) || return 2
