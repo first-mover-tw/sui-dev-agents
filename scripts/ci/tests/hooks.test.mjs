@@ -101,6 +101,61 @@ function assertAsk(r, label) {
   assert.ok(r.reason && r.reason.length > 0, `${label}: no reason`);
 }
 
+// A `sui` that answers the three read-only client commands from a table and
+// appends "<stdin answer>|<args>" to $FAKE_SUI_LOG for every call.
+function fakeSui({ active = "testnet", address = "0x" + "ab".repeat(32),
+  chains = { testnet: "4c78adac", mainnet: "35834a8a", devnet: "0badc0de", "local-fork": "0badc0de", "mainnet-fork": "0badc0de" },
+  hang = [], fail = [], garbage = [] } = {}) {
+  const table = Object.entries(chains).map(([k, v]) => `    ${k}) echo "Base58: x"; echo "Hex: ${v}" ;;`).join("\n");
+  const list = (a) => a.map((s) => `"${s}"`).join(" ");
+  return `#!/bin/bash
+read -r -t 1 answer
+echo "$answer|$*" >> "$FAKE_SUI_LOG"
+[ "$1" = client ] || exit 0
+shift
+env="${active}"
+[ "$1" = --client.env ] && { env="$2"; shift 2; }
+for s in ${list(hang)}; do [ "$1" = "$s" ] && sleep 60; done
+for s in ${list(fail)}; do [ "$1" = "$s" ] && exit 1; done
+for s in ${list(garbage)}; do [ "$1" = "$s" ] && { echo "Environment configuration not found for env [x]"; exit 0; }; done
+case "$1" in
+  active-env) echo "$env" ;;
+  active-address) echo "${address}" ;;
+  chain-identifier) case "$env" in
+${table}
+    *) echo "Environment configuration not found for env [$env]" ;;
+  esac ;;
+  *) echo SIGNED ;;
+esac
+`;
+}
+const asSubagent = (input) => ({ ...input, agent_id: "a1b2c3", agent_type: "general-purpose" });
+function withSui(sui, extraTools = []) {
+  const dir = toolbox([...TOOLS, "sleep", "wc", ...extraTools], sui === null ? {} : { sui: fakeSui(sui) });
+  const log = path.join(dir, "calls.log");
+  return { dir, env: { FAKE_SUI_LOG: log, SUI_HOOK_DEADLINE_SECS: "2" },
+    calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []) };
+}
+// Runs a guard with a fake sui. sui: fakeSui options, or null for "sui not installed".
+function guard(command, { sub = false, sui = {}, cwd, script = "tx-approval-guard.sh", input } = {}) {
+  const box = withSui(sui);
+  const payload = input ?? { ...bash(command), cwd: cwd ?? os.tmpdir() };
+  const r = run(script, sub ? asSubagent(payload) : payload, { env: box.env, pathDir: box.dir, cwd });
+  return { ...r, calls: box.calls() };
+}
+// Sources lib/common.sh and runs a snippet; prints whatever the snippet prints.
+function lib(snippet, { sui = {}, input = "{}" } = {}) {
+  const box = withSui(sui);
+  const r = spawnSync(BASH, ["-c", `. "${path.join(HOOKS, "lib", "common.sh")}"; ${snippet}`],
+    { input, env: { ...process.env, ...box.env, PATH: box.dir }, encoding: "utf8" });
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr, calls: box.calls() };
+}
+function assertDeny(r, label) {
+  assert.equal(r.code, 0, `${label}: exit ${r.code}, stderr: ${r.stderr}`);
+  assert.equal(r.decision, "deny", `${label}: ${r.stdout}`);
+  assert.ok(r.reason && r.reason.length > 0, `${label}: no reason`);
+}
+
 const SCRIPTS = [
   ["gas-budget-guard.sh", bash("sui client publish --gas-budget 99999999999")],
   ["red-team-guard.sh", bash("sui client publish --gas-budget 2000000000")],
@@ -858,4 +913,57 @@ test("jsonrpc-warn stays quiet for clean files, other file types and missing fil
   const mcp = 'server.tool("sui_get_object", ...);\nserver.tool("sui_dry_run", ...);\nconst t = "sui_wallet_publish";\n';
   withFile("tools.ts", mcp, (p) => assertSilent(run("jsonrpc-warn.sh", edit(p)), "MCP tool names"));
   assertSilent(run("jsonrpc-warn.sh", edit("/nonexistent/dir/a.ts")), "missing file");
+});
+
+// ---------------------------------------------------------------- network resolver
+
+const NET = 'sui_net_resolve; echo "$NET_CLASS|$NET_ALIAS|$NET_CHAIN|$NET_SIGNER|$NET_WHY"';
+test("sui_net_resolve classifies by the chain id the node reports", () => {
+  const addr = "0x" + "ab".repeat(32);
+  assert.equal(lib(NET).stdout.trim(), `open|testnet|4c78adac|${addr}|`);
+  assert.match(lib(NET, { sui: { active: "mainnet" } }).stdout, /^mainnet\|mainnet\|35834a8a\|/);
+  // the alias is only a name: a "testnet" that answers as mainnet is mainnet
+  assert.match(lib(NET, { sui: { chains: { testnet: "35834a8a" } } }).stdout, /^mainnet\|testnet\|35834a8a\|/);
+  assert.match(lib(NET, { sui: { active: "mainnet-fork" } }).stdout, /^unknown\|mainnet-fork\|0badc0de\|.*alias says mainnet/);
+});
+test("sui_net_resolve with an alias asks for that env and leaves the active one alone", () => {
+  const r = lib(NET.replace("sui_net_resolve", "sui_net_resolve mainnet"));
+  assert.match(r.stdout, /^mainnet\|mainnet\|35834a8a\|/);
+  assert.ok(r.calls.some((c) => c.endsWith("|client --client.env mainnet chain-identifier")), r.calls.join(";"));
+  assert.ok(!r.calls.some((c) => / switch/.test(c)));
+});
+test("sui_net_resolve says unknown, with the cause, whenever sui does not give a clean answer", () => {
+  for (const [sui, why] of [
+    [null, /sui not found/],
+    [{ fail: ["chain-identifier"] }, /sui client failed/],
+    [{ fail: ["active-env"] }, /sui client failed/],
+    [{ garbage: ["chain-identifier"] }, /unexpected chain-identifier output/],
+  ]) {
+    const out = lib(NET, { sui }).stdout;
+    assert.match(out, /^unknown\|/, JSON.stringify(sui));
+    assert.match(out, why, JSON.stringify(sui));
+    assert.doesNotMatch(out, /Environment configuration/, "captured sui output must not be repeated");
+  }
+});
+test("sui_net_resolve gives up at the deadline instead of hanging the hook", () => {
+  for (const sub of ["active-env", "active-address", "chain-identifier"]) {
+    const t = Date.now();
+    const out = lib(NET, { sui: { hang: [sub] } }).stdout;
+    assert.ok(Date.now() - t < 4000, `${sub}: took ${Date.now() - t} ms with a 2 s deadline`);
+    if (sub !== "active-address") assert.match(out, /^unknown\|.*did not answer in time/, sub);
+  }
+});
+test("every sui call a hook makes answers n to a create-wallet prompt", () => {
+  const r = lib(NET);
+  assert.ok(r.calls.length >= 3);
+  for (const c of r.calls) assert.match(c, /^n\|/, c);
+});
+test("hook_read_input reads stdin once and hook_field serves several fields from it", () => {
+  const r = lib('hook_read_input && echo "$(hook_field .tool_input.command)|$(hook_field .agent_id)|$(hook_field .missing)"',
+    { input: JSON.stringify(asSubagent(bash("echo hi"))) });
+  assert.equal(r.stdout.trim(), "echo hi|a1b2c3|");
+});
+test("one_line flattens and truncates model-supplied text", () => {
+  assert.equal(lib(`printf 'a\\nMAINNET\\tb' | one_line`).stdout, "a MAINNET b");
+  assert.equal(lib(`printf '%0300d' 0 | one_line 20`).stdout.length, 20);
 });
