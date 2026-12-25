@@ -1629,6 +1629,77 @@ test("switch: any argument that is not a literal asks, with or without a literal
     assertSilent(guard(c, { sub: true }), c);
   }
 });
+test("switch: a call whose program name or `client` is hidden is still a switch call", () => {
+  for (const c of [
+    "S=sui; $S client switch --env mainnet",
+    "S=sui && ${S} client switch --env mainnet",
+    'export S=sui && "$S" client switch --env mainnet',
+    'BIN=/opt/homebrew/bin/sui; "$BIN" client switch --env mainnet',
+    "for s in sui; do $s client switch --env mainnet; done",
+    "echo sui | xargs -I@ @ client switch --env mainnet",
+    "ln -s ../bin/sui t; ./t client switch --env mainnet",
+    "sui client envs; echo client switch --env mainnet | xargs sui",
+    "sui client envs; C=client; sui $C switch --env mainnet",
+    "sui client envs\nC=client\nsui $C switch --env mainnet",
+    "sui client envs; for c in client; do sui $c switch --env mainnet; done",
+    "sui client envs; S=sui; C=client; $S $C switch --env mainnet",
+    "S=sui; $S client switch $ARGS",
+    "alias s=sui; s client switch --env mainnet",
+    "CLI=sui; $CLI client switch --env mainnet",
+    "sui client envs; $SC switch --env mainnet",
+    "sui client envs; sui c${X}lient switch --env mainnet",
+  ]) {
+    const main = guard(c);
+    assertAsk(main, c);
+    assert.match(main.reason, /Switches the CLI environment/, c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.match(sub.reason, /main conversation/, c);
+  }
+  for (const c of [
+    "git switch dev",
+    "sui client envs; git switch dev",
+    "git -C $D switch dev",
+    "cd client && sui client envs && git switch dev",
+    'sui client envs; git switch "$B"',
+    "sui client switch --env testnet && git switch dev",
+  ]) {
+    assertSilent(guard(c), c);
+    assertSilent(guard(c, { sub: true }), c);
+  }
+});
+test("switch: a switch that passes does not cover a hidden one next to it", () => {
+  for (const c of [
+    "S=sui; sui client switch --env testnet; $S client switch --env mainnet",
+    "sui client switch --address 0x1; S=sui; $S client switch --env mainnet",
+    "sui client switch --env testnet; C=client; sui $C switch --env mainnet",
+    "S=sui; C=client; sui client switch --env testnet; $S $C switch --env mainnet",
+    "sui client switch --env testnet; sui $C switch --env mainnet",
+  ]) {
+    const main = guard(c);
+    assertAsk(main, c);
+    assert.match(main.reason, /Switches the CLI environment/, c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.match(sub.reason, /main conversation/, c);
+  }
+});
+test("tx-approval-guard: a tool that fails after the network lookup still ends in a question", () => {
+  for (const tool of ["awk", "sed", "tr"]) {
+    // every call of the tool fails once sui has been asked for the chain
+    const stub = `#!/bin/sh\n'${which("grep")}' -q chain-identifier "$FAKE_SUI_LOG" 2>/dev/null && exit 2\nexec '${which(tool)}' "$@"\n`;
+    const dir = toolbox([...TOOLS.filter((t) => t !== tool), "sleep", "wc"], { sui: fakeSui({}), [tool]: stub });
+    const log = path.join(dir, "calls.log");
+    const at = (input) => run("tx-approval-guard.sh", input, { pathDir: dir, env: { FAKE_SUI_LOG: log } });
+    const main = at(bash("sui client publish"));
+    assertAsk(main, tool);
+    assert.match(main.reason, /^NETWORK UNKNOWN/, tool);
+    fs.rmSync(log);
+    assertDeny(at(asSubagent(bash("sui client publish"))), tool);
+    assert.ok(!fs.existsSync(log), `${tool}: a subagent's signing command looks nothing up`);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 test("switch: a text tool that fails on one call does not let the switch pass", () => {
   const T = "sui client switch --env testnet";
   const commands = [
@@ -1646,7 +1717,7 @@ test("switch: a text tool that fails on one call does not let the switch pass", 
     ["grep", "home\\+?="],
     ["grep", "sui_config_dir"],
     ["grep", "new-env|remove-env"],
-    ["grep", "-qiE sui["],           // is this piece a switch?
+    ["grep", "-qiE ((^|"],            // is this piece a switch call?
     ["grep", "(sui|client|switch)"], // quoted words
     ["grep", "-qvE"],                // anything unreadable left?
     ["tr", "-c  -~"],                // one_line
@@ -1698,7 +1769,7 @@ test("switch --env: an alias is not trusted when the command can change what it 
 });
 test("switch: a grep that fails on one call's piece does not leave only the other call to decide", () => {
   const stub = `#!/bin/sh
-case "$*" in *'-qiE sui['*)
+case "$*" in *'-qiE ((^|'*)
   input=$(cat)
   case "$input" in *mainnet*) exit 2 ;; esac
   printf '%s\\n' "$input" | '${which("grep")}' "$@"
