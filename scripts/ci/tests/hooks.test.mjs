@@ -1800,3 +1800,124 @@ test("plain_sui_bare refuses a line when one of its own tools fails", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function scriptDir(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-scripts-"));
+  for (const [name, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), body, { mode: 0o755 });
+  }
+  return dir;
+}
+const SIGNS = "#!/bin/bash\nsui client publish --gas-budget 2000000000\n";
+test("running a script that signs asks in the main conversation and is refused in a subagent", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS, "contracts/go.sh": SIGNS, "tool": SIGNS });
+  for (const c of ["./ship.sh", "bash ship.sh", "bash -x ship.sh", "source ship.sh", ". ./ship.sh", "sudo ./ship.sh",
+    "FOO=1 ./ship.sh", "echo hi && ./ship.sh", "cd contracts && ./go.sh", "./tool", `bash ${path.join(cwd, "ship.sh")}`]) {
+    const main = guard(c, { cwd });
+    assertAsk(main, c);
+    assert.match(main.reason, /Script: /, c);
+    assert.match(main.reason, /Network: testnet/, c);
+    const sub = guard(c, { cwd, sub: true });
+    assertDeny(sub, c);
+    assert.match(sub.reason, /main conversation/, c);
+    assert.deepEqual(sub.calls, [], c);
+  }
+});
+test("the plugin's own deploy script follows the same rule", () => {
+  const cwd = path.join(REPO, "skills", "sui-deployer", "scripts");
+  assertAsk(guard("bash deploy-testnet.sh", { cwd }), "main");
+  assertDeny(guard("bash deploy-testnet.sh", { cwd, sub: true }), "subagent");
+});
+test("a script that does not sign, or is only named, passes", () => {
+  const cwd = scriptDir({
+    "ship.sh": SIGNS,
+    // read as one line, "sui client" and "publish" would meet across the two commands
+    "report.sh": "sui client gas\necho publish\n",
+    "dry.sh": "#!/bin/bash\nsui client publish --dry-run\n",
+    "hint.sh": "#!/bin/bash\necho 'Switch first: sui client switch --env testnet'\n",
+    "build.sh": "#!/bin/bash\nsui move build\n",
+  });
+  for (const c of ["cat ship.sh", "git add ship.sh", "chmod +x ship.sh", "ls ship.sh", "./report.sh", "./dry.sh", "./hint.sh", "./build.sh", "./missing.sh", "/usr/bin/env true",
+    "find . -name ship.sh", "ls . ship.sh", "cat ship.sh > ./copy.sh", "echo hi # && ./ship.sh", "git commit -m 'run; ./ship.sh'"]) {
+    const r = guard(c, { cwd, sub: true });
+    assertSilent(r, c);
+    assert.deepEqual(r.calls, [], c);
+  }
+});
+test("an unreadable script is judged by its name", () => {
+  const cwd = scriptDir({ "big-deploy.sh": "#!/bin/bash\n" + "# pad\n".repeat(60000) + "sui client publish\n" });
+  for (const c of ["./deploy-mainnet.sh", "bash scripts/publish.sh", "./big-deploy.sh"]) {
+    const main = guard(c, { cwd });
+    assertAsk(main, c);
+    assert.match(main.reason, /could not be read/, c);
+    assert.match(main.reason, /Script: /, c);
+    const sub = guard(c, { cwd, sub: true });
+    assertDeny(sub, c);
+    assert.match(sub.reason, /main conversation/, c);
+  }
+  assertSilent(guard("./setup.sh", { cwd }), "missing, harmless name");
+});
+test("a binary at command position is not read as a script", () => {
+  const t = Date.now();
+  assertSilent(guard(`${which("grep")} -c x /dev/null`), "binary");
+  assert.ok(Date.now() - t < 3000);
+});
+test("a script is found however the command spells the way to it", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS, "my dir/go.sh": SIGNS, "contracts/go.sh": SIGNS,
+    "contracts/deploy.sh": "#!/bin/bash\nsui move build\n" });
+  for (const c of ['bash "my dir/go.sh"', '"./my dir/go.sh"', "bash -c ./ship.sh", "bash -c 'echo x; ./ship.sh'",
+    'echo "$(./ship.sh)"', "cat <<EOF\nit's\nEOF\n./ship.sh", "if true; then ./ship.sh; fi", "xargs bash ship.sh",
+    "sudo -u bob ./ship.sh", "./ship.sh 2>&1 | tee log", "true &>/dev/null; ./ship.sh", "cd contracts; bash go.sh"]) {
+    assertDeny(guard(c, { cwd, sub: true }), c);
+  }
+  // the file the `cd` leads to is the one judged, not the missing one next to the cwd
+  assertSilent(guard("cd contracts && ./deploy.sh", { cwd, sub: true }), "harmless deploy.sh");
+});
+test("a simulation in a script exempts it only when every sui client call is plain", () => {
+  const cwd = scriptDir({
+    "hidden.sh": '#!/bin/bash\nsui client publish --dry-run\nsui client "pub"lish\n',
+    "both.sh": "#!/bin/bash\nsui client publish --dry-run\nsui client call --package 0x1\n",
+    "many.sh": "#!/bin/bash\n" + "sui client publish --dry-run\n".repeat(60),
+  });
+  for (const c of ["./hidden.sh", "./both.sh", "./many.sh"]) assertDeny(guard(c, { cwd, sub: true }), c);
+});
+test("a script next to other sui commands: one decision, the strictest", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS });
+  const sim = "sui client publish --dry-run && ./ship.sh";
+  const main = guard(sim, { cwd });
+  assertAsk(main, sim);
+  assert.match(main.reason, /Script: /);
+  const sub = guard(sim, { cwd, sub: true });
+  assertDeny(sub, sim);
+  assert.match(sub.reason, /main conversation/);
+  const both = guard("sui client publish --gas-budget 2000000000 && ./ship.sh", { cwd });
+  assertAsk(both, "signing and script");
+  assert.equal(both.stdout.trim().split("\n").length, 1, both.stdout);
+  // a switch that passes does not leave the active env to be named for the script
+  const switched = guard("sui client switch --env devnet && ./ship.sh", { cwd });
+  assertAsk(switched, "switch then script");
+  assert.match(switched.reason, /^NETWORK UNKNOWN/);
+});
+test("a text tool that fails while a script is looked at does not let it run", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS });
+  for (const tool of ["awk", "sed", "tr", "grep", "wc"]) {
+    const stubTools = [...TOOLS, "sleep", "wc"].filter((t) => t !== tool);
+    // fails on the FAIL_AT-th call only, and counts the calls
+    const stub = `#!/bin/sh\necho x >> "$COUNT"\nn=$('${which("grep")}' -c x "$COUNT")\n[ "$n" = "$FAIL_AT" ] && exit 2\nexec '${which(tool)}' "$@"\n`;
+    const dir = toolbox(stubTools, { sui: fakeSui({}), [tool]: stub });
+    const count = path.join(dir, "count");
+    const at = (sub, failAt) => {
+      fs.rmSync(count, { force: true });
+      const input = { ...bash("./ship.sh"), cwd };
+      return run("tx-approval-guard.sh", sub ? asSubagent(input) : input,
+        { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null", COUNT: count, FAIL_AT: String(failAt) } });
+    };
+    for (const sub of [false, true]) {
+      (sub ? assertDeny : assertAsk)(at(sub, 0), `${tool}: healthy`);
+      const calls = fs.readFileSync(count, "utf8").trim().split("\n").length;
+      for (let n = 1; n <= calls; n++) (sub ? assertDeny : assertAsk)(at(sub, n), `${tool} call ${n}/${calls} sub=${sub}`);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

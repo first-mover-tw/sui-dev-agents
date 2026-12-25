@@ -49,8 +49,15 @@ set -euo pipefail
 # plain_sui_calls_have_flag), and every `sui client` call on those lines has a literal
 # subcommand (see sui_subcommands_literal). Anything less clear asks.
 #
+# A script file the command runs (`bash x.sh`, `source x.sh`, `./x`) is read line by
+# line by the same rules; one that signs gets the question too (a subagent is refused).
+# One that cannot be read (missing, over 262144 bytes) does when its name says deploy,
+# publish, upgrade or mainnet. Only one level is read: what a script runs in turn,
+# `make`, `npm run` and Python or Node programs are not seen, nor is a path held in a
+# variable, or a script fed to a shell on stdin (`bash < x.sh`, `cat x.sh | sh`).
+#
 # This is a reminder, not a sandbox: it reads the command text, so a transaction hidden
-# behind a shell variable, an alias, a script file or an obfuscated program name is not seen.
+# behind a shell variable, an alias or an obfuscated program name is not seen.
 # A word produced by an expansion (`sui client ${X:-publish}`) is not seen either.
 # When a text tool fails, so that the command cannot be read, it is treated as unknown.
 
@@ -110,9 +117,34 @@ mark_config_redirects() {
   esac
 }
 
+# describe_network <what-mainnet-means> <what-the-network-shown-may-not-be>
+# Puts the lines that name the network and the signer, from NET_*, in NET_TEXT.
+describe_network() {
+  local shown name
+  case $NET_CLASS in
+    mainnet) NET_TEXT="MAINNET: $1"$'\n' ;;
+    unknown) NET_TEXT="NETWORK UNKNOWN: ${NET_WHY}. Treat it as mainnet; any network shown below may not be the one $2."$'\n' ;;
+    *) NET_TEXT="" ;;
+  esac
+  if [[ -n "$NET_CHAIN" ]]; then
+    # The alias is text from sui (or from the command): shown only when it is a plain name.
+    shown=""
+    if [[ "$NET_ALIAS" =~ ^[A-Za-z0-9._-]+$ ]]; then
+      # (A failed filter leaves the name out; it must not end the hook without a decision.)
+      if name=$(printf '%s' "$NET_ALIAS" | one_line 64); then
+        shown="$name "
+      fi
+    fi
+    NET_TEXT+="Network: ${shown}(chain ${NET_CHAIN})"$'\n'
+  fi
+  if [[ -n "$NET_SIGNER" ]]; then
+    NET_TEXT+="Signer: ${NET_SIGNER}"$'\n'
+  fi
+}
+
 # A `sui client` command that signs. Sets no output of its own.
 check_signing() {
-  local alias="" large=0 readable=0 plain reason shown name
+  local alias="" large=0 readable=0 plain reason
 
   if [[ -n "$agent" ]]; then
     decide deny "This sui client command signs and submits a transaction with the CLI's active key. ${SUBAGENT_REFUSAL}"
@@ -144,25 +176,8 @@ check_signing() {
   fi
   mark_config_redirects "$plain"
 
-  case $NET_CLASS in
-    mainnet) reason="MAINNET: this command signs a real transaction with real funds."$'\n' ;;
-    unknown) reason="NETWORK UNKNOWN: ${NET_WHY}. Treat it as mainnet; any network shown below may not be the one the command signs on."$'\n' ;;
-    *) reason="" ;;
-  esac
-  if [[ -n "$NET_CHAIN" ]]; then
-    # The alias is text from sui (or from the command): shown only when it is a plain name.
-    shown=""
-    if [[ "$NET_ALIAS" =~ ^[A-Za-z0-9._-]+$ ]]; then
-      # (A failed filter leaves the name out; it must not end the hook without a decision.)
-      if name=$(printf '%s' "$NET_ALIAS" | one_line 64); then
-        shown="$name "
-      fi
-    fi
-    reason+="Network: ${shown}(chain ${NET_CHAIN})"$'\n'
-  fi
-  if [[ -n "$NET_SIGNER" ]]; then
-    reason+="Signer: ${NET_SIGNER}"$'\n'
-  fi
+  describe_network "this command signs a real transaction with real funds." "the command signs on"
+  reason=$NET_TEXT
   if grep -qF -- '--sender' <<<"$plain"; then
     reason+="--sender appears in the command and may name a different sender."$'\n'
   fi
@@ -312,6 +327,79 @@ check_switch() {
   done <<<"$targets"
 }
 
+# decide_script <signs|unread> <path>
+# The decision for a script file that signs, or that could not be read and is named
+# like one that does. The network is looked up only to be shown.
+decide_script() {
+  local shown what plain reason=""
+  shown=$(printf '%s' "$2" | one_line) || shown="(path not shown)"
+  if [[ "$1" == signs ]]; then
+    what="This command runs a script with a sui client command that signs and submits a transaction with the CLI's active key."
+  else
+    what="This command runs a script whose contents could not be read, and its name says it deploys: it may sign with the CLI's active key."
+  fi
+  what+=" The script can change the network itself."
+  if [[ -n "$agent" ]]; then
+    decide deny "Script: ${shown}"$'\n'"${what} ${SUBAGENT_REFUSAL}"
+    return 0
+  fi
+
+  if ! plain=$(printf '%s\n' "$cmd" | join_continuations | shell_unquote); then
+    check_unreadable
+    return 0
+  fi
+  sui_net_resolve
+  if sui_client_runs "$cmd" 'switch|new-env|remove-env'; then
+    net_mark_unknown "the command also changes sui environments or the active address"
+  fi
+  mark_config_redirects "$plain"
+  describe_network "the active env is mainnet: sui client commands sign real transactions with real funds." "the script signs on"
+  reason="${NET_TEXT}Script: ${shown}"$'\n'"${what}"
+  decide ask "${reason} The network above is the active env now. Approve only if running it is intended."
+}
+
+# More script files than this in one command, or this long spent on them, and the rest
+# are not read: a hook that runs past its timeout lets the command run.
+MAX_SCRIPTS=20
+MAX_SCRIPT_SECS=8
+
+# Script files the command runs.
+check_script() {
+  local cwd list path rc count=0 deploys='([Dd][Ee][Pp][Ll][Oo][Yy]|[Pp][Uu][Bb][Ll][Ii][Ss][Hh]|[Uu][Pp][Gg][Rr][Aa][Dd][Ee]|[Mm][Aa][Ii][Nn][Nn][Ee][Tt])[^/]*$'
+  script_possible "$cmd" || return 0
+  if ! cwd=$(hook_field '.cwd') || ! list=$(script_candidates "$cmd" "${cwd:-$PWD}"); then
+    check_unreadable
+    return 0
+  fi
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    count=$((count + 1))
+    if ((count > MAX_SCRIPTS || SECONDS - SUI_STARTED_AT >= MAX_SCRIPT_SECS)); then
+      decide_script unread "(more script files than can be read in time)"
+      return 0
+    fi
+    rc=0
+    script_signs "$path" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS" || rc=$?
+    case $rc in
+      0)
+        decide_script signs "$path"
+        return 0
+        ;;
+      1) ;;
+      2)
+        if [[ "$path" =~ $deploys ]]; then
+          decide_script unread "$path"
+          return 0
+        fi
+        ;;
+      *)
+        check_unreadable
+        return 0
+        ;;
+    esac
+  done <<<"$list"
+}
+
 hook_read_input || exit 1
 cmd=$(hook_field '.tool_input.command') || exit 1
 [[ -n "$cmd" ]] || exit 0
@@ -334,6 +422,9 @@ fi
 # to be looked up for a subagent's signing command.)
 if [[ -z "$DECISION" ]]; then
   check_switch
+fi
+if [[ -z "$DECISION" ]]; then
+  check_script
 fi
 
 case $DECISION in
