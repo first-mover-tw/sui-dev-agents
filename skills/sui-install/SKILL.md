@@ -69,10 +69,12 @@ The CLI version must match the network you target — each network runs a specif
 
   ```bash
   sui --version                 # your installed version
-  sui client active-env         # which network you target
+  echo n | sui client active-env  # which network you target; "n" declines wallet creation if none exists
   ```
 
 ## First-time client setup
+
+**Agents: do not run this step.** Ask the user to run it in their own terminal, because the recovery phrase would end up in the conversation. An empty stdin counts as `Y`, so without a config any `sui client` or `sui move` command triggers it. Check with `echo n | sui client active-address`.
 
 Running `sui client` for the first time prompts to create a config — accept the default (Enter / `Y`), or skip the prompt with `sui client -y`. It generates a key pair + address, a 12-word recovery phrase (shown ONCE — save it immediately), and `client.yaml`.
 

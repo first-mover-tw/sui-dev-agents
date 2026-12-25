@@ -9,4 +9,4 @@ Show the current agent wallet status.
    - Active address
    - Network (CLI env + MCP network)
    - SUI balance
-3. If wallet is not configured, suggest running `sui client active-address` to check
+3. If wallet is not configured, ask the user to run `sui client` in their own terminal. Do not run it for them: it creates a wallet and prints the recovery phrase into this conversation

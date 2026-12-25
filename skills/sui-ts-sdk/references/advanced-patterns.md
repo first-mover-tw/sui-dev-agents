@@ -263,7 +263,7 @@ const [upgradeCap] = tx.publish({ modules, dependencies });
 tx.transferObjects([upgradeCap], myAddress);
 ```
 
-To get the `modules` and `dependencies`, run:
+To get the `modules` and `dependencies`, run the command below. It needs a wallet config: check with `echo n | sui client active-address`, and if that fails run `sui client` yourself first, or it creates a wallet and prints the recovery phrase.
 
 ```bash
 sui move build --dump-bytecode-as-base64 --path ./your_package

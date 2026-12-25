@@ -7,6 +7,8 @@ description: Use when performing adversarial security testing on SUI Move contra
 
 **Adversarial security testing for SUI Move contracts — think like a hacker, break before they do.**
 
+**Wallet check first.** Run `echo n | sui client active-address`. If it fails, stop and have the user run `sui client` in their own terminal: without a config, `sui client` and `sui move` commands create a wallet and print its recovery phrase.
+
 ## Overview
 
 This skill runs automated attack rounds against Move contracts, generating malicious test code that actively tries to exploit vulnerabilities. Unlike static analysis, red-team testing executes real attacks.

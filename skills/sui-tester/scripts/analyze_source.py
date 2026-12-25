@@ -16,6 +16,7 @@ import sys
 import re
 import json
 import argparse
+import subprocess
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -23,6 +24,23 @@ ANSI_CODE = re.compile(r'\x1b\[[\d;]*m')
 RED_PATTERN = re.compile(r'\x1b\[1?;?31m')
 GREEN_PATTERN = re.compile(r'\x1b\[32m')
 RESET_PATTERN = re.compile(r'\x1b\[0m|\x1b\[39m')
+
+
+def require_wallet_config() -> None:
+    """Exit unless sui has a client config.
+
+    Without one, every sui command asks whether to create a wallet, and takes
+    Enter or EOF as yes. Inside the PTY nobody would see that question.
+    """
+    try:
+        ok = subprocess.run(
+            ['sui', 'client', 'active-address'], input=b'n\n', capture_output=True,
+        ).returncode == 0
+    except FileNotFoundError:
+        sys.exit("❌ sui CLI not found")
+    if not ok:
+        sys.exit("❌ Could not read a Sui wallet config. Run 'sui client' yourself in a private\n"
+                 "   terminal: it reports what is wrong, or offers to create one.")
 
 
 def run_coverage_with_pty(module_name: str, package_path: str = '.') -> str:
@@ -253,6 +271,7 @@ def main():
     parser.add_argument('--output', '-o', help='Output file path (e.g., coverage.md)')
     args = parser.parse_args()
 
+    require_wallet_config()
     print(f"Running: sui move coverage source --module {args.module}", file=sys.stderr)
     output = run_coverage_with_pty(args.module, args.path)
     uncovered = parse_colored_output(output)

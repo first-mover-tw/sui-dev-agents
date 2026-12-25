@@ -16,6 +16,8 @@ sui-decompile → sui-architect → sui-developer → sui-tester → sui-deploye
 
 ### Method 1: `sui client` CLI (Fastest, No Browser)
 
+Wallet check first: run `echo n | sui client active-address`. If it fails, stop and have the user run `sui client` in their own terminal; without a config, `sui client` and `sui move` commands create a wallet and print its recovery phrase.
+
 ```bash
 # Get package object with module bytecodes
 sui client object <package_id> --json

@@ -27,3 +27,5 @@ When deploying packages, prefer using the `sui_wallet_publish` MCP tool which pr
 Flow: call `sui_wallet_publish` → review dry-run summary → user approves → execute the provided command.
 
 The `tx-approval-guard` hook asks the user to confirm when `sui client publish` is run directly instead of through the MCP wallet tools.
+
+**Wallet check first:** run `echo n | sui client active-address`. If it fails, stop and have the user run `sui client` in their own terminal; without a config, `sui client` and `sui move` commands create a wallet and print its recovery phrase.

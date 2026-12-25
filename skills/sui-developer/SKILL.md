@@ -43,6 +43,8 @@ sui-developer watch
 
 **Speed:** ~5 seconds
 
+**Wallet check first.** Without a client config, `sui move …` creates a wallet and prints its recovery phrase, and an empty stdin counts as consent. Run `echo n | sui client active-address`; if it fails, stop and have the user run `sui client` in their own terminal.
+
 ```bash
 sui move build
 ```

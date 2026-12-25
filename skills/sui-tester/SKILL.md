@@ -53,6 +53,8 @@ sui client call --package <pkg> --module <mod> --function <fn> \
 
 ## Quick Start
 
+**Wallet check first.** Without a client config, `sui move …` creates a wallet and prints its recovery phrase, and an empty stdin counts as consent. Run `echo n | sui client active-address`; if it fails, stop and have the user run `sui client` in their own terminal.
+
 ```bash
 # Run all tests
 sui move test

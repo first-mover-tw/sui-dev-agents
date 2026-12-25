@@ -11,6 +11,8 @@ When upgrading a published package, SUI enforces compatibility based on the Upgr
 | `dep_only` | 192 | Only change dependencies. Cannot change any module code. |
 | `immutable` | — | No upgrades possible (UpgradeCap destroyed). |
 
+Wallet check first: run `echo n | sui client active-address`. If it fails, stop and have the user run `sui client` in their own terminal; without a config, `sui client` and `sui move` commands create a wallet and print its recovery phrase.
+
 ```bash
 # Check current policy
 sui client object <UPGRADE_CAP_ID> --json | jq '.content.fields.policy'

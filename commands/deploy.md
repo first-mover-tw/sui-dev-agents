@@ -9,7 +9,8 @@ When invoked, follow these steps:
 
 1. **Network selection**:
    - Ask: devnet / testnet / mainnet
-   - Confirm active address: `sui client active-address`
+   - **Wallet check first**: run `echo n | sui client active-address`. If it fails, stop and ask the user to run `sui client` in their own terminal. Do not run any `sui client` or `sui move` command before that: without a config they create a wallet and print the recovery phrase into this conversation
+   - Confirm that address with the user
    - Check balance: `sui client gas`
    - Warn if mainnet and balance < threshold
 

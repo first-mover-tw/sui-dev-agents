@@ -24,3 +24,5 @@ Use the `sui-dev-mcp` MCP server tools for on-chain queries instead of parsing C
 - `sui_get_events` — query events by TX digest or type
 
 These return structured JSON, making them more reliable than CLI + grep.
+
+**Wallet check first:** run `echo n | sui client active-address`. If it fails, stop and have the user run `sui client` in their own terminal; without a config, `sui client` and `sui move` commands create a wallet and print its recovery phrase.

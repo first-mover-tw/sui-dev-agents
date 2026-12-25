@@ -9,6 +9,9 @@ set -e
 NETWORK=${1:-devnet}
 echo "Deploying to $NETWORK..."
 
+# Stop if there is no wallet config: sui would create one and print its recovery phrase
+echo n | sui client active-address > /dev/null || { echo "No Sui wallet config: run 'sui client' first" >&2; exit 1; }
+
 # Switch network
 sui client switch --env "$NETWORK"
 
@@ -46,6 +49,9 @@ set -e
 
 UPGRADE_CAP=$1
 [ -z "$UPGRADE_CAP" ] && echo "Usage: upgrade.sh <UPGRADE_CAP_ID>" && exit 1
+
+# Same check as in the deployment script
+echo n | sui client active-address > /dev/null || { echo "No Sui wallet config: run 'sui client' first" >&2; exit 1; }
 
 sui move test
 sui client upgrade --upgrade-capability "$UPGRADE_CAP" --gas-budget 2000000000 --json  # upgrades pay the same P143 charge as publishes
