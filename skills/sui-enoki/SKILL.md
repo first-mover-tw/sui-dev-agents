@@ -17,7 +17,7 @@ Targets: `@mysten/enoki` 2.0.6 (^2.0.6), `@mysten/sui` 3.2.0 (^3.2.0). Tested: 2
 
 1. **zkLogin** — users authenticate with an OAuth provider (Google, Twitch, Facebook, …); Enoki runs the proving service and derives a deterministic Sui address. No seed phrase, no key management for the user.
 2. **Sponsored transactions** — your app (or backend) pays gas; users transact without holding SUI.
-3. **dApp Kit wallet integration** — Enoki wallets register as standard wallets, so existing dApp-Kit flows just work — `ConnectButton` from `@mysten/dapp-kit-react/ui` and `useDAppKit().signAndExecuteTransaction(...)` (`@mysten/dapp-kit-react@3.0.6` exports no `useSignAndExecuteTransaction` hook; the method lives on the `DAppKit` instance, `@mysten/dapp-kit-core@2.0.4` `dist/index.d.mts:20`).
+3. **dApp Kit wallet integration** — Enoki wallets register as standard wallets, so existing dApp-Kit flows just work — `ConnectButton` from `@mysten/dapp-kit-react/ui` and `useDAppKit().signAndExecuteTransaction(...)` (`@mysten/dapp-kit-react@3.0.6` exports no `useSignAndExecuteTransaction` hook; the method lives on the `DAppKit` instance, `@mysten/dapp-kit-core@2.0.6` `dist/types-CyTLhI0N.d.mts:227`).
 4. **Subname management** — create/delete SuiNS subnames under a domain you own.
 
 ## Two credentials, two surfaces

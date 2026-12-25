@@ -156,6 +156,22 @@ const keypair = Ed25519Keypair.fromSecretKey(secretKeyBytes);
 const address = keypair.toSuiAddress();
 ```
 
+**Post-quantum and P-384 (sui 3.2.0).** `MLDSA65Keypair` (`dist/keypairs/mldsa65/keypair.d.mts`) is accepted on every network since protocol P145 (`mldsa65_auth`, `crates/sui-protocol-config/src/lib.rs:5224` @ `mainnet-v1.86.1`). Budget for size: one serialized signature is 5262 bytes (measured with `signTransaction`), against 97 for Ed25519. Its secret is a 32-byte seed. `Secp384r1Keypair` (`dist/keypairs/secp384r1/keypair.d.mts`) is **devnet-only: mainnet and testnet reject it** (`mainnet-v1.86.1` has no `secp384r1_auth` flag; on `main` it is enabled at P148 for other chains only, `lib.rs:5367-5369` @ `d2d28392`). It has a 48-byte secret and no mnemonic derivation.
+
+```typescript
+import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
+import { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
+import { Secp384r1Keypair } from '@mysten/sui/keypairs/secp384r1';
+
+const pq = MLDSA65Keypair.generate();
+const p384 = Secp384r1Keypair.generate(); // devnet only
+
+// 3.2.0 throws `Invalid bytes length` if the key length does not match the scheme flag
+const { scheme, secretKey } = decodeSuiPrivateKey(pq.getSecretKey());
+```
+
+`decodeSuiPrivateKey` returned wrong-length bytes silently in 3.1.1; since 3.2.0 it throws (`dist/cryptography/keypair.mjs:87`), so handle the error where you decode user-supplied keys.
+
 ### Multi-sig
 
 ```typescript
@@ -170,6 +186,25 @@ const multiSigPk = MultiSigPublicKey.fromPublicKeys({
     { publicKey: pk3, weight: 1 },
   ],
 });
+```
+
+To sign with it, wrap the members in `MultiSigSigner`. It matches each signer to a member by public key and flag, not by address (`dist/multisig/signer.mjs:16-17`, since 3.1.2), so a signer whose `toSuiAddress()` is an alias of another address can still be a member.
+
+```typescript
+import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+import { MultiSigPublicKey, MultiSigSigner } from '@mysten/sui/multisig';
+
+const a = new Ed25519Keypair();
+const b = new Ed25519Keypair();
+const multisig = MultiSigPublicKey.fromPublicKeys({
+  threshold: 2,
+  publicKeys: [
+    { publicKey: a.getPublicKey(), weight: 1 },
+    { publicKey: b.getPublicKey(), weight: 1 },
+  ],
+});
+const signer = new MultiSigSigner(multisig, [a, b]); // throws if weight is below the threshold
+const { signature } = await signer.signPersonalMessage(new TextEncoder().encode('hello'));
 ```
 
 ---
