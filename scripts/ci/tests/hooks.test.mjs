@@ -1567,7 +1567,108 @@ test("switch --env: mainnet, an unknown alias, or an unreadable target asks; a s
     assert.match(sub.reason, /main conversation/, c);
   }
   // an alias called testnet that answers as mainnet
-  assertAsk(guard("sui client switch --env testnet", { sui: { chains: { testnet: "35834a8a" } } }), "lying alias");
+  const lying = guard("sui client switch --env testnet", { sui: { chains: { testnet: "35834a8a" } } });
+  assertAsk(lying, "lying alias");
+  assert.match(lying.reason, /^MAINNET/);
+  assert.match(lying.reason, /Switches the CLI environment to testnet\./);
+  assert.match(lying.reason, /^Network: testnet \(chain 35834a8a\)$/m);
+});
+test("switch --env: the reason names the network, the alias, the chain and that the change persists", () => {
+  const persists = /The change persists for every terminal and session\./;
+  for (const sub of [false, true]) {
+    const m = guard("sui client switch --env mainnet", { sub });
+    assert.match(m.reason, /^MAINNET/);
+    assert.match(m.reason, /Switches the CLI environment to mainnet\./);
+    assert.match(m.reason, /^Network: mainnet \(chain 35834a8a\)$/m);
+    assert.match(m.reason, persists);
+    const n = guard("sui client switch --env nosuch", { sub });
+    assert.match(n.reason, /Switches the CLI environment to nosuch\./);
+    assert.doesNotMatch(n.reason, /Network:/);
+    assert.match(n.reason, persists);
+    const u = guard("sui client switch $ARGS", { sub });
+    assert.match(u.reason, /^Switches the CLI environment/);
+    assert.match(u.reason, /could not be read/);
+    assert.match(u.reason, persists);
+  }
+});
+test("switch: any argument that is not a literal asks, with or without a literal --env", () => {
+  for (const c of [
+    // a variable as the address: the shell may split it into --env mainnet
+    'X="0x1 --env mainnet"; sui client switch --address $X',
+    'X="0x1 --env mainnet"; sui client switch --address ${X}',
+    'X="1 --env mainnet"; sui client switch --address 0x$X',
+    'X="0x1 --env mainnet"; sui client switch --address 0x1$X --json',
+    'sui client switch --address "$ADDR"',
+    // no literal --env anywhere
+    "sui client switch $ARGS",
+    "sui client switch $(cat args)",
+    "xargs sui client switch < args.txt",
+    'sui client switch --"$E" mainnet',
+    "sui client switch --e$(echo nv) mainnet",
+    "sui client switch --e${Z}nv mainnet",
+    'sui client switch "--${K:-env}" $TARGET',
+  ]) {
+    const main = guard(c);
+    assertAsk(main, c);
+    assert.match(main.reason, /Switches the CLI environment/, c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.match(sub.reason, /main conversation/, c);
+  }
+  for (const c of [
+    "sui client envs; git switch dev",
+    "sui client envs\ngit switch dev",
+    "sui client active-env && git switch main && docker run --env A=1 img",
+    "sui client switch --help",
+    "sui client switch -h",
+    "sui client switch --address 0x1 --json",
+    "sui client switch --env testnet --json",
+    "sui client switch --env testnet -q --quiet",
+  ]) {
+    assertSilent(guard(c), c);
+    assertSilent(guard(c, { sub: true }), c);
+  }
+});
+test("switch: a text tool that fails on one call does not let the switch pass", () => {
+  const T = "sui client switch --env testnet";
+  const commands = [
+    "sui client switch --env mainnet",
+    `HOME=/tmp/x ${T}`,
+    `SUI_CONFIG_DIR=/tmp/x ${T}`,
+    `sui client new-env --alias testnet --rpc https://x; ${T}`,
+    `${T}; sui client switch --env mainnet`,
+    `${T}; sui client "sw"itch --env mainnet`,
+  ];
+  // [tool, a part of the arguments of the call that fails]
+  for (const [tool, part] of [
+    ["sed", "--env[[:blank:]]+("],   // reading the alias out of a call
+    ["sed", ">&[0-9]+"],             // reducing the line
+    ["grep", "home\\+?="],
+    ["grep", "sui_config_dir"],
+    ["grep", "new-env|remove-env"],
+    ["grep", "-qiE sui["],           // is this piece a switch?
+    ["grep", "(sui|client|switch)"], // quoted words
+    ["grep", "-qvE"],                // anything unreadable left?
+    ["tr", "-c  -~"],                // one_line
+    ["tr", ";&|"],
+  ]) {
+    const stub = `#!/bin/sh\ncase "$*" in *'${part}'*) exit 2 ;; esac\nexec '${which(tool)}' "$@"\n`;
+    const dir = toolbox([...TOOLS.filter((t) => t !== tool), "sleep", "wc"], { sui: fakeSui({}), [tool]: stub });
+    for (const c of commands) {
+      const at = (sub) => run("tx-approval-guard.sh", sub ? asSubagent(bash(c)) : bash(c), { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null" } });
+      const label = `${tool} ${part}: ${c}`;
+      assertAsk(at(false), label);
+      assertDeny(at(true), label);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("tx-approval-guard: the question still comes when shortening the env name fails", () => {
+  const stub = `#!/bin/sh\ncase "$*" in *'-c  -~'*) exit 2 ;; esac\nexec '${which("tr")}' "$@"\n`;
+  const dir = toolbox([...TOOLS.filter((t) => t !== "tr"), "sleep", "wc"], { sui: fakeSui({}), tr: stub });
+  const r = run("tx-approval-guard.sh", bash("sui client publish"), { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null" } });
+  assertAsk(r, "one_line fails");
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 test("switch --env: an alias is not trusted when the command can change what it means, or hides a second switch", () => {
   const T = "sui client switch --env testnet";
@@ -1594,4 +1695,37 @@ test("switch --env: an alias is not trusted when the command can change what it 
     `${T} && sui client publish --dry-run`,
     "sui client switch --address 0x1 && docker run --env A=1 img",
   ]) assertSilent(guard(c), c);
+});
+test("switch: a grep that fails on one call's piece does not leave only the other call to decide", () => {
+  const stub = `#!/bin/sh
+case "$*" in *'-qiE sui['*)
+  input=$(cat)
+  case "$input" in *mainnet*) exit 2 ;; esac
+  printf '%s\\n' "$input" | '${which("grep")}' "$@"
+  exit ;;
+esac
+exec '${which("grep")}' "$@"
+`;
+  const dir = toolbox([...TOOLS.filter((t) => t !== "grep"), "sleep", "wc"], { sui: fakeSui({}), grep: stub });
+  const c = "sui client switch --env testnet; sui client switch --env mainnet";
+  for (const sub of [false, true]) {
+    const r = run("tx-approval-guard.sh", sub ? asSubagent(bash(c)) : bash(c), { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null" } });
+    (sub ? assertDeny : assertAsk)(r, c);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+test("plain_sui_bare refuses a line when one of its own tools fails", () => {
+  for (const [tool, part, line] of [
+    ["sed", ">&[0-9]+", "sui client envs"],
+    ["grep", "(sui|client|switch)", "bash -c 'sui client switch'"],
+    ["grep", "-qvE", "sui client $(echo switch)"],
+  ]) {
+    const stub = `#!/bin/sh\ncase "$*" in *'${part}'*) exit 2 ;; esac\nexec '${which(tool)}' "$@"\n`;
+    const dir = toolbox(TOOLS.filter((t) => t !== tool), { [tool]: stub });
+    const r = spawnSync(BASH, ["-c",
+      `set -euo pipefail; . "${path.join(HOOKS, "lib", "common.sh")}"; if plain_sui_bare "$1" switch @ >/dev/null; then echo passed; else echo refused; fi`,
+      "-", line], { env: { ...process.env, PATH: dir }, encoding: "utf8" });
+    assert.equal(r.stdout.trim(), "refused", `${tool} ${part}: ${r.stderr}`);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

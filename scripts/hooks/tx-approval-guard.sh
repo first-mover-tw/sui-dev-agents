@@ -32,10 +32,11 @@ set -euo pipefail
 # that switches it in between (another session, another terminal) changes where the
 # transaction goes. Pinning with --client.env closes that.
 #
-# `sui client switch --env` changes the active env for every terminal and session. It passes
-# without a question only when every switch is a literal `--env <alias>` whose chain is not
-# mainnet and nothing in the command can change what the alias means; otherwise it asks (a
-# subagent is refused). `switch --address` alone passes.
+# `sui client switch` changes the active env or address for every terminal and session. It
+# passes without a question only when every switch call is written plainly with literal
+# arguments: `--address`, `--env <alias>` whose chain is not mainnet (and nothing in the
+# command can change what the alias means), --json, -q, --help. Otherwise it asks (a
+# subagent is refused).
 #
 # In a run with nobody to answer (claude -p, a background agent) Claude Code turns the
 # question into a denial and shows Claude the reason.
@@ -93,17 +94,25 @@ check_unreadable() {
 # mark_config_redirects <unquoted-command>
 # Marks the network unknown when sui may read another config than the one looked up.
 mark_config_redirects() {
-  if grep -qE '(^|[[:space:];&|(`])home\+?=|sui_config|client\.yaml|\.sui/' <<<"$1"; then
-    net_mark_unknown "the command sets HOME or names the sui config files"
-  fi
-  if grep -qE -- '--client\.config|sui_config_dir' <<<"$1"; then
-    net_mark_unknown "--client.config or SUI_CONFIG_DIR is set"
-  fi
+  local rc=0
+  grep -qE '(^|[[:space:];&|(`])home\+?=|sui_config|client\.yaml|\.sui/' <<<"$1" || rc=$?
+  case $rc in
+    0) net_mark_unknown "the command sets HOME or names the sui config files" ;;
+    1) ;;
+    *) net_mark_unknown "the command could not be checked (a text tool failed)" ;;
+  esac
+  rc=0
+  grep -qE -- '--client\.config|sui_config_dir' <<<"$1" || rc=$?
+  case $rc in
+    0) net_mark_unknown "--client.config or SUI_CONFIG_DIR is set" ;;
+    1) ;;
+    *) net_mark_unknown "the command could not be checked (a text tool failed)" ;;
+  esac
 }
 
 # A `sui client` command that signs. Sets no output of its own.
 check_signing() {
-  local alias="" large=0 readable=0 plain reason shown
+  local alias="" large=0 readable=0 plain reason shown name
 
   if [[ -n "$agent" ]]; then
     decide deny "This sui client command signs and submits a transaction with the CLI's active key. ${SUBAGENT_REFUSAL}"
@@ -141,7 +150,10 @@ check_signing() {
     # The alias is text from sui (or from the command): shown only when it is a plain name.
     shown=""
     if [[ "$NET_ALIAS" =~ ^[A-Za-z0-9._-]+$ ]]; then
-      shown="$(printf '%s' "$NET_ALIAS" | one_line 64) "
+      # (A failed filter leaves the name out; it must not end the hook without a decision.)
+      if name=$(printf '%s' "$NET_ALIAS" | one_line 64); then
+        shown="$name "
+      fi
     fi
     reason+="Network: ${shown}(chain ${NET_CHAIN})"$'\n'
   fi
@@ -162,15 +174,35 @@ check_signing() {
   decide ask "${reason} For transfers, Move calls and publishing, the MCP wallet tools (sui_wallet_transfer, sui_wallet_call, sui_wallet_publish) dry-run first and wait for approval; with the CLI, add --dry-run to simulate. Approve only if running it directly is intended."
 }
 
+# switch_absent <cmd>
+# True only when the whole command is readable and no piece of it is a switch call: the
+# words came from different commands (`sui client envs; git switch dev`).
+switch_absent() {
+  local joined bare pieces rc=0
+  sui_subcommands_literal "$1" switch || return 1
+  joined=$(printf '%s\n' "$1" | join_continuations) || return 1
+  bare=$(plain_sui_bare "$joined" switch @) || return 1
+  pieces=$(tr ';&|' '\n\n\n' <<<"$bare") || return 1
+  [[ -n "$pieces" ]] || return 1
+  grep -qiE "$(sui_tx_regex switch)" <<<"$pieces" || rc=$?
+  [[ $rc -eq 1 ]]
+}
+
 # switch_targets <cmd>
 # Prints the alias of every `--env` of the command's `sui client switch` calls, one per
-# line (nothing when they only pick an address). Returns 1 when the targets cannot all be
-# read: every call has to be plain, `switch` directly after `sui client`, with only
-# `--env <word>`, `--address <word>` and `--json`, and at most one --env.
+# line (nothing when there is none). Returns 1 when the targets cannot all be read: every
+# call has to be plain, `switch` directly after `sui client`, with only `--env <word>`,
+# `--address <word>`, --json, -q, --quiet, --help and -h, and at most one --env. A variable
+# or a string is never a word here: the shell may split it into further arguments.
 switch_targets() {
-  local lines rest bare pieces piece found=0
+  local lines rest bare pieces piece rc found=0
   local name="[A-Za-z0-9_][A-Za-z0-9._-]*"
-  local option="(--env[[:blank:]]+${name}|--address[[:blank:]]+[A-Za-z0-9_@][${SAFE_CHARS}]*|--json)"
+  # ("@" is the mark of a variable or a string: kept out of the whole value.)
+  local literal=${SAFE_CHARS//@/}
+  local option="(--env[[:blank:]]+${name}|--address[[:blank:]]+[A-Za-z0-9_][${literal}]*|--json|--quiet|-q|--help|-h)"
+  if switch_absent "$1"; then
+    return 0
+  fi
   ! sui_too_large_to_read "$1" switch || return 1
   lines=$(sui_client_lines "$1" switch) || return 1
   [[ -n "$lines" ]] || return 1
@@ -182,29 +214,37 @@ switch_targets() {
   bare=$(plain_sui_bare "$lines" switch @) || return 1
   pieces=$(tr ';&|' '\n\n\n' <<<"$bare") || return 1
   while IFS= read -r piece; do
-    grep -qiE "$(sui_tx_regex switch)" <<<"$piece" || continue
+    rc=0
+    grep -qiE "$(sui_tx_regex switch)" <<<"$piece" || rc=$?
+    [[ $rc -ne 1 ]] || continue
+    [[ $rc -eq 0 ]] || return 1
     found=1
     grep -qE "${SUI_CALL_START}switch([[:blank:]]+${option})*[[:blank:]]*\$" <<<"$piece" || return 1
     [[ "$piece" != *--env*--env* ]] || return 1
-    sed -E -n "s/.*[[:blank:]]--env[[:blank:]]+(${name}).*/\1/p" <<<"$piece"
+    sed -E -n "s/.*[[:blank:]]--env[[:blank:]]+(${name}).*/\1/p" <<<"$piece" || return 1
   done <<<"$pieces"
   [[ $found -eq 1 ]]
 }
 
-# decide_switch <alias> <why-unknown>
+# decide_switch <alias> [why-unknown]
 # The decision for a switch that may not pass, from what NET_* and the arguments hold.
+# With no alias, the target could not be read.
 decide_switch() {
-  local reason="" shown="an environment that could not be read from the command"
-  case $NET_CLASS in
-    mainnet) reason="MAINNET: after this, sui client commands sign real transactions with real funds."$'\n' ;;
-    unknown) reason="NETWORK UNKNOWN: ${2}. Treat it as mainnet."$'\n' ;;
-  esac
-  if [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]]; then
-    shown=$(printf '%s' "$1" | one_line 64)
-  fi
-  reason+="Switches the CLI environment to ${shown}."$'\n'
-  if [[ -n "$NET_CHAIN" ]]; then
-    reason+="Network: ${shown} (chain ${NET_CHAIN})"$'\n'
+  local reason="" shown="" name
+  if [[ -z "$1" ]]; then
+    reason="Switches the CLI environment or address to a target that could not be read from the command. Treat it as mainnet."$'\n'
+  else
+    case $NET_CLASS in
+      mainnet) reason="MAINNET: after this, sui client commands sign real transactions with real funds."$'\n' ;;
+      unknown) reason="NETWORK UNKNOWN: ${2}. Treat it as mainnet."$'\n' ;;
+    esac
+    if [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && name=$(printf '%s' "$1" | one_line 64); then
+      shown=$name
+    fi
+    reason+="Switches the CLI environment to ${shown:-an environment whose name is not shown}."$'\n'
+    if [[ -n "$NET_CHAIN" ]]; then
+      reason+="Network: ${shown:+$shown }(chain ${NET_CHAIN})"$'\n'
+    fi
   fi
   reason+="The change persists for every terminal and session."
   if [[ -n "$agent" ]]; then
@@ -214,14 +254,15 @@ decide_switch() {
   fi
 }
 
-# `sui client switch --env`, for a command that needs no signing decision.
+# `sui client switch`, for a command that needs no signing decision.
 check_switch() {
   local plain targets target seen=" " rc=0
   if ! plain=$(printf '%s\n' "$cmd" | join_continuations | shell_unquote); then
     check_unreadable
     return 0
   fi
-  grep -qE -- '--env' <<<"$plain" || rc=$?
+  # (The word test first: searching a long command for the full form is slow.)
+  grep -qE 'switch' <<<"$plain" || rc=$?
   [[ $rc -ne 1 ]] || return 0
   if [[ $rc -ne 0 ]]; then
     check_unreadable
@@ -233,17 +274,18 @@ check_switch() {
     return 0
   fi
 
-  NET_CLASS=unknown NET_CHAIN=""
   if ! targets=$(switch_targets "$cmd"); then
-    decide_switch "" "the switch is not written plainly enough to be sure where it goes"
+    decide_switch ""
     return 0
   fi
   [[ -n "$targets" ]] || return 0
 
   # An alias means what the config says when the switch runs, not when it is looked up.
-  NET_CLASS=open
+  NET_CLASS=open NET_CHAIN=""
   mark_config_redirects "$plain"
-  if grep -qE 'new-env|remove-env' <<<"$plain" && sui_client_runs "$cmd" 'new-env|remove-env'; then
+  rc=0
+  grep -qE 'new-env|remove-env' <<<"$plain" || rc=$?
+  if [[ $rc -ne 1 ]] && sui_client_runs "$cmd" 'new-env|remove-env'; then
     net_mark_unknown "the command also changes sui environments"
   fi
   if [[ $NET_CLASS != open ]]; then
