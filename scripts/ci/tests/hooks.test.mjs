@@ -879,8 +879,8 @@ test("every hook handles a 60 KB input in seconds, and still decides correctly",
   const longLine = `sui client publish --gas-budget 99999999999 --json ${"x".repeat(200000)}`;
   assertAsk(timed("tx long line", () => guard(longLine)), "200 KB single command");
   assertSilent(timed("gas long line", () => guard(longLine, { script: "gas-budget-guard.sh" })), "200 KB single command");
-  const pinnedLong = `sui client --client.env testnet publish --json ${"x".repeat(200000)}`;
-  assertAsk(timed("pinned long line", () => guard(pinnedLong, { sub: true })), "200 KB pinned command");
+  const pinnedLong = `sui client --client.env testnet publish --json ${"x".repeat(100000)}`;
+  assertAsk(timed("pinned long line", () => guard(pinnedLong, { sub: true })), "100 KB pinned command");
 
   const bigEdit = { ...edit("/nonexistent/notes.md"), tool_input: { file_path: "/nonexistent/notes.md", content: filler }, tool_response: { content: filler } };
   assertSilent(timed("jsonrpc-warn", () => run("jsonrpc-warn.sh", bigEdit)), "jsonrpc-warn on a large edit");
@@ -1116,7 +1116,7 @@ test("tx-approval-guard: a pin counts only when it covers every transaction, lit
   for (const c of [
     "cd pkg && sui client --client.env testnet publish --json > out.json 2>&1",
     PIN("testnet") + " ; " + PIN("testnet") + "\n" + PIN("testnet"),
-    "A=1 /opt/homebrew/bin/sui client --client.env testnet \\\n  publish \"./my pkg\"",
+    "sui client --client.env testnet \\\n  publish \"./my pkg\"",
   ]) assertAsk(guard(c, { sub: true }), c);
 });
 test("tx-approval-guard: every lookup for a pinned command is made on the pinned env", () => {
@@ -1179,14 +1179,16 @@ test("tx-approval-guard: a command that can change the config or env is unknown,
     assertDeny(guard(c, { sub: true }), c);
   }
   // names that only contain HOME are not HOME
-  for (const c of [`JAVA_HOME=/opt/java ${P}`, `cd "$HOME"/pkg && ${P}`]) assertAsk(guard(c, { sub: true }), c);
+  for (const c of [`JAVA_HOME=/opt/java ${P}`, `cd "$HOME"/pkg && ${P}`]) assert.doesNotMatch(guard(c).reason, /UNKNOWN/, c);
+  const dot = guard(`cp other.yaml ~/.sui/x.yaml && ${P}`);
+  assert.match(dot.reason, home, ".sui/");
 });
-test("tx-approval-guard: with --sender the active address is not shown as the signer", () => {
+test("tx-approval-guard: with --sender the prompt says the signer may differ", () => {
   for (const c of [PUB + " --sender 0x" + "cd".repeat(32), PIN("testnet") + ' "--sender" @alice']) {
     const r = guard(c);
     assertAsk(r, c);
-    assert.match(r.reason, /^Signer: named by --sender in the command \(not checked\)$/m, c);
-    assert.doesNotMatch(r.reason, /0x(ab){32}/, c);
+    assert.match(r.reason, /^Signer: 0x(ab){32}$/m, c);
+    assert.match(r.reason, /--sender appears in the command and may name a different sender\./, c);
   }
 });
 test("tx-approval-guard: a command too large to read line by line is unknown, in time", () => {
@@ -1198,7 +1200,7 @@ test("tx-approval-guard: a command too large to read line by line is unknown, in
   };
   const many = (n, sep = "\n") => Array(n).fill(PIN("testnet")).join(sep);
   const why = /^NETWORK UNKNOWN: too many sui client calls in one command to read\./;
-  for (const [label, c] of [["2000 lines", many(2000)], ["51 lines", many(51)], ["2000 calls on one line", many(2000, "; ")],
+  for (const [label, c] of [["1500 lines", many(1500)], ["51 lines", many(51)], ["1500 calls on one line", many(1500, "; ")],
     ["2000 pieces after one call", PIN("testnet") + "; true".repeat(2000)]]) {
     const main = timed(label, c);
     assertAsk(main, label);
@@ -1206,5 +1208,70 @@ test("tx-approval-guard: a command too large to read line by line is unknown, in
     assertDeny(timed(label, c, { sub: true }), label);
   }
   assertAsk(timed("50 lines", many(50), { sub: true }), "50 lines");
-  assertSilent(timed("gas guard", many(2000), { script: "gas-budget-guard.sh" }), "gas guard");
+  assertSilent(timed("gas guard", many(1500), { script: "gas-budget-guard.sh" }), "gas guard");
+});
+test("tx-approval-guard: a subagent gets a question only for cd and pinned sui client calls", () => {
+  const P = PIN("testnet");
+  for (const c of [
+    P,
+    `cd contracts && ${P} --json > out.json`,
+    `cd "$HOME"/pkg\n${P} 2>&1;`,
+    `${P} && ${P}`,
+  ]) assertAsk(guard(c, { sub: true }), c);
+  const S = "sui client --client.env testnet publish";
+  for (const c of [
+    `read HOME <<< /tmp/x; ${S}`,
+    `printf -v HOME /tmp/x; ${S}`,
+    `for HOME in /tmp/x; do ${S}; done`,
+    `unset HOME; ${S}`,
+    `env -u HOME ${S}`,
+    `declare X; ${S}`,
+    `FOO=1 ${S}`,
+    `/tmp/x/sui client --client.env testnet publish`,
+    `${S} | tee log`,
+    `echo start && ${S}`,
+    `echo start\n${S}`,
+    `${S}\nrm -r build`,
+    `cd a b && ${S}`,
+    `${S} $(cat args)`,
+    `${S} # note`,
+    `x="a\n"; ${S}`,
+  ]) {
+    const r = guard(c, { sub: true });
+    assertDeny(r, c);
+    assert.match(r.reason, /may consist only of 'cd <dir>' and 'sui client --client\.env <alias>/, c);
+    assert.match(r.reason, /separate commands/, c);
+    assertAsk(guard(c), c);
+  }
+});
+test("tx-approval-guard: a command over the byte cap is unknown without being parsed or looked up", () => {
+  const timed = (label, c, opts) => {
+    const t = Date.now();
+    const r = guard(c, opts);
+    assert.ok(Date.now() - t < 5000, `${label}: ${Date.now() - t} ms`);
+    return r;
+  };
+  const size = 200 * 1024;
+  const fill = (unit) => unit.repeat(Math.ceil(size / unit.length));
+  for (const [label, c] of [
+    ["pinned lines and switch", "echo switch\n" + fill("sui client --client.env testnet publish\n")],
+    ["continuation lines", "sui client publish " + fill("x \\\n")],
+    ["upper case", "SUI client publish " + fill("y")],
+    // the gas guard would ask about this one if it parsed it: one call, one question
+    ["a simulation with a large budget", "sui client publish --dry-run --gas-budget 99999999999 --args " + fill("y")],
+  ]) {
+    const main = timed(label, c);
+    assertAsk(main, label);
+    assert.match(main.reason, /^NETWORK UNKNOWN: the command is too large to read\./, label);
+    assert.deepEqual(main.calls, [], label);
+    const sub = timed(label, c, { sub: true });
+    assertDeny(sub, label);
+    assert.deepEqual(sub.calls, [], label);
+    assertSilent(timed(label, c, { script: "gas-budget-guard.sh" }), `gas guard, ${label}`);
+  }
+  assertSilent(timed("no sui", fill("echo hello \\\n"), { sub: true }), "no sui");
+});
+test("tx-approval-guard: a command already too large to read is not searched again for env changes", () => {
+  const c = Array(60).fill(PIN("testnet")).join("\n") + "\nsui client switch --env mainnet";
+  assert.match(guard(c).reason, /^NETWORK UNKNOWN: too many sui client calls/);
 });

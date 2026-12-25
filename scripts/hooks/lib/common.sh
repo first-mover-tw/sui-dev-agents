@@ -172,7 +172,8 @@ SUI_CALL_START="^[[:blank:]]*([A-Za-z_][A-Za-z0-9_]*=[${SAFE_CHARS}]*[[:blank:]]
 # plain_sui_bare <line> <subcommand-alternation> <mark>
 # Steps 1-4 of the grammar below: prints the line with variables and simple
 # strings replaced by <mark> and simple redirections removed. Returns 1 when the
-# line is not made only of things that can be read exactly.
+# line is not made only of things that can be read exactly. Several lines at once
+# work the same way: all of them have to pass.
 plain_sui_bare() {
   local line=$1 subs=$2 mark=$3 bare
   if grep -qiE "[\"'][^\"']*(sui|client|${subs})[^\"']*[\"']" <<<"$line"; then
@@ -183,7 +184,9 @@ plain_sui_bare() {
     -e "s/\"[[:blank:]${SAFE_CHARS}]*\"|'[^']*'/${mark}/g" \
     -e 's/[[:blank:]][0-9]*>&[0-9]+([[:blank:];&|]|$)/ \1/g' \
     -e "s/[[:blank:]][0-9]*>>?[[:blank:]]*[${SAFE_CHARS}]+/ /g")
-  grep -qE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare" || return 1
+  if grep -qvE "^[[:blank:];&|${SAFE_CHARS}]*\$" <<<"$bare"; then
+    return 1
+  fi
   printf '%s\n' "$bare"
 }
 
@@ -236,6 +239,10 @@ plain_sui_calls_have_flag() {
 # flags that make such a command a simulation (or help).
 SUI_TX_SUBCOMMANDS='publish|upgrade|call|ptb|transfer|transfer-sui|pay|pay-sui|pay-all-sui|send-funds|merge-coin|split-coin|party-transfer|serialized-tx|serialized-tx-kind|execute-signed-tx|execute-combined-signed-tx|test-publish|test-upgrade'
 SUI_SIMULATION_FLAGS='--dry-run|--dev-inspect|--preview|--serialize-unsigned-transaction|--help|-h'
+
+# Beyond this many bytes a command is not parsed at all (join_continuations alone
+# takes too long on many continued lines).
+SUI_MAX_COMMAND_BYTES=131072
 
 # The grammar below costs several processes per line and per ;&| piece, and a hook that
 # runs past its timeout lets the command run: beyond these sizes it is not applied.
@@ -316,6 +323,23 @@ sui_pinned_env() {
     return 2
   fi
   printf '%s' "$alias"
+}
+
+# sui_only_pinned_calls <cmd> <subcommand-alternation>
+# True when every piece of every line (cut at ; & | after the reduction above) is
+# empty, `cd <word>`, or starts with `sui client --client.env <word>`, with nothing
+# in front of it: no VAR=value, no path, no other program. This is the whole of what
+# a subagent may sign with; listing what is harmful does not end.
+sui_only_pinned_calls() {
+  local joined bare pieces
+  local call="sui[[:blank:]]+client[[:blank:]]+--client\.env[[:blank:]]+[A-Za-z0-9_][A-Za-z0-9._-]*([[:blank:]].*)?"
+  local chdir="cd[[:blank:]]+[${SAFE_CHARS}]+[[:blank:]]*"
+  joined=$(printf '%s\n' "$1" | join_continuations)
+  bare=$(plain_sui_bare "$joined" "$2" @) || return 1
+  # (Through a variable: in a pipeline, grep -q stopping early would fail the
+  # writer under pipefail and turn "found something else" into success.)
+  pieces=$(tr ';&|' '\n\n\n' <<<"$bare")
+  ! grep -qvE "^[[:blank:]]*(${call}|${chdir})?\$" <<<"$pieces"
 }
 
 # sui_large_gas_budget <cmd>
