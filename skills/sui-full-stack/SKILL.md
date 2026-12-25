@@ -80,7 +80,8 @@ sui-full-stack --stage testing
 
 - Start only when `docs/security/red-team-report.md` lists no EXPLOITED findings and its `Sources:` fingerprint equals the one recomputed for the package now (the command is in the `sui-red-team` skill, under "Where the report goes"). Otherwise go back to Phase 5 and run `sui-red-team`
 - Call `sui-deployer` with network selection
-- Devnet (automated), Testnet (confirmation), Mainnet (strict checks)
+- Publishing to devnet, testnet and mainnet runs in the main conversation, and the `tx-approval-guard` hook asks the user before each publish. A subagent can only dry-run: the hooks refuse its signing commands, and the approval prompt names the network and signer (`NETWORK UNKNOWN` when it cannot)
+- Devnet (quick iteration), Testnet (confirmation), Mainnet (strict checks)
 - Record Package ID, update frontend `.env`
 - Git tag for mainnet releases
 

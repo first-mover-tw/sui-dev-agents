@@ -33,7 +33,7 @@ The sui-dev-agents plugin is a multi-layered toolkit for SUI blockchain developm
 │                                                          │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐             │
 │  │  Hooks   │  │  Rules   │  │MCP Server│             │
-│  │   (8)    │  │   (5)    │  │(14 tools)│             │
+│  │   (9)    │  │   (5)    │  │(15 tools)│             │
 │  └──────────┘  └──────────┘  └──────────┘             │
 └─────────────────────────────────────────────────────────┘
                           ▼
@@ -216,19 +216,19 @@ Agent tool → sui-supreme → Analyze Request
 
 **Characteristics:**
 - Event-driven
-- Non-blocking
-- Transparent to user
+- Reminders, warnings and checks; the PreToolUse guards can ask or refuse a tool call
 - Configurable
 
 **Location:** `hooks/hooks.json`
 
-**Hook Types (8 hooks across 5 event types):**
+**Hook Types (9 hooks across 5 event types):**
 
 ```
-PreToolUse (3)
+PreToolUse (4)
 ├── gas-budget-guard     → Ask before publish/upgrade with a 10+ SUI gas budget
 ├── red-team-guard       → Suggest red-team testing before deploy
-└── tx-approval-guard    → Ask before direct `sui client` signing commands
+├── tx-approval-guard    → Ask before `sui client` signing commands; refuse them in a subagent
+└── wallet-execute-guard → Ask before an MCP wallet tool signs; refuse it in a subagent
 
 UserPromptSubmit (1)
 └── mainnet-guard        → Warn about mainnet operations
@@ -304,7 +304,7 @@ User writes code → Claude applies rules → Code generated
 
 **Location:** `mcp-server/` (TypeScript, `@modelcontextprotocol/sdk` + `@mysten/sui`)
 
-**Tools:** 10 query tools + 4 wallet tools (14 total)
+**Tools:** 10 query tools + 5 wallet tools (15 total). The wallet tools `sui_wallet_transfer`, `sui_wallet_call` and `sui_wallet_publish` only dry-run; `sui_wallet_execute` sends the simulated transaction after a person approves (`sui_wallet_status` shows address and balance)
 
 **Transport:** stdio, loaded automatically from `mcpServers` in the plugin manifest (`.claude-plugin/plugin.json`)
 
@@ -389,7 +389,7 @@ sui-dev-agents/
 │
 ├── mcp-server/                        # Built-in MCP server (new)
 │   ├── src/
-│   │   ├── index.ts                   # Server entry, 14 tools
+│   │   ├── index.ts                   # Server entry, 15 tools
 │   │   ├── client.ts                  # SuiGrpcClient wrapper
 │   │   └── tools/                     # Tool implementations
 │   ├── bundle/                        # What the plugin runs: server.mjs (built, committed)
@@ -399,7 +399,7 @@ sui-dev-agents/
 │   └── tsconfig.json
 │
 ├── hooks/
-│   └── hooks.json                     # 8 hook configurations
+│   └── hooks.json                     # 9 hook configurations
 │
 ├── rules/                             # 5 rule files
 │   ├── sui-move/
@@ -430,7 +430,7 @@ sui-dev-agents/
 │   │   ├── snippets/                  # code-block type-check + @check:skip import gate
 │   │   ├── move-symbols/              # ```move framework symbol index + gate (lib/ shared parser)
 │   │   └── move-build/                # ```move real-compile gate + known-failures baseline
-│   └── hooks/                         # 7 hook scripts
+│   └── hooks/                         # 8 hook scripts + lib/
 │
 ├── docs/
 │   ├── QUICKSTART.md
@@ -578,7 +578,7 @@ Advanced  → Use individual skills
 
 ### 4. Fail-Safe Defaults
 
-- Hooks run automatically (non-blocking)
+- Hooks run automatically; the signing guards ask or refuse (they are reminders, not a sandbox)
 - Rules applied by default
 - Commands prompt for dangerous operations
 - Examples provide safe starting points

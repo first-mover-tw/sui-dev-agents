@@ -64,27 +64,35 @@ sui move build --dump-bytecode-as-base64 --no-tree-shaking
 
 ## Deployment Stages
 
+**Who publishes.** Publishing to devnet, testnet and mainnet runs in the main conversation. A subagent can only dry-run (`--dry-run`): the plugin's hooks refuse its `publish` and `upgrade` commands, so it reports the commands back instead.
+
+**What the approval prompt shows.** The `tx-approval-guard` hook asks before each signing command and shows the network (env alias and chain id, as the node reports it) and the signer, with `MAINNET:` first on mainnet. A network is named only for a plainly written command (`cd <dir>` and literal `sui client` calls that agree on the env); otherwise, or when the lookup fails, the first line is `NETWORK UNKNOWN`.
+
+Name the env on the command with `--client.env <alias>`, directly after `sui client` (the alias must exist in your client config). Without it the CLI uses whatever env is active when it runs, which another terminal can change after you approve.
+
 ### Stage 1: Devnet
 ```bash
-sui client switch --env devnet
-sui client publish --gas-budget 2000000000
+sui client --client.env devnet publish --dry-run --gas-budget 2000000000
+sui client --client.env devnet publish --gas-budget 2000000000
 ```
 Quick iteration, no verification needed.
 
 ### Stage 2: Testnet
 ```bash
-sui client switch --env testnet
 sui move test              # run all tests first
-sui client publish --gas-budget 2000000000
+sui client --client.env testnet publish --dry-run --gas-budget 2000000000
+sui client --client.env testnet publish --gas-budget 2000000000
 ```
 Public testing, 48+ hours soak time before mainnet.
 
 ### Stage 3: Mainnet
 ```bash
-sui client switch --env mainnet
-sui client publish --gas-budget 2000000000
+sui client --client.env mainnet publish --dry-run --gas-budget 2000000000
+sui client --client.env mainnet publish --gas-budget 2000000000
 ```
 Requires: security audit, multisig UpgradeCap transfer, rollback plan.
+
+A person working at their own terminal can instead run `sui client switch --env <alias>` and then publish without `--client.env`. The switch persists for every terminal and session.
 
 > Why 2 SUI in every stage: P143 charges 1 SUI + 0.01 SUI per module + 0.01 SUI per dependency up front per publish/upgrade, on every network (see the top of this file). The bundled `gas-budget-guard` hook asks for confirmation when a `sui client publish` or `upgrade` budget is 10 SUI or more (11+ digits).
 

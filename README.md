@@ -1,6 +1,6 @@
 # SUI Dev Agents
 
-**v2.20.5** — An open-source toolkit built for the SUI community to streamline blockchain development. Provides skills, agents, commands, hooks, rules, and a built-in **MCP Server** for on-chain queries + agent wallet. Aligned with **SUI CLI v1.86+** (Protocol 147, mainnet v1.86.1), **SUI SDK v3** (`@mysten/sui` 3.2.x), **dApp Kit v3** (`@mysten/dapp-kit-react` / `@mysten/dapp-kit-core`), **Move 2024 Edition**, and **gRPC transport** (JSON-RPC shut down on public fullnodes — permanently deactivated 2026-07-31). Integrates [MystenLabs/skills](https://github.com/MystenLabs/skills) as source of truth (it replaces `MystenLabs/sui-dev-skills`, which was retired on 2026-11-02).
+**v2.21.0** — An open-source toolkit built for the SUI community to streamline blockchain development. Provides skills, agents, commands, hooks, rules, and a built-in **MCP Server** for on-chain queries + agent wallet. Aligned with **SUI CLI v1.86+** (Protocol 147, mainnet v1.86.1), **SUI SDK v3** (`@mysten/sui` 3.2.x), **dApp Kit v3** (`@mysten/dapp-kit-react` / `@mysten/dapp-kit-core`), **Move 2024 Edition**, and **gRPC transport** (JSON-RPC shut down on public fullnodes — permanently deactivated 2026-07-31). Integrates [MystenLabs/skills](https://github.com/MystenLabs/skills) as source of truth (it replaces `MystenLabs/sui-dev-skills`, which was retired on 2026-11-02).
 
 Works with **Claude Code** (full plugin) and other AI development tools (rules-only) — see [Platform Guides](docs/platforms/).
 
@@ -84,19 +84,20 @@ Red Team simulates real attack vectors against your Move contracts — reentranc
 
 ### 🛠️ Utilities
 
-`/sui-docs-query` (SUI/Move docs lookup: package-bundled docs, the official Sui docs MCP server, docs.sui.io markdown) · `/sui-wallet` (agent/headless wallet ops via MCP tools)
+`/sui-docs-query` (SUI/Move docs lookup: package-bundled docs, the official Sui docs MCP server, docs.sui.io markdown) · `/sui-wallet` (agent wallet ops via MCP tools; a person approves every send)
 
 ### 🔌 MCP Server + Agent Wallet
 
-Built-in MCP server with 14 tools for on-chain queries and wallet operations (gRPC-only). JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`). Public fullnodes stopped serving JSON-RPC on 2026-07-31. The tools:
+Built-in MCP server with 15 tools for on-chain queries and wallet operations (gRPC-only). JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws (its types are `any`, so an import type-checks and then fails at runtime), and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`; use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`). Public fullnodes stopped serving JSON-RPC on 2026-07-31. The tools:
 
 ```bash
 # Query tools (no approval needed)
 sui_get_balance, sui_get_object, sui_get_coins, sui_get_events,
 sui_get_transaction, sui_get_package, sui_resolve_name, ...
 
-# Wallet tools (dry-run → approve → execute)
-sui_wallet_status, sui_wallet_transfer, sui_wallet_call, sui_wallet_publish
+# Wallet tools (dry run → you approve → execute)
+sui_wallet_status, sui_wallet_transfer, sui_wallet_call, sui_wallet_publish,
+sui_wallet_execute   # the only one that signs; Claude Code asks you on every call
 ```
 
 ```bash
@@ -113,9 +114,9 @@ sui-supreme → sui-core-agent / sui-development-agent / sui-ecosystem-agent
               └── 14 specialized subagents (including red-team)
 ```
 
-### 🪝 Auto Hooks (8 hooks across 5 event types)
+### 🪝 Auto Hooks (9 hooks across 5 event types)
 
-- **PreToolUse** — Gas budget guard, red-team reminder before deploy, tx-approval guard
+- **PreToolUse** — Gas budget guard, red-team reminder before deploy, tx-approval guard and wallet-execute guard (ask before a signing `sui client` command or MCP wallet call, refuse it in a subagent; reminders, not a sandbox)
 - **UserPromptSubmit** — Mainnet operation warning
 - **PostToolUse** — Build the Move package after `.move` edits and report compile errors, JSON-RPC warning (JSON-RPC was removed in `@mysten/sui` 3.0: `@mysten/sui/jsonRpc` survives only as a stub whose constructor throws, and the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`)
 - **SessionStart** — Show active SUI network
@@ -166,7 +167,7 @@ Skills can be configured via `.sui-full-stack.json`:
 - **Skills:** `skills/*/SKILL.md` — 27 skill docs
 - **Agents:** `agents/*.md` — 19 agent definitions
 - **Rules:** `rules/**/*.md` — 5 coding conventions
-- **MCP Server:** `mcp-server/` — 14 gRPC tools; ships prebuilt as `mcp-server/bundle/server.mjs`
+- **MCP Server:** `mcp-server/` — 15 gRPC tools; ships prebuilt as `mcp-server/bundle/server.mjs`
 - **Examples:** `examples/` — Starter projects
 
 ## 🔗 Integration with CLAUDE.md

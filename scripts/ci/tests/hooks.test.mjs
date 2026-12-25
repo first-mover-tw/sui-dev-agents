@@ -2223,3 +2223,23 @@ test("hooks.json sends the wallet tools that can sign, under both server names, 
     }
   }
 });
+
+test("no agent is told to use a tool that subagents never receive", () => {
+  for (const f of fs.readdirSync(path.join(REPO, "agents")).filter((n) => n.endsWith(".md"))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(REPO, "agents", f), "utf8"), /AskUserQuestion/, f);
+  }
+});
+test("every file that routes a deployment says mainnet runs in the main conversation", () => {
+  for (const f of ["agents/sui-deployer-subagent.md", "agents/sui-supreme.md", "agents/sui-development-agent.md",
+    "skills/sui-deployer/SKILL.md", "skills/sui-full-stack/SKILL.md"]) {
+    const hit = fs.readFileSync(path.join(REPO, f), "utf8").split("\n").some((l) => /mainnet/i.test(l) && /main conversation/i.test(l));
+    assert.ok(hit, f);
+  }
+});
+test("the wallet tools are not advertised for runs where nobody can approve", () => {
+  for (const f of ["skills/sui-wallet/SKILL.md", "README.md", ".claude-plugin/README.md"]) {
+    const bad = fs.readFileSync(path.join(REPO, f), "utf8").split("\n").filter((l) => /headless|CI\/CD/i.test(l) && /wallet/i.test(l));
+    assert.deepEqual(bad, [], f);
+  }
+  assert.match(fs.readFileSync(path.join(REPO, "commands", "deploy.md"), "utf8"), /non-interactive[^\n]*(refused|denied)[^\n]*both/i);
+});

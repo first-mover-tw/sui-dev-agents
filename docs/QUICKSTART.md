@@ -241,7 +241,7 @@ Create `.sui-full-stack.json` in your project:
 ### LSP & MCP Server
 
 Plugin includes:
-- **MCP Server** — 14 gRPC tools (auto-loaded, no setup needed)
+- **MCP Server** — 15 gRPC tools (auto-loaded, no setup needed)
 - `.lsp.json` — move-analyzer LSP configuration (copy to project root if needed)
 
 ## 📚 Example Projects

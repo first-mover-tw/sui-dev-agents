@@ -134,7 +134,7 @@ Claude Code nests subagents three layers deep, so a category agent calls its sub
 | **sui-docs-query** | Query SUI documentation and APIs |
 | **sui-security-guard** | Security scanning and secret detection |
 | **sui-tools-guide** | Navigate ecosystem tools |
-| **sui-wallet** | Agent and headless wallet operations through the MCP tools |
+| **sui-wallet** | Agent wallet operations through the MCP tools (dry run, you approve, `sui_wallet_execute` sends) |
 | **sui-decompile** | Reverse-engineer on-chain contracts for analysis |
 | **sui-compat-matrix** | `@mysten/*` SDK version source of truth and bump procedure |
 
@@ -195,11 +195,9 @@ I want to build a DeFi lending protocol on SUI
 **What happens:**
 1. Supreme routes to `sui-development-agent`
 2. Development agent delegates to `sui-deployer-subagent`
-3. Deployer executes staged deployment:
-   - ✅ Devnet (auto)
-   - ✅ Testnet (auto)
-   - ⏸️ Mainnet (awaits approval)
-4. Returns package IDs and deployment report
+3. Deployer prepares the deployment (build, tests, dry runs) and hands back the publish commands; it cannot sign
+4. The main conversation publishes devnet, testnet, then mainnet, and the `tx-approval-guard` hook asks you before each one
+5. Returns package IDs and deployment report
 
 ## Agent Coordination Flow
 
