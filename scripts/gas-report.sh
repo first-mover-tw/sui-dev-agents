@@ -19,6 +19,14 @@ if ! command -v sui &> /dev/null; then
     exit 1
 fi
 
+# Without a config, sui would create a wallet here and print its recovery phrase
+# (Enter or an empty stdin counts as yes). Answer no and stop instead.
+if ! echo n 2>/dev/null | sui client active-address > /dev/null 2>&1; then
+    echo "❌ Could not read a Sui wallet config. Run 'sui client' yourself in a private" >&2
+    echo "   terminal: it reports what is wrong, or offers to create one." >&2
+    exit 1
+fi
+
 # Get package name
 PACKAGE_NAME=$(grep -m 1 "^name" Move.toml | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/' || echo "unknown")
 echo "Package: $PACKAGE_NAME"
@@ -65,7 +73,7 @@ while IFS= read -r line; do
 
         printf "%-50s %15s %10s\n" "$TEST_NAME" "$GAS_USED" "$STATUS"
     fi
-done <<< "$TEST_OUTPUT"
+done < <(printf '%s\n' "$TEST_OUTPUT")
 
 echo ""
 

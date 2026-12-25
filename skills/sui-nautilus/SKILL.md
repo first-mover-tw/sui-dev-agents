@@ -142,7 +142,8 @@ make ENCLAVE_APP=<APP>                  # builds the EIF; `cat out/nitro.pcrs` f
 make run                                # (use `make run-debug` for logs; debug PCRs are ALL ZEROS, invalid for prod)
 sh expose_enclave.sh
 
-# 3. Deploy Move + register on-chain
+# 3. Deploy Move + register on-chain. Needs a wallet config: check with
+#    `echo n | sui client active-address`; if it fails, run `sui client` yourself first
 cd move/enclave && sui client publish   # -> ENCLAVE_PACKAGE_ID
 cd ../<APP>     && sui client publish    # -> APP_PACKAGE_ID, CAP_OBJECT_ID, ENCLAVE_CONFIG_OBJECT_ID
 

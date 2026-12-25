@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c 'command -v sui >/dev/null && sui client active-env 2>/dev/null || echo \"sui CLI not found\"'",
+            "command": "bash -c 'command -v sui >/dev/null || { echo \"sui CLI not found\"; exit 0; }; active=$(echo n 2>/dev/null | sui client active-env 2>/dev/null) && echo \"$active\" || echo \"sui: no active environment. Before any sui client or sui move command, ask the user to run sui client in their own terminal: without a config those commands create a wallet and print its recovery phrase into this conversation.\"'",
             "description": "Show active SUI environment on session start"
           }
         ]

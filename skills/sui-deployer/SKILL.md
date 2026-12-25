@@ -9,6 +9,12 @@ description: Use when deploying or upgrading Move packages to devnet/testnet/mai
 
 ## Quick Start
 
+**Wallet check first.** Without a client config, `sui client …` and `sui move …` create a wallet and print its recovery phrase, and an empty stdin counts as consent. If this check fails, stop and have the user run `sui client` in their own terminal:
+
+```bash
+echo n | sui client active-address
+```
+
 ```bash
 # Build and publish to current network
 sui client publish --gas-budget 2000000000

@@ -252,6 +252,9 @@ export function useNFTPurchasedEvents(
 #!/bin/bash
 # scripts/dev.sh
 
+# Stop if there is no wallet config: sui would create one and print its recovery phrase
+echo n | sui client active-address > /dev/null || { echo "No Sui wallet config: run 'sui client' first" >&2; exit 1; }
+
 # Start local SUI node
 echo "🚀 Starting local SUI node..."
 sui start --with-faucet &

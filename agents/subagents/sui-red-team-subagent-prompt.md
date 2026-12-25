@@ -48,3 +48,5 @@ Baseline: SUI CLI v1.86+ / Protocol 147 (mainnet v1.86.1, December 2026). Introd
 - Reference the target module's actual function signatures (read source first)
 - Clean up test files after each round unless `--keep-tests` is specified
 - If a round's test won't compile (missing types/functions), skip and note as SKIPPED
+
+**Wallet check first:** run `echo n | sui client active-address`. If it fails, stop and have the user run `sui client` in their own terminal; without a config, `sui client` and `sui move` commands create a wallet and print its recovery phrase.

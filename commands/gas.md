@@ -8,6 +8,8 @@ description: Gas analysis and optimization recommendations
 When invoked, follow these steps:
 
 1. **Run tests with gas metering**:
+   - **Wallet check first**: run `echo n | sui client active-address`. If it fails, stop and ask the user to run `sui client` in their own terminal. Do not run any `sui client` or `sui move` command before that: without a config they create a wallet and print the recovery phrase into this conversation
+
    ```bash
    sui move test
    ```

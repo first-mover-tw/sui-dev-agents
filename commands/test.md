@@ -14,6 +14,7 @@ When invoked, follow these steps:
    - `--verbose`: Detailed output
 
 2. **Pre-test checks**:
+   - **Wallet check first**: run `echo n | sui client active-address`. If it fails, stop and ask the user to run `sui client` in their own terminal. Do not run any `sui client` or `sui move` command before that: without a config they create a wallet and print the recovery phrase into this conversation
    - Verify `tests/` directory exists
    - Check for `*_tests.move` files
    - Ensure project builds successfully

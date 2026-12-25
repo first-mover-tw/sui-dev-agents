@@ -19,20 +19,39 @@ SUI_VERSION=$(sui --version 2>/dev/null | head -n1 || echo "unknown")
 echo "  Version: $SUI_VERSION"
 echo ""
 
+# Without a client config every `sui client` command asks whether to create one,
+# and takes Enter or EOF as yes: it writes a keystore and prints its recovery
+# phrase. Answer no, and use the output only when the command succeeds. A pipe
+# rather than `<<<`, which fails in bash 3.2 when the temp directory is read-only.
+sui_client() {
+    echo n 2>/dev/null | sui client "$@" 2>/dev/null
+}
+
 # Get active environment
 echo "--- Active Environment ---"
-ACTIVE_ENV=$(sui client active-env 2>/dev/null || echo "none")
-echo "  Environment: $ACTIVE_ENV"
+if ACTIVE_ENV=$(sui_client active-env); then
+    echo "  Environment: $ACTIVE_ENV"
+else
+    # Repeat only the one error line known to be safe, never the whole output
+    CONFIG_ERROR=$(printf '%s\n' "$ACTIVE_ENV" | grep -m 1 '^Cannot open wallet config file' || true)
+    echo "  Environment: none"
+    if [ -n "$CONFIG_ERROR" ]; then
+        echo "  ❌ $CONFIG_ERROR"
+    else
+        echo "  ⚠️  No active environment. If you have not set up a wallet yet, run"
+        echo "     'sui client' yourself in a private terminal: it shows a recovery phrase."
+    fi
+fi
 
 # Get active address
-ACTIVE_ADDRESS=$(sui client active-address 2>/dev/null || echo "none")
+ACTIVE_ADDRESS=$(sui_client active-address) || ACTIVE_ADDRESS="none"
 echo "  Address: $ACTIVE_ADDRESS"
 echo ""
 
 # Check gas balance if we have an active address
 if [ "$ACTIVE_ADDRESS" != "none" ]; then
     echo "--- Gas Balance ---"
-    GAS_OUTPUT=$(sui client gas 2>/dev/null || echo "")
+    GAS_OUTPUT=$(sui_client gas) || GAS_OUTPUT=""
 
     if [ -z "$GAS_OUTPUT" ]; then
         echo "  ❌ Could not fetch gas balance"
@@ -48,7 +67,7 @@ if [ "$ACTIVE_ADDRESS" != "none" ]; then
                 TOTAL_GAS=$((TOTAL_GAS + BALANCE))
                 GAS_COUNT=$((GAS_COUNT + 1))
             fi
-        done <<< "$GAS_OUTPUT"
+        done < <(printf '%s\n' "$GAS_OUTPUT")
 
         # Convert MIST to SUI (1 SUI = 1,000,000,000 MIST)
         SUI_BALANCE=$(echo "scale=4; $TOTAL_GAS / 1000000000" | bc 2>/dev/null || echo "0")
@@ -87,7 +106,11 @@ echo ""
 
 # List available environments
 echo "--- Available Environments ---"
-sui client envs 2>/dev/null | tail -n +2 || echo "  Could not list environments"
+if ENVS=$(sui_client envs); then
+    printf '%s\n' "$ENVS" | tail -n +2
+else
+    echo "  Could not list environments"
+fi
 echo ""
 
 echo "=== Environment Check Complete ==="

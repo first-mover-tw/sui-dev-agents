@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.1] - 2026-12-25
+
+### Security
+- **Several scripts could create a wallet and expose its recovery phrase.** With the Sui CLI installed but no client config, every `sui client` and `sui move` command asks whether to create one, and takes Enter or an empty stdin as yes. It then writes a new keystore and prints the phrase. `check-sui-env.sh`, `run-tests.sh`, `deploy-devnet.sh` and `deploy-testnet.sh` printed it. `check-fast.sh` (and so `check-standard.sh` and `check-strict.sh`) also saved it to `build.log` in the project. `gas-report.sh` printed it with `--verbose`; without that flag, and in `analyze_source.py`, the wallet could be created without a word. They now always answer no. All but `check-sui-env.sh` stop there with exit code 1, so a CI job that relied on the automatic wallet has to create its config first.
+- **Check whether this happened to you.** If you ran any of these before you had a Sui config, or let an agent run `sui` commands then, search the output, CI logs, chat transcripts and any `build.log` (including its git history) for `secret recovery phrase`. If you find one, treat that wallet as exposed: move its funds and stop using it.
+- With no Sui config, the `SessionStart` hook now tells Claude to leave wallet creation to you. It could create the wallet itself when it ran with an empty stdin. The `build`, `test`, `gas`, `init`, `deploy`, `upgrade` and `wallet-status` commands, several CLI skills and the subagent prompts say the same.
+
+### Fixed
+- The `SessionStart` hook said "sui CLI not found" when the CLI was installed but had no active environment.
+- `scripts/check-sui-env.sh` shows the error when the Sui config file cannot be read, and no longer reports a balance of 0 SUI when the balance request fails.
+
 ## [2.20.0] - 2026-12-25
 
 ### Fixed

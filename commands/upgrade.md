@@ -8,6 +8,7 @@ description: Package upgrade flow with compatibility checks
 When invoked, follow these steps:
 
 1. **Verify upgrade capability**:
+   - **Wallet check first**: run `echo n | sui client active-address`. If it fails, stop and ask the user to run `sui client` in their own terminal. Do not run any `sui client` or `sui move` command before that: without a config they create a wallet and print the recovery phrase into this conversation
    - Ask for `UpgradeCap` object ID
    - Verify ownership: `sui client object <upgrade-cap-id>`
    - Confirm active address owns the cap

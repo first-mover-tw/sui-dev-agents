@@ -192,6 +192,8 @@ fun time_locked_feature() {
 
 ## Running Tests
 
+Wallet check first: run `echo n | sui client active-address`. If it fails, stop and have the user run `sui client` in their own terminal; without a config, `sui client` and `sui move` commands create a wallet and print its recovery phrase.
+
 ```bash
 # Run all tests
 sui move test
