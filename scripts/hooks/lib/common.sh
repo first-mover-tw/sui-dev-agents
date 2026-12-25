@@ -94,9 +94,10 @@ one_line() {
 # `$` stays: `publish$X` must still end the word `publish`. A closed `${...}`
 # without blanks gets a `)` after it, so that the word behind it is still seen
 # once the braces are gone: `${X:-}publish` runs publish, `$xpublish` does not.
-# Only used to detect, never to exempt.
+# Only used to detect, never to exempt. The same for `$NAME` ended by a character that
+# is removed here (`"$X"publish`): without the `)` it would read as `$xpublish`.
 shell_unquote() {
-  sed -e "s/[$]\\([\"']\\)/\\1/g" -e 's/\${[^{}[:space:]]*}/&)/g' | tr -d "\"'\\\\{}," | tr 'A-Z' 'a-z'
+  sed -e "s/[$]\\([\"']\\)/\\1/g" -e 's/\${[^{}[:space:]]*}/&)/g' -e "s/[$][A-Za-z_][A-Za-z0-9_]*[\"'\\\\{},]/&)/g" | tr -d "\"'\\\\{}," | tr 'A-Z' 'a-z'
 }
 
 # join_continuations

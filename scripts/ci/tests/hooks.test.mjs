@@ -1507,3 +1507,39 @@ test("a text tool that fails does not make a command look harmless", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+test("tx-approval-guard sees a word glued behind a variable that a deleted character ended", () => {
+  for (const c of [
+    'sui client "$X"publish',
+    'sui client $X""publish',
+    "sui client $X'publish'",
+    "sui client $X\\publish",
+    'sui "$X"client publish',
+    'sui client $X"publish"',
+    'sui client "$X""publish"',
+    "sui client \"$X\"'publish'",
+    "sui client {$X,publish}",
+    "sui {$X,client} publish",
+    'sui client {"$X",publish}',
+    // the quote is only next to the name once the `$` of `$"..."` is gone
+    'sui client $X$"publish"',
+    "sui client $X$'publish'",
+    // not through the simulation exemption either
+    'sui client publish --dry-run\nsui "$X"client publish',
+  ]) {
+    assertAsk(guard(c), c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.deepEqual(sub.calls, [], c);
+  }
+  for (const c of [
+    "sui client object $UPGRADE",
+    'sui client object "$PACKAGE_TRANSFER"',
+    "sui client tx-block $DIGEST_PUBLISH",
+    "sui client $NOPEpublish",
+    'sui client publish --dry-run --sender "$X"',
+  ]) {
+    const r = guard(c, { sub: true });
+    assertSilent(r, c);
+    assert.deepEqual(r.calls, [], c);
+  }
+});
