@@ -1433,3 +1433,77 @@ test("without awk the command guards fail visibly instead of seeing nothing", ()
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+test("tx-approval-guard: file names that start with client are not sui client", () => {
+  for (const c of [
+    "cd ~/sui && vim client.ts call.ts",
+    "git add sui client.ts publish",
+    "sui move build; cat client.ts | grep call",
+    "cd ~/sui-app && npx vitest run client.test.ts transfer",
+    "ls sui client-app publish; ls sui client/ call; ls sui client:x ptb; ls sui client=1 pay",
+    "sui client publish --dry-run; ls sui client.txt",
+  ]) {
+    for (const sub of [false, true]) {
+      const r = guard(c, { sub });
+      assertSilent(r, c);
+      assert.deepEqual(r.calls, [], c);
+    }
+  }
+});
+test("tx-approval-guard: a variable that ends in a signing word is not that word", () => {
+  for (const c of [
+    "sui client object $UPGRADE",
+    'sui client object "$PACKAGE_TRANSFER"',
+    "sui client tx-block $DIGEST_PUBLISH",
+    "sui client object ${UPGRADE}",
+    "sui client $NOPEpublish",
+  ]) {
+    const r = guard(c, { sub: true });
+    assertSilent(r, c);
+    assert.deepEqual(r.calls, [], c);
+  }
+});
+test("tx-approval-guard sees a word glued behind a closed expansion", () => {
+  for (const c of [
+    "sui client ${X:-}publish",
+    "sui client ${X+}publish",
+    "sui ${X:-}client publish",
+    "sui client ${X[0]}publish",
+    "sui client ${X=}publish",
+    "sui client ${X:0:1}publish",
+    "sui client ${X:-${Y}}publish",
+    "sui client $!publish",
+    "sui client $-publish",
+    "sui client $?publish",
+    "sui client $#publish",
+    "sui client $1publish",
+    "sui client $(true)publish",
+    "${S:-sui} client publish",
+    "sui client ${X:- }publish",
+  ]) {
+    assertAsk(guard(c), c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.deepEqual(sub.calls, [], c);
+  }
+});
+test("a text tool that fails does not make a command look harmless", () => {
+  const failing = { tr: 1, sed: 1, grep: 2, awk: 1 };
+  for (const [tool, status] of Object.entries(failing)) {
+    // (left out of the linked tools: writing the stub over a link would write to the real one)
+    const dir = toolbox([...TOOLS.filter((t) => t !== tool), "sleep", "wc"],
+      { sui: fakeSui({}), [tool]: `#!/bin/sh\nexit ${status}\n` });
+    const at = (script, c, sub) => run(script, sub ? asSubagent(bash(c)) : bash(c), { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null" } });
+    const c = "sui client publish --gas-budget 99999999999";
+    const main = at("tx-approval-guard.sh", c);
+    assertAsk(main, `${tool}: main`);
+    assert.match(main.reason, /^NETWORK UNKNOWN/, tool);
+    assertDeny(at("tx-approval-guard.sh", c, true), `${tool}: subagent`);
+    for (const script of ["gas-budget-guard.sh", "red-team-guard.sh"]) {
+      assertSilent(at(script, c), `${tool}: ${script}`);
+      assertSilent(at(script, "ls -la"), `${tool}: ${script}, ls`);
+    }
+    // it cannot tell what this is either
+    assertDeny(at("tx-approval-guard.sh", "ls -la", true), `${tool}: ls`);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
