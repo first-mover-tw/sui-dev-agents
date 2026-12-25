@@ -63,7 +63,7 @@ fi
 echo -n "Checking agent frontmatter... "
 MISSING_FM=0
 for md in "$PLUGIN_ROOT"/agents/*.md; do
-  [[ "$(basename "$md")" =~ ^(README|EXAMPLES|USAGE|GLOBAL-SETUP)\.md$ ]] && continue
+  [[ "$(basename "$md")" =~ ^(README|EXAMPLES|USAGE)\.md$ ]] && continue
   if ! head -1 "$md" | grep -q '^---$'; then
     echo ""
     echo "  MISSING frontmatter: $(basename "$md")"

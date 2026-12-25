@@ -240,7 +240,7 @@ sui-walrus
 sui-zklogin
 ```
 
-For the latest tool features and API updates, use the **sui-docs-query** skill (Context7 MCP).
+For the latest tool features and API updates, use the **sui-docs-query** skill.
 
 ---
 

@@ -9,7 +9,7 @@ Complete guide to using the SUI hierarchical agent system.
 For any SUI development task, start with `sui-supreme`:
 
 ```typescript
-Task({
+Agent({
   subagent_type: "sui-supreme",
   prompt: "Build an NFT marketplace with Kiosk integration",
   description: "NFT marketplace build"
@@ -29,21 +29,21 @@ For specific phases, invoke category agents directly:
 
 ```typescript
 // Architecture only
-Task({
+Agent({
   subagent_type: "sui-development-agent",
   prompt: "Generate architecture for a DeFi AMM",
   description: "AMM architecture"
 })
 
 // Documentation query
-Task({
+Agent({
   subagent_type: "sui-infrastructure-agent",
   prompt: "Query latest Walrus API documentation",
   description: "Walrus docs"
 })
 
 // Ecosystem integration
-Task({
+Agent({
   subagent_type: "sui-ecosystem-agent",
   prompt: "Integrate zkLogin authentication",
   description: "zkLogin integration"
@@ -62,74 +62,7 @@ sui-supreme (Use for: Any SUI task, complete projects)
 
 ## State Management
 
-All agents maintain global state in `.claude/sui-agent-state.json`.
-
-### Initialize State
-
-```typescript
-import { StateManager } from './agents/lib/state-manager';
-
-const stateManager = new StateManager();
-stateManager.initialize({
-  name: 'my-nft-marketplace',
-  type: 'NFT',
-  phase: 'planning'
-});
-```
-
-### Read State
-
-```typescript
-const state = stateManager.getState();
-console.log(`Project: ${state.project.name}`);
-console.log(`Phase: ${state.project.phase}`);
-console.log(`Agents working: ${Object.keys(state.agents).length}`);
-```
-
-### Update State
-
-Agents automatically update state, but you can also update manually:
-
-```typescript
-stateManager.updatePhase('development');
-stateManager.addArtifact('specs', 'docs/specs/marketplace-spec.md');
-stateManager.addIntegration('kiosk');
-```
-
-## Agent Communication
-
-Agents communicate via the MessageBroker.
-
-### Send Message to Agent
-
-```typescript
-import { MessageBroker } from './agents/lib/message-broker';
-
-const broker = new MessageBroker();
-
-broker.send({
-  type: 'service_request',
-  from: 'sui-developer-subagent',
-  to: 'sui-docs-query-subagent',
-  payload: {
-    query: 'Latest SUI Kiosk transfer policy API'
-  },
-  timestamp: new Date().toISOString()
-});
-```
-
-### Receive Messages
-
-```typescript
-const messages = await broker.receive('sui-docs-query-subagent');
-messages.forEach(msg => {
-  console.log(`From: ${msg.from}, Type: ${msg.type}`);
-  console.log(`Payload:`, msg.payload);
-
-  // Process and acknowledge
-  broker.acknowledge(msg.id!);
-});
-```
+`sui-supreme` keeps project progress in `.claude/sui-agent-state.json` in the project it is working on, and reads it before routing a task. The agents write this file themselves; do not edit it by hand.
 
 ## Common Workflows
 
@@ -137,7 +70,7 @@ messages.forEach(msg => {
 
 ```typescript
 // Let sui-supreme orchestrate everything
-Task({
+Agent({
   subagent_type: "sui-supreme",
   prompt: `Build a complete DeFi AMM with:
 - Token swap functionality
@@ -152,14 +85,14 @@ Task({
 
 ```typescript
 // Scan for vulnerabilities
-Task({
+Agent({
   subagent_type: "sui-infrastructure-agent",
   prompt: "Scan contracts/ directory for security issues (strict mode)",
   description: "Security scan"
 });
 
 // After receiving results, fix issues
-Task({
+Agent({
   subagent_type: "sui-development-agent",
   prompt: "Fix security vulnerabilities identified in scan report",
   description: "Security fixes"
@@ -178,15 +111,7 @@ Task({
 
 ### Agent Not Found
 
-If you get "Unknown subagent_type" error:
-
-```bash
-# Re-register agents
-./agents/register-agents.sh
-
-# Verify registration
-cat ~/.config/claude-code/custom-agents.json | grep sui-supreme
-```
+If you get an "Unknown subagent_type" error, the plugin is not enabled in this session. Run `/plugin`, check that `sui-dev-agents` is installed and enabled, then run `/reload-plugins`. The agents are named `sui-dev-agents:<agent>` in the agent list.
 
 ### State File Corrupt
 
@@ -200,7 +125,5 @@ mv .claude/sui-agent-state.json .claude/sui-agent-state.json.bak
 
 ## Reference
 
-- Agent Definitions: `agents/*/`
-- State Schema: `agents/supreme/state-schema.json`
-- Message Types: `agents/lib/message-broker.ts`
-- Integration Tests: `agents/tests/`
+- Agent definitions: `agents/*.md`, registered in `.claude-plugin/plugin.json`
+- Hierarchy and nesting limit: `agents/README.md`

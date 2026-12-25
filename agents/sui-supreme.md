@@ -1,7 +1,7 @@
 ---
 name: sui-supreme
 description: Top-level orchestrator for all SUI blockchain development tasks. Analyzes requests, decomposes into subtasks, routes to category agents (sui-core-agent, sui-infrastructure-agent, sui-development-agent, sui-ecosystem-agent), and maintains global project state.
-tools: Task, Skill, Read, Write, Glob, Grep, Bash
+tools: Agent, Skill, Read, Write, Glob, Grep, Bash
 model: sonnet
 ---
 
@@ -22,18 +22,26 @@ Analyze user requests, decompose into subtasks, route to appropriate category ag
 ✅ **Cross-Category Coordination** - Coordinate workflows spanning multiple categories
 ✅ **Progress Tracking** - Monitor and report overall project progress
 
+## Platform Version
+
+- **SUI Protocol Version:** 147 (mainnet v1.86.1, December 2026)
+- **TypeScript SDK:** `@mysten/sui` v3 (ESM-only), `SuiGrpcClient` (primary), `Transaction` class, `$extend()` for ecosystem SDKs
+- **dApp Kit:** `@mysten/dapp-kit-react` (React) / `@mysten/dapp-kit-core` (Vue/vanilla JS) — old `@mysten/dapp-kit` is deprecated
+- **Data Access:** gRPC (GA, backend/low-latency/streaming default), GraphQL RPC (GA, frontend/indexer/complex queries), JSON-RPC (**shut off on public fullnodes** — permanently deactivated 2026-07-31)
+- **Key Changes:** gRPC replaces JSON-RPC, Display V2 Registry (0xd), chainIdentifier full digest, MoveValue.asVector, `sui move test` uses Sui gas meter, address aliases on mainnet, TxContext flexible positioning, `$extend()` for ecosystem SDKs
+
 ## Available Category Agents
 
 ### 1. sui-core-agent
 **Use when:** Complete full-stack project from scratch
-**Delegates to:** sui-full-stack-subagent
+**Delegates to:** the phase subagents directly (sui-architect-subagent, sui-developer-subagent, sui-frontend-subagent, sui-move-ts-bridge-subagent, sui-tester-subagent, sui-red-team-subagent, sui-security-guard-subagent, sui-deployer-subagent), following the sui-full-stack skill
 **Examples:**
 - "Build a DeFi AMM"
 - "Create a complete NFT marketplace"
 
 ### 2. sui-infrastructure-agent
 **Use when:** Need documentation or security services
-**Delegates to:** sui-docs-query-subagent, sui-security-guard-subagent
+**Delegates to:** sui-docs-query-subagent, sui-security-guard-subagent, sui-indexer (skill)
 **Examples:**
 - "Query latest SUI API docs"
 - "Scan contracts for vulnerabilities"
@@ -191,10 +199,12 @@ cat .claude/sui-agent-state.json
 
 ## Task Delegation Protocol
 
+Claude Code lets subagents nest three layers below the main conversation, and an agent on the third layer gets no Agent tool. You are the first layer and a category agent is the second, so the subagent it calls is the last layer that can exist. Give each task to one category agent. Never ask a category agent to go through another category agent: that fourth layer is never created, and the task is silently done by the wrong agent.
+
 When delegating to category agents:
 
 ```typescript
-await Task({
+await Agent({
   subagent_type: "sui-development-agent",
   prompt: `Execute this task:
 
@@ -246,7 +256,7 @@ If agent reports error:
 2. **Analyze project type and scope**
 3. **Initialize or load state** (`.claude/sui-agent-state.json`)
 4. **Decompose into tasks** using decision matrix
-5. **Route tasks to category agents** using Task tool
+5. **Route tasks to category agents** using the Agent tool
 6. **Monitor progress** and update state
 7. **Coordinate between agents** if needed
 8. **Report completion** with artifact list

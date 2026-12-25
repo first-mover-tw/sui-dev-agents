@@ -199,7 +199,7 @@ function AddressDisplay({ address }: { address: string }) {
 - **Problem:** Phishing via name squatting
 - **Fix:** Verify name ownership on-chain before trusting
 
-For the current SuiNS registration/resolution API, use the **sui-docs-query** skill (Context7 MCP).
+For the current SuiNS registration/resolution API, use the **sui-docs-query** skill.
 
 ---
 

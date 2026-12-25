@@ -186,21 +186,21 @@ For multi-step orchestration:
 
 ```typescript
 // Complete project from scratch
-Task({
+Agent({
   subagent_type: "sui-supreme",
   prompt: "Build a DeFi AMM with DeepBook integration and farming rewards",
   description: "DeFi AMM complete build"
 })
 
 // Just development phase
-Task({
+Agent({
   subagent_type: "sui-development-agent",
   prompt: "Implement staking contract with time-locks",
   description: "Staking contract"
 })
 
 // Just ecosystem integration
-Task({
+Agent({
   subagent_type: "sui-ecosystem-agent",
   prompt: "Add Walrus storage for NFT metadata",
   description: "Walrus integration"

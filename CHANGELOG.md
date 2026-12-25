@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.4] - 2026-12-25
+
+### Fixed
+- **`/sui-docs-query` only worked if you had the Context7 plugin installed.** It now uses, in this order: the docs that `@mysten/*` packages ship in `node_modules/@mysten/<pkg>/docs/` and the CLI's own `--help` (both match what you have installed), the official Sui docs MCP server when it is connected, the markdown pages and `llms.txt` indexes on docs.sui.io and its sister sites, and Context7 last. To add the official server: `claude mcp add --transport http sui-docs https://sui.mcp.kapa.ai`.
+- **The plugin registered 30 agents, 11 of which were unusable copies.** The manifest listed each agent's prompt file as a second agent with no name or description. Those entries are gone and 19 agents remain. The prompt files held the maintained instructions (the wallet check, current version notes); they are now the body of the agents themselves, so the agents you call by name follow them.
+- **A full-stack build through `sui-supreme` could lose its last step.** `sui-supreme` → `sui-core-agent` → `sui-development-agent` → a subagent is four layers, and Claude Code stops at three, so the third agent did the work itself instead of handing it to the specialist. Category agents now call subagents directly. The full-stack path keeps the red-team step before deployment.
+- `sui-supreme` pointed at `sui-full-stack-subagent`, which does not exist.
+- Hook commands quote the plugin path, so the hooks run when the plugin is installed under a path with a space in it.
+- `/wallet-status` and `/mcp-status` have a description in the command list.
+
+### Changed
+- The developer and tester subagents can call the plugin's read-only MCP query tools. The deployer subagent has no MCP wallet tools and says so: it publishes through `sui client`, where the `tx-approval-guard` hook asks you to confirm.
+- Agent tool lists and docs use the `Agent` tool name (`Task` before Claude Code 2.1.63).
+
+### Removed
+- `agents/register-agents.sh`, `agents/GLOBAL-SETUP.md` and the JSON agent definitions, TypeScript helpers and test notes beside them. They described a registration step that Claude Code does not have; the plugin loads its agents by itself.
+
 ## [2.20.3] - 2026-12-25
 
 ### Fixed

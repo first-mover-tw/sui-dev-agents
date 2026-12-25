@@ -128,10 +128,14 @@ test("no hook script reads the environment variables Claude Code never sets", ()
 test("every script hooks.json points at exists, and move-lint has a timeout", () => {
   const cfg = JSON.parse(fs.readFileSync(path.join(REPO, "hooks", "hooks.json"), "utf8"));
   const entries = Object.values(cfg.hooks).flat().flatMap((g) => g.hooks);
-  const scripted = entries.filter((h) => h.command.startsWith("${CLAUDE_PLUGIN_ROOT}/"));
+  // The placeholder is quoted: the command goes through a shell, and an install
+  // path with a space in it would otherwise split into two words.
+  const ROOT = '"${CLAUDE_PLUGIN_ROOT}"/';
+  const scripted = entries.filter((h) => h.command.includes("${CLAUDE_PLUGIN_ROOT}/") || h.command.startsWith(ROOT));
   assert.ok(scripted.length >= 6);
   for (const h of scripted) {
-    const rel = h.command.replace("${CLAUDE_PLUGIN_ROOT}/", "");
+    assert.ok(h.command.startsWith(ROOT), `${h.command}: quote the plugin root placeholder`);
+    const rel = h.command.slice(ROOT.length);
     assert.ok(fs.existsSync(path.join(REPO, rel)), `${rel} is missing`);
   }
   const lint = entries.find((h) => h.command.endsWith("/move-lint.sh"));

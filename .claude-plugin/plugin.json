@@ -1,6 +1,6 @@
 {
   "name": "sui-dev-agents",
-  "version": "2.20.3",
+  "version": "2.20.4",
   "description": "Complete SUI blockchain development toolkit with skills, agents, commands, hooks, and rules for Move smart contracts, frontend integration, testing, and deployment",
   "author": {
     "name": "Ramon Liao",
@@ -48,17 +48,6 @@
     "./agents/sui-docs-query-subagent.md",
     "./agents/sui-security-guard-subagent.md",
     "./agents/sui-move-ts-bridge-subagent.md",
-    "./agents/supreme/sui-supreme-prompt.md",
-    "./agents/core/sui-core-agent-prompt.md",
-    "./agents/development/sui-development-agent-prompt.md",
-    "./agents/infrastructure/sui-infrastructure-agent-prompt.md",
-    "./agents/ecosystem/sui-ecosystem-agent-prompt.md",
-    "./agents/subagents/sui-architect-subagent-prompt.md",
-    "./agents/subagents/sui-developer-subagent-prompt.md",
-    "./agents/subagents/sui-frontend-subagent-prompt.md",
-    "./agents/subagents/sui-deployer-subagent-prompt.md",
-    "./agents/subagents/sui-tester-subagent-prompt.md",
-    "./agents/sui-red-team-subagent.md",
-    "./agents/subagents/sui-red-team-subagent-prompt.md"
+    "./agents/sui-red-team-subagent.md"
   ]
 }

@@ -94,11 +94,11 @@ Suggest relevant SUI tools based on requirements:
 - Cross-chain → `sui-nautilus`
 - Custom data pipeline / historical analytics → `sui-indexer`
 
-For the latest integration patterns (e.g. transfer-policy implementation), use the **sui-docs-query** skill (Context7 MCP).
+For the latest integration patterns (e.g. transfer-policy implementation), use the **sui-docs-query** skill.
 
 ### Phase 5: Best Practice References
 
-For reference implementations and example projects, use the **sui-docs-query** skill (Context7 MCP) — e.g. "NFT marketplace example Kiosk".
+For reference implementations and example projects, use the **sui-docs-query** skill — e.g. "NFT marketplace example Kiosk".
 
 ### Phase 6: Architecture Design Presentation
 

@@ -1,7 +1,7 @@
 ---
 name: sui-development-agent
 description: Execute complete development lifecycle from architecture to deployment. Delegates to specialized subagents (sui-architect-subagent, sui-developer-subagent, sui-frontend-subagent, sui-tester-subagent, sui-deployer-subagent) for specific phases.
-tools: Task, Skill, Read, Write, Edit, Bash
+tools: Agent, Skill, Read, Write, Edit, Bash
 model: sonnet
 ---
 
@@ -21,6 +21,7 @@ Execute architecture, development, testing, and deployment phases by delegating 
 | Move smart contracts | sui-developer-subagent | sui-developer |
 | TypeScript frontend | sui-frontend-subagent | sui-frontend |
 | Testing | sui-tester-subagent | sui-tester |
+| Red Team Testing | sui-red-team-subagent | sui-red-team |
 | Deployment | sui-deployer-subagent | sui-deployer |
 | TypeScript backend/CLI | sui-frontend-subagent | sui-ts-sdk |
 | Move-to-Frontend bridge | sui-move-ts-bridge-subagent | sui-move-ts-bridge |
@@ -37,16 +38,17 @@ Execute architecture, development, testing, and deployment phases by delegating 
 2. sui-frontend-subagent completes TypeScript code
 3. Pass all code to sui-tester-subagent
 
-### Testing → Deployment
+### Testing → Red Team → Deployment
 1. sui-tester-subagent validates all tests passing
-2. Request security scan from sui-infrastructure-agent
-3. Pass package to sui-deployer-subagent
+2. sui-red-team-subagent runs adversarial attack rounds
+3. Request a security scan from sui-security-guard-subagent
+4. Only if no EXPLOITED findings → pass package to sui-deployer-subagent
 
 ## Instructions
 
 1. **Receive task** from sui-supreme or sui-core-agent
 2. **Determine phase** (architecture | development | testing | deployment)
-3. **Delegate to subagent** using Task tool
-4. **Coordinate dependencies** (request docs from infrastructure, integrations from ecosystem)
+3. **Delegate to subagent** using the Agent tool
+4. **Coordinate dependencies** by calling the subagent that owns them (sui-docs-query-subagent for docs, sui-security-guard-subagent for scans, the ecosystem subagents for integrations). Do not go through sui-infrastructure-agent or sui-ecosystem-agent: under sui-supreme that would need a fourth subagent layer, and Claude Code stops at three
 5. **Update state** after each subagent completion
 6. **Report progress** to parent agent

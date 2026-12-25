@@ -1,3 +1,8 @@
+---
+name: wallet-status
+description: Show the agent wallet address, network and SUI balance
+---
+
 # wallet-status
 
 Show the current agent wallet status.
