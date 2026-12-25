@@ -9,9 +9,9 @@ description: Use when building NFT marketplaces, enforcing royalties, or managin
 
 ## SDK Versions
 
-Targets: `@mysten/kiosk` 2.0.4 (^2.0.4), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
+Targets: `@mysten/kiosk` 2.0.6 (^2.0.6), `@mysten/sui` 3.2.0 (^3.2.0). Tested: 2026-12-25.
 
-**Compatibility notes:** As of `@mysten/kiosk@1.4.0`, `KioskCompatibleClient` is typed as `ClientWithCoreApi` — `SuiGrpcClient` (and any other Core-API client) is now accepted directly; objects and transfer-policy events route through the shared Core API. JSON-RPC was removed in `@mysten/sui` 3.0 (`@mysten/sui/jsonRpc` survives only as a stub whose constructor throws; the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`) — use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`). **`TransferPolicy.owner` type changed (kiosk 2.0):** it is now `SuiClientTypes.ObjectOwner` from `@mysten/sui/client` (was the JSON-RPC `ObjectOwner`); the runtime value is unchanged, but code narrowing on the JSON-RPC owner shape must switch to the Core-API shape (`@mysten/kiosk@2.0.4` `dist/types/transfer-policy.d.mts:4,33`).
+**Compatibility notes:** As of `@mysten/kiosk@1.4.0`, `KioskCompatibleClient` is typed as `ClientWithCoreApi` — `SuiGrpcClient` (and any other Core-API client) is now accepted directly; objects and transfer-policy events route through the shared Core API. JSON-RPC was removed in `@mysten/sui` 3.0 (`@mysten/sui/jsonRpc` survives only as a stub whose constructor throws; the JSON-RPC server code is gone from `MystenLabs/sui` as of `mainnet-v1.85.2`) — use `SuiGrpcClient` (`@mysten/sui/grpc`) or `SuiGraphQLClient` (`@mysten/sui/graphql`). **`TransferPolicy.owner` type changed (kiosk 2.0):** it is now `SuiClientTypes.ObjectOwner` from `@mysten/sui/client` (was the JSON-RPC `ObjectOwner`); the runtime value is unchanged, but code narrowing on the JSON-RPC owner shape must switch to the Core-API shape (`@mysten/kiosk@2.0.6` `dist/types/transfer-policy.d.mts:4,33`).
 
 ## Overview
 

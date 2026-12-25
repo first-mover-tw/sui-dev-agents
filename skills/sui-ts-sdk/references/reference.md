@@ -122,6 +122,6 @@ await client.suins.getName('0xAddress');
 
 Note: `@mysten/seal` does **not** ship a client extension. Construct `new SealClient({ suiClient, serverConfigs })` directly — see the `sui-seal` skill.
 
-`@mysten/zksend` 2.x (since 1.3.0): claiming or reclaiming a link now **deposits the link's coins into the recipient's address balance** via `0x2::coin::send_funds`; only non-coin assets (NFTs) still arrive as owned objects. Read the recipient's balance with `client.core.getBalance` / `listBalances`, not by scanning owned `Coin` objects (`@mysten/zksend@2.0.4` `dist/links/claim.mjs:90-95`, `dist/links/utils.mjs:17`).
+`@mysten/zksend` 2.x (since 1.3.0): claiming or reclaiming a link now **deposits the link's coins into the recipient's address balance** via `0x2::coin::send_funds`; only non-coin assets (NFTs) still arrive as owned objects. Read the recipient's balance with `client.core.getBalance` / `listBalances`, not by scanning owned `Coin` objects (`@mysten/zksend@2.0.6` `dist/links/claim.mjs:90-95`, `dist/links/utils.mjs:17`).
 
 Each extension adds its own namespace of methods to the client instance, keeping concerns separated while sharing the same underlying transport.

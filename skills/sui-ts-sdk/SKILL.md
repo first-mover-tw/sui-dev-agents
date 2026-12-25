@@ -7,7 +7,7 @@ description: Use when writing TypeScript code interacting with SUI blockchain vi
 
 ## SDK Versions
 
-Targets: `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
+Targets: `@mysten/sui` 3.2.0 (^3.2.0). Tested: 2026-12-25.
 
 **Compatibility notes:** Sui 2.x removed `SuiClient` from `@mysten/sui/client`, `@mysten/sui/cryptography/hash`, and event pub/sub (WebSocket `subscribeEvent` is gone — use the gRPC streams `client.subscriptionService.subscribeEvents`/`subscribeCheckpoints` (≥2.23) or an indexer). If your install is on 1.x, stop and either upgrade or follow the 1.x patterns in your installed package's README — do not mix.
 
@@ -390,7 +390,7 @@ tx.setGasPayment([{
 tx.setSender('0xSenderAddress');
 ```
 
-> **Address-balance gas + expiration (`@mysten/sui` ≥2.22.1):** when a transaction uses address-balance gas (explicit empty gas payment) **and** a preset gas budget — i.e. backend gas selection is skipped (`doGasSelection` is false: `dist/grpc/core.mjs:551`, same in `dist/graphql/core.mjs`) — with no expiration set, gRPC/GraphQL resolution auto-sets a `ValidDuring` expiration from the simulation's effects epoch (`minEpoch` = that epoch, `maxEpoch` = epoch + 1, a random nonce, and the chain identifier from `client.core.getChainIdentifier()`; `dist/client/address-balance-transaction-expiration.mjs:3-18`, called at `dist/grpc/core.mjs:577`). Explicitly set expirations — including `{ None: true }` — are preserved, and kind-only resolution / backend gas selection paths (budget or payment unset) are unaffected. This behavior is active on this skill's tested pin (3.1.1); only ≤2.22.0 synthesizes no expiration. (Clients without their own resolver plugin fall back to `dist/client/core-resolver.mjs`, which is not what `SuiGrpcClient` / `SuiGraphQLClient` use.)
+> **Address-balance gas + expiration (`@mysten/sui` ≥2.22.1):** when a transaction uses address-balance gas (explicit empty gas payment) **and** a preset gas budget — i.e. backend gas selection is skipped (`doGasSelection` is false: `dist/grpc/core.mjs:551`, same in `dist/graphql/core.mjs`) — with no expiration set, gRPC/GraphQL resolution auto-sets a `ValidDuring` expiration from the simulation's effects epoch (`minEpoch` = that epoch, `maxEpoch` = epoch + 1, a random nonce, and the chain identifier from `client.core.getChainIdentifier()`; `dist/client/address-balance-transaction-expiration.mjs:3-18`, called at `dist/grpc/core.mjs:577`). Explicitly set expirations — including `{ None: true }` — are preserved, and kind-only resolution / backend gas selection paths (budget or payment unset) are unaffected. This behavior is active on this skill's tested pin (3.2.0); only ≤2.22.0 synthesizes no expiration. (Clients without their own resolver plugin fall back to `dist/client/core-resolver.mjs`, which is not what `SuiGrpcClient` / `SuiGraphQLClient` use.)
 
 > **`Validity` expiration (new in `@mysten/sui` 2.28.0):** `TransactionExpiration` gains a fourth member next to `None` / `Epoch` / `ValidDuring` — the union is now `"Epoch" | "None" | "ValidDuring" | "Validity"` (`dist/transactions/Transaction.d.mts:117`). Shape (`dist/transactions/data/v2.d.mts:20-31`):
 >
@@ -457,11 +457,11 @@ For SUI, `tx.splitCoins(tx.gas, [...])` works fine. But for other coin types, yo
 
 **Important**: `setSender()` is required when using `coinWithBalance` with non-SUI types so the SDK can query the sender's coins during the build phase. For SUI-only `coinWithBalance`, it splits from the gas coin and does not require `setSender`.
 
-### Address-balance withdrawals and allowances (verified on sui 3.1.1)
+### Address-balance withdrawals and allowances (verified on sui 3.2.0)
 
-`tx.coin(options)` / `tx.balance(options)` take `BalanceOptions` (`dist/transactions/Transaction.d.mts:404,412`; type in `dist/transactions/intents/BalanceOptions.d.mts:5-24`): `balance: bigint | number | string`, `type?` (the coin type `T`, not `Balance<T>`; defaults to SUI), and **either** `useGasCoin?` **or** `allowance: string | AllowanceReference` (`{ objectId; funder?; app?: { type; permit } }`) — the two are mutually exclusive at the type level. With `allowance`, the spend comes only from the funder's address balance under that allowance and never falls back to sender funds.
+`tx.coin(options)` / `tx.balance(options)` take `BalanceOptions` (`dist/transactions/Transaction.d.mts:408,416`; type in `dist/transactions/intents/BalanceOptions.d.mts:5-24`): `balance: bigint | number | string`, `type?` (the coin type `T`, not `Balance<T>`; defaults to SUI), and **either** `useGasCoin?` **or** `allowance: string | AllowanceReference` (`{ objectId; funder?; app?: { type; permit } }`) — the two are mutually exclusive at the type level. With `allowance`, the spend comes only from the funder's address balance under that allowance and never falls back to sender funds.
 
-`tx.withdrawal(options: WithdrawalOptions)` (`Transaction.d.mts:16-31,507`) adds a raw `FundsWithdrawal` input; `from` is `'sender'` (default), `'sponsor'`, or `'allowance'` (then `allowance` and `funder` are required). `BuildTransactionOptions.assumeSufficientAddressBalances?: boolean` (`dist/transactions/resolve.d.mts:16`, also accepted by `tx.getDigest`, `Transaction.d.mts:547`) is documented upstream (`resolve.d.mts:10`) as "Resolve `CoinWithBalance` intents from address balance without looking up balances or coins". Whether it also covers allowance-backed `tx.coin`/`tx.balance` intents is **unverified**: the flag is read only in `dist/transactions/intents/CoinWithBalance.mjs` and `resolve.mjs`, not in `AllowanceBalance.mjs`. Otherwise: if nothing else needs resolution, no `GasCoin` is used, and a `ValidDuring`/`Validity` expiration is already set, it also sets an unset gas payment to `[]` — execution fails if the balances aren't there.
+`tx.withdrawal(options: WithdrawalOptions)` (`Transaction.d.mts:16-31,511`) adds a raw `FundsWithdrawal` input; `from` is `'sender'` (default), `'sponsor'`, or `'allowance'` (then `allowance` and `funder` are required). `BuildTransactionOptions.assumeSufficientAddressBalances?: boolean` (`dist/transactions/resolve.d.mts:16`, also accepted by `tx.getDigest`, `Transaction.d.mts:551`) is documented upstream (`resolve.d.mts:10`) as "Resolve `CoinWithBalance` intents from address balance without looking up balances or coins". Whether it also covers allowance-backed `tx.coin`/`tx.balance` intents is **unverified**: the flag is read only in `dist/transactions/intents/CoinWithBalance.mjs` and `resolve.mjs`, not in `AllowanceBalance.mjs`. Otherwise: if nothing else needs resolution, no `GasCoin` is used, and a `ValidDuring`/`Validity` expiration is already set, it also sets an unset gas payment to `[]` — execution fails if the balances aren't there.
 
 > **Allowances are live on mainnet since P138.** `sui::allowance` needs the `enable_allowances` protocol flag: devnet/testnet from P137, every chain incl. mainnet from P138 (`crates/sui-protocol-config/src/lib.rs:5016-5018` @ `mainnet-v1.85.2`; the P137 arm at `:4998-5000` is still gated `chain != Mainnet`) — see the sui-developer skill. Creating or spending one on-chain was not exercised here. The `withdrawFrom` variant `SenderAllowance` (present since 2.31.0 per the `@mysten/sui` CHANGELOG) widens the `$kind` union to `"Sender" | "Sponsor" | "SenderAllowance"` (`Transaction.d.mts:188-195`), so exhaustive `switch`/`never` checks over it stop compiling.
 
@@ -619,7 +619,7 @@ try {
 }
 ```
 
-**sui 3.x transport changes** (`sui@3.1.1`):
+**sui 3.x transport changes** (`sui@3.2.0`):
 
 - **Binary is the default wire format.** The SDK's `GrpcWebFetchTransport` now does `format: options.format ?? "binary"` (`dist/grpc/transport.mjs:98`; it was text before 3.0). Pass `format: 'text'` only if a proxy in front of the node cannot carry binary gRPC-web.
 - **`baseUrl` is validated.** It must be an absolute `http(s)` URL or a path starting with `/`, otherwise the constructor throws (`dist/grpc/transport.mjs:95`, `dist/client/utils.mjs:500-504`). `SuiGraphQLClient` applies the same check to `url` and `subscriptionUrl` (`dist/graphql/client.mjs:46-47`).
@@ -643,7 +643,7 @@ For the lower-level service clients (`ledgerService`, `transactionExecutionServi
 
 ### Verifying signatures (`@mysten/sui/verify`, sui 3.x options)
 
-Since sui 3.0 the `options` argument of `verifyTransactionSignature`, `isValidTransactionSignature`, `verifyPersonalMessageSignature` and `isValidPersonalMessageSignature` is **required** and is a `VerifyOptions` union: `{ client, address?, checkAddressAliases? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; signer must be `address` itself, zkLogin signatures throw). `{ address }` alone no longer type-checks (`sui@3.1.1` `dist/verify/verify.d.mts:22-31,48,55,72,79`; without either option the helpers fall back to offline and log a warning, `:20`). Use `address`, not `publicKey.toSuiAddress()`, as the account identity: the returned key may belong to an alias.
+Since sui 3.0 the `options` argument of `verifyTransactionSignature`, `isValidTransactionSignature`, `verifyPersonalMessageSignature` and `isValidPersonalMessageSignature` is **required** and is a `VerifyOptions` union: `{ client, address?, checkAddressAliases? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; signer must be `address` itself, zkLogin signatures throw). `{ address }` alone no longer type-checks (`sui@3.2.0` `dist/verify/verify.d.mts:22-30,47,53,70,77`; without either option the helpers fall back to offline and log a warning, `:20`). Use `address`, not `publicKey.toSuiAddress()`, as the account identity: the returned key may belong to an alias.
 
 ```typescript
 import { SuiGrpcClient } from '@mysten/sui/grpc';

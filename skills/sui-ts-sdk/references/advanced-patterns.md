@@ -43,7 +43,7 @@ const gqlClient = new SuiGraphQLClient({
 | Testnet | `https://fullnode.testnet.sui.io:443` | `https://graphql.testnet.sui.io/graphql` |
 | Devnet | `https://fullnode.devnet.sui.io:443` | `https://graphql.devnet.sui.io/graphql` |
 
-Both `baseUrl` (gRPC) and `url` (GraphQL) must be an absolute `http(s)` URL or a path starting with `/` on sui 3.x (`sui@3.1.1` `dist/client/utils.mjs:500-504`).
+Both `baseUrl` (gRPC) and `url` (GraphQL) must be an absolute `http(s)` URL or a path starting with `/` on sui 3.x (`sui@3.2.0` `dist/client/utils.mjs:500-504`).
 
 ---
 

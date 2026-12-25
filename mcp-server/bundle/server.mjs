@@ -41999,6 +41999,10 @@ var WithdrawFrom = bcs.enum("WithdrawFrom", {
   SenderAllowance: bcs.struct("SenderAllowance", {
     funder: Address,
     allowance: Address
+  }),
+  FrozenAddress: bcs.struct("FrozenAddress", {
+    seizedFrom: Address,
+    seizeAuth: Address
   })
 });
 var FundsWithdrawal = bcs.struct("FundsWithdrawal", {
@@ -42158,7 +42162,8 @@ var CompressedSignature = bcs.enum("CompressedSignature", {
   Secp256r1: bcs.bytes(64),
   ZkLogin: bcs.byteVector(),
   Passkey: bcs.byteVector(),
-  MLDSA65: bcs.bytes(3309)
+  MLDSA65: bcs.bytes(3309),
+  Secp384r1: bcs.bytes(96)
 });
 var PublicKey = bcs.enum("PublicKey", {
   ED25519: bcs.bytes(32),
@@ -42166,7 +42171,8 @@ var PublicKey = bcs.enum("PublicKey", {
   Secp256r1: bcs.bytes(33),
   ZkLogin: bcs.byteVector(),
   Passkey: bcs.bytes(33),
-  MLDSA65: bcs.bytes(1952)
+  MLDSA65: bcs.bytes(1952),
+  Secp384r1: bcs.bytes(49)
 });
 var MultiSigPkMap = bcs.struct("MultiSigPkMap", {
   pubKey: PublicKey,
@@ -42360,7 +42366,8 @@ var EndOfEpochTransactionKind = bcs.enum("EndOfEpochTransactionKind", {
   DisplayRegistryCreate: null,
   AddressAliasStateCreate: null,
   WriteAccumulatorStorageCost,
-  ForwardingAddressRegistryCreate: null
+  ForwardingAddressRegistryCreate: null,
+  FreezeListCreate: null
 });
 var TransactionKind = bcs.enum("TransactionKind", {
   ProgrammableTransaction,
@@ -42763,7 +42770,7 @@ var isValidNamedType = (type) => {
 };
 
 // node_modules/@mysten/sui/dist/version.mjs
-var PACKAGE_VERSION = "3.1.1";
+var PACKAGE_VERSION = "3.2.0";
 
 // node_modules/@mysten/sui/dist/client/mvr.mjs
 var NAME_SEPARATOR2 = "/";
@@ -46057,6 +46064,7 @@ var FundsWithdrawal_Source = /* @__PURE__ */ (function(FundsWithdrawal_Source$1)
   FundsWithdrawal_Source$1[FundsWithdrawal_Source$1["SENDER"] = 1] = "SENDER";
   FundsWithdrawal_Source$1[FundsWithdrawal_Source$1["SPONSOR"] = 2] = "SPONSOR";
   FundsWithdrawal_Source$1[FundsWithdrawal_Source$1["SENDER_ALLOWANCE"] = 3] = "SENDER_ALLOWANCE";
+  FundsWithdrawal_Source$1[FundsWithdrawal_Source$1["FROZEN_ADDRESS"] = 4] = "FROZEN_ADDRESS";
   return FundsWithdrawal_Source$1;
 })({});
 var Input$Type = class extends import_runtime5.MessageType {
@@ -46163,6 +46171,20 @@ var FundsWithdrawal$Type = class extends import_runtime5.MessageType {
       {
         no: 5,
         name: "allowance",
+        kind: "scalar",
+        opt: true,
+        T: 9
+      },
+      {
+        no: 6,
+        name: "seized_from",
+        kind: "scalar",
+        opt: true,
+        T: 9
+      },
+      {
+        no: 7,
+        name: "seize_auth",
         kind: "scalar",
         opt: true,
         T: 9
@@ -46590,6 +46612,7 @@ var EndOfEpochTransactionKind_Kind = /* @__PURE__ */ (function(EndOfEpochTransac
   EndOfEpochTransactionKind_Kind$1[EndOfEpochTransactionKind_Kind$1["ADDRESS_ALIAS_STATE_CREATE"] = 12] = "ADDRESS_ALIAS_STATE_CREATE";
   EndOfEpochTransactionKind_Kind$1[EndOfEpochTransactionKind_Kind$1["WRITE_ACCUMULATOR_STORAGE_COST"] = 13] = "WRITE_ACCUMULATOR_STORAGE_COST";
   EndOfEpochTransactionKind_Kind$1[EndOfEpochTransactionKind_Kind$1["FORWARDING_ADDRESS_REGISTRY_CREATE"] = 14] = "FORWARDING_ADDRESS_REGISTRY_CREATE";
+  EndOfEpochTransactionKind_Kind$1[EndOfEpochTransactionKind_Kind$1["FREEZE_LIST_CREATE"] = 15] = "FREEZE_LIST_CREATE";
   return EndOfEpochTransactionKind_Kind$1;
 })({});
 var ExecutionTimeObservation_ExecutionTimeObservationKind = /* @__PURE__ */ (function(ExecutionTimeObservation_ExecutionTimeObservationKind$1) {
@@ -47639,6 +47662,12 @@ function tsWithdrawFromToGrpc(withdrawFrom) {
         funder: withdrawFrom.SenderAllowance.funder,
         allowance: withdrawFrom.SenderAllowance.allowance
       };
+    case "FrozenAddress":
+      return {
+        source: FundsWithdrawal_Source.FROZEN_ADDRESS,
+        seizedFrom: withdrawFrom.FrozenAddress.seizedFrom,
+        seizeAuth: withdrawFrom.FrozenAddress.seizeAuth
+      };
     default:
       throw new Error(`Unknown WithdrawFrom kind: ${JSON.stringify(withdrawFrom)}`);
   }
@@ -47657,6 +47686,15 @@ function grpcWithdrawFromToTs(withdrawal) {
         SenderAllowance: {
           funder: withdrawal.funder,
           allowance: withdrawal.allowance
+        }
+      };
+    case FundsWithdrawal_Source.FROZEN_ADDRESS:
+      if (!withdrawal.seizedFrom || !withdrawal.seizeAuth) throw new Error("FROZEN_ADDRESS withdrawal is missing seizedFrom or seizeAuth");
+      return {
+        $kind: "FrozenAddress",
+        FrozenAddress: {
+          seizedFrom: withdrawal.seizedFrom,
+          seizeAuth: withdrawal.seizeAuth
         }
       };
     case FundsWithdrawal_Source.SENDER:
@@ -49024,6 +49062,10 @@ var WithdrawFromSchema = safeEnum({
   SenderAllowance: object3({
     funder: SuiAddress,
     allowance: ObjectID
+  }),
+  FrozenAddress: object3({
+    seizedFrom: SuiAddress,
+    seizeAuth: ObjectID
   })
 });
 var FundsWithdrawalArgSchema = object3({
@@ -50061,6 +50103,11 @@ function grpcEndOfEpochTransactionKindOrThrow(grpcKind) {
       return {
         $kind: "ForwardingAddressRegistryCreate",
         ForwardingAddressRegistryCreate: true
+      };
+    case EndOfEpochTransactionKind_Kind.FREEZE_LIST_CREATE:
+      return {
+        $kind: "FreezeListCreate",
+        FreezeListCreate: true
       };
     default:
       throw new Error(`Unknown end-of-epoch transaction kind: ${grpcKind.kind}`);
@@ -51283,6 +51330,7 @@ var SignatureScheme = /* @__PURE__ */ (function(SignatureScheme$1) {
   SignatureScheme$1[SignatureScheme$1["ZKLOGIN"] = 5] = "ZKLOGIN";
   SignatureScheme$1[SignatureScheme$1["PASSKEY"] = 6] = "PASSKEY";
   SignatureScheme$1[SignatureScheme$1["MLDSA65"] = 7] = "MLDSA65";
+  SignatureScheme$1[SignatureScheme$1["SECP384R1"] = 9] = "SECP384R1";
   return SignatureScheme$1;
 })({});
 
@@ -58385,14 +58433,16 @@ var SIGNATURE_SCHEME_TO_FLAG = {
   MultiSig: 3,
   ZkLogin: 5,
   Passkey: 6,
-  MLDSA65: 7
+  MLDSA65: 7,
+  Secp384r1: 9
 };
 var SIGNATURE_SCHEME_TO_SIZE = {
   ED25519: 32,
   Secp256k1: 33,
   Secp256r1: 33,
   Passkey: 33,
-  MLDSA65: 1952
+  MLDSA65: 1952,
+  Secp384r1: 49
 };
 var SIGNATURE_FLAG_TO_SCHEME = {
   0: "ED25519",
@@ -58401,7 +58451,8 @@ var SIGNATURE_FLAG_TO_SCHEME = {
   3: "MultiSig",
   5: "ZkLogin",
   6: "Passkey",
-  7: "MLDSA65"
+  7: "MLDSA65",
+  9: "Secp384r1"
 };
 
 // node_modules/@mysten/sui/dist/cryptography/publickey.mjs
@@ -58494,6 +58545,7 @@ function parseSerializedKeypairSignature(serializedSignature) {
     case "Secp256k1":
     case "Secp256r1":
     case "MLDSA65":
+    case "Secp384r1":
       const size = SIGNATURE_SCHEME_TO_SIZE[signatureScheme];
       const signature = bytes.slice(1, bytes.length - size);
       return {
@@ -61373,6 +61425,7 @@ function parseSerializedSignature(serializedSignature) {
     case "Secp256k1":
     case "Secp256r1":
     case "MLDSA65":
+    case "Secp384r1":
       return parseSerializedKeypairSignature(serializedSignature);
     default:
       throw new Error("Unsupported signature scheme");
@@ -62013,7 +62066,12 @@ var bech32 = /* @__PURE__ */ freeze(() => genBech32("bech32"));
 
 // node_modules/@mysten/sui/dist/cryptography/keypair.mjs
 var PRIVATE_KEY_SIZE = 32;
+var SECP384R1_PRIVATE_KEY_SIZE = 48;
 var SUI_PRIVATE_KEY_PREFIX = "suiprivkey";
+var SUI_PRIVATE_KEY_MAX_LENGTH = 96;
+function privateKeySize(scheme) {
+  return scheme === "Secp384r1" ? SECP384R1_PRIVATE_KEY_SIZE : PRIVATE_KEY_SIZE;
+}
 var Signer = class {
   /**
   * Sign messages with a specific intent. By combining the message bytes with the intent before hashing and signing,
@@ -62059,6 +62117,11 @@ var Signer = class {
       }
     });
   }
+  /**
+  * The address this signer signs for, used as the sender of transactions it executes. Defaults to
+  * the address derived from `getPublicKey()`; signers for an account that signs through an address
+  * alias return the account's address instead.
+  */
   toSuiAddress() {
     return this.getPublicKey().toSuiAddress();
   }
@@ -62066,22 +62129,24 @@ var Signer = class {
 var Keypair = class extends Signer {
 };
 function decodeSuiPrivateKey(value) {
-  const { prefix, words } = bech32.decode(value);
+  const { prefix, words } = bech32.decode(value, SUI_PRIVATE_KEY_MAX_LENGTH);
   if (prefix !== SUI_PRIVATE_KEY_PREFIX) throw new Error("invalid private key prefix");
   const extendedSecretKey = new Uint8Array(bech32.fromWords(words));
   const secretKey = extendedSecretKey.slice(1);
+  const signatureScheme = SIGNATURE_FLAG_TO_SCHEME[extendedSecretKey[0]];
+  if (secretKey.length !== privateKeySize(signatureScheme)) throw new Error("Invalid bytes length");
   return {
-    scheme: SIGNATURE_FLAG_TO_SCHEME[extendedSecretKey[0]],
+    scheme: signatureScheme,
     secretKey
   };
 }
 function encodeSuiPrivateKey(bytes, scheme) {
-  if (bytes.length !== PRIVATE_KEY_SIZE) throw new Error("Invalid bytes length");
+  if (bytes.length !== privateKeySize(scheme)) throw new Error("Invalid bytes length");
   const flag = SIGNATURE_SCHEME_TO_FLAG[scheme];
   const privKeyBytes = new Uint8Array(bytes.length + 1);
   privKeyBytes.set([flag]);
   privKeyBytes.set(bytes, 1);
-  return bech32.encode(SUI_PRIVATE_KEY_PREFIX, bech32.toWords(privKeyBytes));
+  return bech32.encode(SUI_PRIVATE_KEY_PREFIX, bech32.toWords(privKeyBytes), SUI_PRIVATE_KEY_MAX_LENGTH);
 }
 
 // node_modules/@noble/curves/abstract/edwards.js
@@ -64321,7 +64386,7 @@ async function coreClientResolveTransactionPlugin(transactionData, options, next
     if (input2.$kind !== "FundsWithdrawal" || !normalizedGasPayer) continue;
     if (normalizeStructTag(input2.FundsWithdrawal.typeArg.Balance) !== SUI_TYPE_ARG) continue;
     const source = input2.FundsWithdrawal.withdrawFrom;
-    const withdrawalOwner = source.SenderAllowance ? source.SenderAllowance.funder : source.Sender ? transactionData.sender : gasPayer;
+    const withdrawalOwner = source.SenderAllowance ? source.SenderAllowance.funder : source.FrozenAddress ? source.FrozenAddress.seizedFrom : source.Sender ? transactionData.sender : gasPayer;
     if (withdrawalOwner && normalizeSuiAddress(withdrawalOwner) === normalizedGasPayer && input2.FundsWithdrawal.reservation.$kind === "MaxAmountU64") withdrawals += BigInt(input2.FundsWithdrawal.reservation.MaxAmountU64);
   }
   const needsSimulateExpiration = !options.onlyTransactionKind && !transactionData.expiration && !transactionData.gasData.budget;
@@ -64818,7 +64883,7 @@ async function resolveCoinBalance(transactionData, buildOptions, next) {
   for (const input2 of transactionData.inputs) {
     if (!input2.FundsWithdrawal) continue;
     const { withdrawFrom, typeArg, reservation } = input2.FundsWithdrawal;
-    if (normalizeSuiAddress(withdrawFrom.SenderAllowance?.funder ?? (withdrawFrom.Sender ? transactionData.sender : transactionData.gasData.owner ?? transactionData.sender)) !== normalizeSuiAddress(transactionData.sender)) continue;
+    if (normalizeSuiAddress(withdrawFrom.SenderAllowance?.funder ?? withdrawFrom.FrozenAddress?.seizedFrom ?? (withdrawFrom.Sender ? transactionData.sender : transactionData.gasData.owner ?? transactionData.sender)) !== normalizeSuiAddress(transactionData.sender)) continue;
     const type = normalizeStructTag(typeArg.Balance);
     reservedByType.set(type, (reservedByType.get(type) ?? 0n) + BigInt(reservation.MaxAmountU64));
   }
@@ -66017,7 +66082,7 @@ function registerWalletTools(server) {
     {
       package_path: external_exports.string().describe("Path to Move package directory"),
       gas_budget: external_exports.number().optional().default(2e9).describe(
-        "Gas budget in MIST. Since Protocol 143 every Publish/Upgrade command is charged up front: 1_000_000_000 + 10_000_000 per module + 10_000_000 per listed dependency MIST, on top of computation and storage; the budget must exceed that charge or the tx fails InsufficientGas. Default 2 SUI fits a small package; raise it for many modules or a large package, or lower it for a tiny one (charge + normal gas)."
+        "Gas budget in MIST. Since Protocol 143 every Publish/Upgrade command is charged up front: 1_000_000_000 + 10_000_000 per module + 10_000_000 per listed dependency MIST, on top of computation and storage; a budget below the minimum budget plus that charge is rejected with GasBudgetTooLow. Default 2 SUI fits a small package; raise it for many modules or a large package, or lower it for a tiny one (charge + normal gas)."
       ),
       execute: external_exports.boolean().optional().default(false).describe("Set true to execute after approval")
     },

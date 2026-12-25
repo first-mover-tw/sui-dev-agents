@@ -9,7 +9,7 @@ description: Use when integrating DeepBook V3 — SUI's native CLOB DEX, margin 
 
 ## SDK Versions
 
-Targets: `@mysten/deepbook-v3` 3.1.2 (^3.1.2), `@mysten/sui` 3.1.1 (^3.1.1). Tested: 2026-12-05.
+Targets: `@mysten/deepbook-v3` 3.5.0 (^3.5.0), `@mysten/sui` 3.2.0 (^3.2.0). Tested: 2026-12-25.
 
 **Compatibility notes:** Use `@mysten/deepbook-v3` (V3 — current). The legacy `@mysten/deepbook` / `clob_v2` packages are deprecated and **not** what you want. **`@mysten/deepbook-v3` 2.0 is a breaking major for margin only** — spot CLOB, `BalanceManager`, flash loans and governance are unchanged. Margin now targets Pyth's upgraded Core (new `deepbook_margin` modules `margin_manager_upgraded` / `pool_proxy_upgraded`, `margin_liquidation` `liquidate_*_upgraded`; no legacy switch), whose Hermes endpoint (`PYTH_UPGRADED_HERMES = https://pyth.dourolabs.app/hermes`, Hermes v2 `/v2/updates/price/latest`) answers 401 without a bearer token. Pass `pythAccessToken` to `DeepBookClient` (or `pyth: { ...mainnetPythConfigs, accessToken }` / a self-credentialed `pyth.hermesEndpoint`) — any margin call that pushes a price update otherwise throws `ConfigurationError`. TS method signatures are unchanged; mainnet `MARGIN_PACKAGE_ID` / `LIQUIDATION_PACKAGE_ID` changed (2.0.0 has no mainnet target for `liquidateBase`/`liquidateQuote`, so **2.0.1 is the floor**; this skill pins 3.1.2). See [references/margin.md](references/margin.md).
 

@@ -186,7 +186,7 @@ export function registerWalletTools(server: McpServer) {
       gas_budget: z.number().optional().default(2_000_000_000).describe(
         "Gas budget in MIST. Since Protocol 143 every Publish/Upgrade command is charged up front: " +
         "1_000_000_000 + 10_000_000 per module + 10_000_000 per listed dependency MIST, on top of computation and storage; " +
-        "the budget must exceed that charge or the tx fails InsufficientGas. " +
+        "a budget below the minimum budget plus that charge is rejected with GasBudgetTooLow. " +
         "Default 2 SUI fits a small package; raise it for many modules or a large package, or lower it for a tiny one (charge + normal gas)."
       ),
       execute: z.boolean().optional().default(false).describe("Set true to execute after approval"),

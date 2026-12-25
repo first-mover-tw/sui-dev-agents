@@ -9,7 +9,7 @@ top level. Expect churn while it is `0.x`.
 > ⚠️ **Version-incompatibility landmine (read before you copy the Setup).** messaging@0.3.0 composes
 > SEAL via `SealClient.asClientExtension(...)` (the `.$extend` factory) — that factory exists **only in
 > `@mysten/seal` 0.9.x** and was **removed in seal 1.x**. This skill's main SEAL guidance
-> (`sui-seal/SKILL.md`) documents seal **2.x** (`@mysten/seal` 2.0.4), where `SealClient` is instantiated directly with
+> (`sui-seal/SKILL.md`) documents seal **2.x** (`@mysten/seal` 2.0.6), where `SealClient` is instantiated directly with
 > `new SealClient({ … })` and there is **no `asClientExtension` / no `$extend` factory**. **Consequence:
 > messaging@0.3.0's documented composition pattern cannot be satisfied with the seal 2.x you use
 > elsewhere** — it currently only works against seal 0.9.x. Do **NOT** silently downgrade your project to
