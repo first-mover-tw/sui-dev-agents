@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fetchMarker } from '../fetch.mjs'
 import { ERROR_MARKER, EXTRACT_FAILED } from '../core.mjs'
+import { SOURCES } from '../sources.mjs'
 
 function fakeRunner(map) {
   return async (cmd, args) => {
@@ -160,6 +161,58 @@ test('page WITHOUT a fingerprint still uses Last-Modified', async () => {
   const run = fakeRunner({ '-sIL': 'HTTP/2 200\r\nlast-modified: Wed, 08 Jun 2026 10:00:00 GMT\r\n' })
   const m = await fetchMarker({ id: 'other', kind: 'page', url: 'https://x' }, run)
   assert.equal(m, 'Wed, 08 Jun 2026 10:00:00 GMT')
+})
+
+// ---- kind: 'page' + fingerprint 'sui-stack' ----
+
+const STACK = { id: 'stack', kind: 'page', fingerprint: 'sui-stack', url: 'https://x' }
+const stackHtml = paths => paths.map(p => `<a href="${p}">x</a>`).join('\n')
+const pages = n => Array.from({ length: n }, (_, i) => `/sui-stack/p${i}`)
+const stackMarker = paths => fetchMarker(STACK, fakeRunner({ '-sL': stackHtml(paths) }))
+
+test('sui-stack fingerprint -> link count and digest', async () => {
+  assert.match(await stackMarker(pages(10)), /^10 [0-9a-f]{12}$/)
+})
+
+test('sui-stack fingerprint -> one more link drifts the marker', async () => {
+  assert.notEqual(await stackMarker(pages(10)), await stackMarker(pages(11)))
+})
+
+test('sui-stack fingerprint -> a swapped link drifts at a constant count', async () => {
+  const b = await stackMarker([...pages(9), '/sui-stack/other'])
+  assert.match(b, /^10 /)
+  assert.notEqual(await stackMarker(pages(10)), b)
+})
+
+test('sui-stack fingerprint -> order does not matter', async () => {
+  assert.equal(await stackMarker(pages(10).reverse()), await stackMarker(pages(10)))
+})
+
+test('sui-stack fingerprint -> duplicated links do not matter', async () => {
+  assert.equal(await stackMarker([...pages(10), ...pages(3)]), await stackMarker(pages(10)))
+})
+
+test('sui-stack fingerprint -> query, hash, trailing slash and quote style are one link', async () => {
+  const variants = stackHtml(['/sui-stack/p0/', '/sui-stack/p1?a=1', '/sui-stack/p2#top', '/sui-stack/p3/#top']) +
+    `<a href='/sui-stack/p4'>x</a>` + stackHtml(pages(10).slice(5))
+  const m = await fetchMarker(STACK, fakeRunner({ '-sL': variants + stackHtml(pages(4)) }))
+  assert.equal(m, await stackMarker(pages(10)))
+})
+
+test('sui-stack fingerprint -> the index page itself is not counted', async () => {
+  const self = ['/sui-stack', '/sui-stack/', '/sui-stack/#top', '/sui-stack?x=1', '/sui-stack.md']
+  assert.equal(await stackMarker([...pages(10), ...self]), await stackMarker(pages(10)))
+})
+
+test('sui-stack fingerprint -> 8 links pass, 7 are EXTRACT_FAILED', async () => {
+  assert.match(await stackMarker(pages(8)), /^8 /)
+  assert.equal(await stackMarker(pages(7)), `${EXTRACT_FAILED}:stack`)
+})
+
+test('docs-sui-stack source is wired to the content fingerprint', async () => {
+  const source = SOURCES.find(s => s.id === 'docs-sui-stack')
+  const m = await fetchMarker(source, fakeRunner({ '-sL': stackHtml(pages(10)) }))
+  assert.match(m, /^10 [0-9a-f]{12}$/)
 })
 
 // ---- kind: 'files' (2026-09-04: replaced a `dev` HEAD marker whose S/N was bad) ----
