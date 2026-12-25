@@ -47,7 +47,13 @@ emit() {
   fi
 }
 
-hook_read_input || exit 1
+# Arguments can make jq refuse the whole input (a lone surrogate, very deep nesting), and then
+# neither the call nor the caller can be read: refuse it. (Without jq HOOK_INPUT is empty.)
+if ! hook_read_input; then
+  [[ "$HOOK_INPUT" == *sui_wallet_* ]] || exit 1
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"The hook could not read the input of this wallet call, so the call was refused. Retry it with plain arguments from the main conversation."}}'
+  exit 0
+fi
 if tool=$(hook_field '.tool_name'); then
   tool=${tool##*__}
 else
@@ -99,7 +105,15 @@ case $tool in
   sui_wallet_publish) reason+="Action: publish $(shown '.tool_input.package_path')" ;;
   *) reason+="Action: (the tool name could not be read)" ;;
 esac
-reason+=$'\n'"The plugin's bundled server signs exactly the transaction it simulated and refuses a network it is not connected to."
+# What the server signs is only known for the two shapes named here.
+case $tool in
+  sui_wallet_execute)
+    [[ "$source" != bundled ]] || reason+=$'\n'"The plugin's bundled server signs exactly the transaction it simulated and refuses a network it is not connected to."
+    ;;
+  sui_wallet_transfer | sui_wallet_call | sui_wallet_publish)
+    reason+=$'\n'"The transaction is rebuilt from these arguments and may differ from an earlier dry run."
+    ;;
+esac
 reason+=$'\n'"Approve only if signing it is intended."
 
 emit ask "$reason"

@@ -2156,11 +2156,55 @@ test("wallet-execute-guard: the decision still comes when a tool it runs fails",
       const at = (sub) => run("wallet-execute-guard.sh", sub ? asSubagent(input) : input, { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null" } });
       const label = `${tool} ${part}: ${input.tool_name}`;
       // Without agent_id the hook cannot tell who is asking, so it refuses.
-      (part === "-r .agent_id" ? assertDeny : assertAsk)(at(false), label);
+      const main = at(false);
+      (part === "-r .agent_id" ? assertDeny : assertAsk)(main, label);
+      if (["-r .mcp_server", "-r .tool_input", "-cn "].includes(part)) assert.match(main.reason, /^NETWORK UNKNOWN/, label);
       assertDeny(at(true), label);
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+// Valid JSON that jq refuses: a lone surrogate, and nesting beyond its depth limit.
+const nested = (depth) => (depth ? [nested(depth - 1)] : []);
+const UNREADABLE = [["lone surrogate", "\ud800"], ["300 nested arrays", nested(300)]];
+test("wallet-execute-guard: an argument jq cannot read does not switch the guard off", () => {
+  for (const [what, note] of UNREADABLE) {
+    for (const input of [EXEC({ confirm_network: "mainnet", note }),
+      mcp("sui_wallet_transfer", { recipient: "0x1", amount: 1, execute: true, note })]) {
+      for (const sub of [false, true]) {
+        const label = `${what}: ${input.tool_name} sub=${sub}`;
+        const r = wallet(input, { sub });
+        assertDeny(r, label);
+        assert.match(r.reason, /main conversation/, label);
+      }
+    }
+  }
+});
+test("tx-approval-guard: an input jq cannot read is refused when it mentions sui", () => {
+  const odd = (command) => ({ ...bash(command), tool_input: { command, description: "\ud800" } });
+  for (const command of ["sui client publish", "SUI client publish", "cd pkg\nsui client publish"]) {
+    for (const sub of [false, true]) {
+      const label = `${JSON.stringify(command)} sub=${sub}`;
+      const r = guard(null, { input: odd(command), sub });
+      assertDeny(r, label);
+      assert.match(r.reason, /main conversation/, label);
+    }
+  }
+  for (const sub of [false, true]) {
+    const r = guard(null, { input: odd("ls"), sub });
+    assert.equal(r.code, 1, `ls sub=${sub}: ${r.stderr}`);
+    assert.equal(r.stdout, "", `ls sub=${sub}`);
+  }
+});
+test("wallet-execute-guard: only the bundled execute is said to sign what it simulated", () => {
+  for (const network of ["testnet", "mainnet"]) {
+    assert.match(wallet(EXEC({ confirm_network: network })).reason, /signs exactly/, network);
+  }
+  const old = wallet(mcp("sui_wallet_publish", { package_path: "/p", execute: true })).reason;
+  assert.doesNotMatch(old, /signs exactly/);
+  assert.match(old, /rebuilt from these arguments/);
+  const other = wallet(EXEC({ confirm_network: "testnet" }, "user")).reason;
+  assert.doesNotMatch(other, /signs exactly|rebuilt from these arguments/);
 });
 test("hooks.json sends the wallet tools that can sign, under both server names, to wallet-execute-guard", () => {
   const entry = JSON.parse(fs.readFileSync(path.join(REPO, "hooks", "hooks.json"), "utf8")).hooks.PreToolUse
