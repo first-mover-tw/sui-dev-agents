@@ -274,16 +274,20 @@ plain_sui_bare() {
 #   6. At least one piece must be a transaction: if none is, it was hidden in
 #      something replaced in step 2.
 plain_sui_calls_have_flag() {
-  local line=$1 flags=$2 subs=$3 bare part found=0
+  local line=$1 flags=$2 subs=$3 bare part found=0 rc
   bare=$(plain_sui_bare "$line" "$subs" _) || return 1
   while IFS= read -r part; do
-    grep -qiE "$(sui_tx_regex "$subs")" <<<"$part" || continue
+    # (Exit 1 is "no match"; a failed grep refuses the line.)
+    rc=0
+    grep -qiE "$(sui_tx_regex "$subs")" <<<"$part" || rc=$?
+    [[ $rc -ne 1 ]] || continue
+    [[ $rc -eq 0 ]] || return 1
     found=1
     grep -qE "${SUI_CALL_START}" <<<"$part" || return 1
     part=$(sed -E 's/(^|[[:blank:]])--(publish|upgrade)[[:blank:]]+[^[:blank:]]+/ /g' <<<"$part")
-    if grep -qE '(^|[[:blank:]])--([[:blank:]]|$)' <<<"$part"; then
-      return 1
-    fi
+    rc=0
+    grep -qE '(^|[[:blank:]])--([[:blank:]]|$)' <<<"$part" || rc=$?
+    [[ $rc -eq 1 ]] || return 1
     grep -qE "(^|[[:blank:]])(${flags})([[:blank:]]|\$)" <<<"$part" || return 1
   done < <(tr ';&|' '\n\n\n' <<<"$bare")
   [[ $found -eq 1 ]]
@@ -423,10 +427,12 @@ sui_large_gas_budget() {
 
 # A script file over this size is not read.
 SUI_MAX_SCRIPT_BYTES=262144
+# The directories a command changes to that are followed.
+SUI_MAX_SCRIPT_DIRS=20
 
 # Where a command can start: the start of the command or after an operator or a quote,
 # then any wrappers, shell keywords and VAR=value words.
-SUI_AT_COMMAND=$'(^|[;&|(){}`"\'\n])[[:space:]]*(((sudo|env|time|nohup|exec|command|then|do|else|elif|if|while|until|!)[[:space:]]+(-[^[:space:]]*[[:space:]]+([^-[:space:]/.][^[:space:]/]*[[:space:]]+)?)*)|([A-Za-z_][A-Za-z0-9_]*\\+?=[^[:space:]]*[[:space:]]+))*'
+SUI_AT_COMMAND=$'(^|[;&|(){}`"\'\n])[[:space:]]*(((sudo|env|time|nohup|exec|command|timeout|gtimeout|nice|xargs|then|do|else|elif|if|while|until|!)[[:space:]]+(-[^[:space:]]*[[:space:]]+([^-[:space:]/.][^[:space:]/]*[[:space:]]+)?)*([0-9][^[:space:]/]*[[:space:]]+)?)|([A-Za-z_][A-Za-z0-9_]*\\+?=[^[:space:]]*[[:space:]]+))*'
 # What a command that may run a script file holds: a shell's name anywhere, or in
 # command position `source`, `.`, `eval`, or a word with "/" or a script suffix.
 SUI_SHELL_WORD=$'(^|[^A-Za-z0-9_.-])([Bb][Aa]|[Zz])?[Ss][Hh]($|[[:space:]"\'<>;&|)])'
@@ -440,62 +446,83 @@ script_possible() {
 }
 
 # script_words
-# Filter: the words of a command (continuations joined) that run a script, one
-# "W<word>" line each, after "D<dir>" when the command starts with `cd <dir>`. It does
-# not parse shell: quotes keep a word together, and where that may hide a command
+# Filter: the words of a command (continuations joined) that run a script, one line
+# each: "I<word>" when a shell, `source` or `.` in command position is told to run it,
+# "W<word>" otherwise, in lower case when only the second reading of a command with a
+# heredoc found it; and "D<dir>" for every `cd` or `pushd`. It does not parse shell: quotes keep a word together, and where that may hide a command
 # (a heredoc, an unpaired quote, `-c`, `eval`, a substitution inside quotes) the text
 # is read a second time with the quotes ignored.
 script_words() {
   awk '
-  function emit(x) {
-    if (x == "" || x ~ /\n/ || (x in seen)) return
-    seen[x] = 1
-    print "W" x
+  function emit(x, ran,   t) {
+    if (x == "" || x ~ /\n/) return
+    if (!blind) aware[x] = 1
+    t = ran ? "I" : "W"
+    if (blind && heredoc && !(x in aware)) t = tolower(t)
+    if ((t x) in seen) return
+    seen[t x] = 1
+    print t x
   }
-  function endword(   x, b) {
+  function endword(   x, b, cmdword) {
     if (!have) return
     x = w; w = ""; have = 0
     if (redir) { redir = 0; return }
-    if (!blind) {
-      if (lead == 0) lead = (x == "cd") ? 1 : 3
-      else if (lead == 1) { dir = x; lead = 2 }
-      else lead = 3
-    }
     b = x
     sub(/.*\//, "", b)
+    if (cdarg) {
+      if (x ~ /^-/) return
+      cdarg = 0
+      if (x !~ /\n/ && !(("D" x) in seen)) { seen["D" x] = 1; print "D" x }
+      return
+    }
     if (interp) {
       if (optval) { optval = 0; return }
       if (x ~ /^[-+]./) {
-        if (x ~ /^-[A-Za-z]*c$/) { again = 1; interp = 0; cmdpos = 1; inline = 1 }
-        else if (x ~ /^[-+][oO]$/) optval = 1
+        if (x == "--rcfile" || x == "--init-file") optval = 1
+        else if (x !~ /^--/) {
+          if (x ~ /^-[A-Za-z]*c[A-Za-z]*$/) { again = 1; isc = 1 }
+          if (x ~ /^[-+][A-Za-z]*[oO][A-Za-z]*$/) optval = 1
+        }
         return
       }
-      emit(x); interp = 0; cmdpos = 0
-      return
+      interp = 0
+      if (!isc) { emit(x, ran); cmdpos = 0; return }
+      isc = 0; cmdpos = 1; inline = 1
     }
     if (inline) {
       inline = 0
       # A whole command in one string is not a path: the second reading takes it apart.
       if (x ~ /[ \t\n]/) { cmdpos = 0; return }
     }
+    cmdword = 0
     if (cmdpos) {
       if (wrapval) { wrapval = 0; return }
       if (x ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) return
-      if (wrapper && x ~ /^-/) { if (x ~ /^-[ug]$/) wrapval = 1; return }
-      if (b ~ /^(sudo|env|time|nohup|exec|command)$/) { wrapper = 1; return }
+      if (wrapper != "" && x ~ /^-/) {
+        if (wrapper ~ /timeout$/) wrapval = (x ~ /^(-[sk]|--signal|--kill-after)$/)
+        else if (wrapper == "nice") wrapval = (x ~ /^(-n|--adjustment)$/)
+        else if (wrapper == "xargs") wrapval = (x ~ /^-[nPILEsdaJR]$/)
+        else wrapval = (x ~ /^-[ug]$/)
+        return
+      }
+      if (duration) { duration = 0; return }
+      if (b ~ /^(sudo|env|time|nohup|exec|command|timeout|gtimeout|nice|xargs)$/) {
+        if (x ~ /\//) emit(x, 0)
+        wrapper = b; duration = (b ~ /timeout$/)
+        return
+      }
       if (x ~ /^(then|do|else|elif|if|while|until|!|\{|\})$/) return
-      cmdpos = 0
-      if (x == "." || x == "source") { interp = 1; return }
+      cmdpos = 0; wrapper = ""; cmdword = 1
+      if (x == "cd" || x == "pushd") { cdarg = 1; return }
+      if (x == "." || x == "source") { interp = 1; ran = 1; isc = 0; return }
       if (x == "eval") again = 1
-      if (x ~ /\// || x ~ /\.(sh|bash|zsh)$/) emit(x)
+      if (x ~ /\// || x ~ /\.(sh|bash|zsh)$/) emit(x, 0)
     }
-    if (tolower(b) ~ /^(bash|sh|zsh)$/) interp = 1
+    if (tolower(b) ~ /^(bash|sh|zsh)$/) { interp = 1; ran = cmdword; isc = 0 }
   }
-  function separator(c, following) {
+  function separator() {
     endword()
-    if (!blind && lead == 2 && (c == ";" || c == "\n" || (c == "&" && following == "&"))) print "D" dir
-    if (!blind) lead = 3
-    cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = 0; wrapval = 0; redir = 0
+    cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = ""; wrapval = 0; redir = 0; cdarg = 0; duration = 0
   }
   function add(c) {
     # (No path is this long, and appending without end takes quadratic time.)
@@ -508,7 +535,7 @@ script_words() {
     comment = 0
     for (i = 1; i <= n; i++) {
       c = chars[i]; d = (i < n) ? chars[i + 1] : ""
-      if (comment) { if (c == "\n") { comment = 0; separator(c, d) } continue }
+      if (comment) { if (c == "\n") { comment = 0; separator() } continue }
       if (quote != "") {
         if (c == quote) quote = ""
         else if (quote == "\"" && c == "\\" && d ~ /["\\$`]/) { add(d); i++ }
@@ -532,15 +559,16 @@ script_words() {
         while (i < n && chars[i + 1] ~ /[<>&|]/) i++
       }
       else if (c == "&" && d == ">") endword()
-      else if (c ~ /[;&|()`\n]/) separator(c, d)
+      else if (c ~ /[;&|()`\n]/) separator()
       else add(c)
     }
   }
   function start() {
-    w = ""; have = 0; quote = ""; lead = 0
-    cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = 0; wrapval = 0; redir = 0
+    w = ""; have = 0; quote = ""
+    cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = ""; wrapval = 0; redir = 0; cdarg = 0; duration = 0
   }
   BEGIN { sq = sprintf("%c", 39); start() }
+  /(^|[^<])<<([^<]|$)/ { heredoc = 1 }
   { lines[NR] = $0; read_line($0) }
   END {
     if (quote != "") again = 1
@@ -554,52 +582,70 @@ script_words() {
 }
 
 # script_candidates <cmd> <cwd>
-# Prints one absolute path per line for each word that runs a script: the word after
-# bash, sh or zsh anywhere, or after `source`, `.`, and a word with "/" or a script
-# suffix, in command position. Returns 1 when a tool fails.
+# Prints "<kind><absolute path>" for each word that runs a script, <kind> being the
+# letter script_words gave it. A relative path is judged in <cwd> and in every directory
+# the command changes to where it exists (as a missing file in <cwd> when nowhere).
+# Returns 1 when a tool fails, 2 when there are too many directories to follow.
 script_candidates() {
-  local cwd=$2 found line word dir=""
+  local cwd=$2 found line word base target hit known
+  local -a dirs=()
   found=$(printf '%s\n' "$1" | join_continuations | script_words) || return 1
+  # The directories first: each against <cwd> and the ones before it.
   while IFS= read -r line; do
+    [[ "$line" == D* ]] || continue
+    word=${line:1}
+    if [[ "$word" == "~" || "$word" == "~/"* ]]; then
+      word=$HOME${word:1}
+    fi
+    for base in "$cwd" ${dirs[@]+"${dirs[@]}"}; do
+      target=$base/$word
+      [[ "$word" != /* ]] || target=$word
+      [[ -d "$target" ]] || continue
+      for known in "$cwd" ${dirs[@]+"${dirs[@]}"}; do
+        [[ "$known" != "$target" ]] || continue 2
+      done
+      dirs+=("$target")
+      ((${#dirs[@]} <= SUI_MAX_SCRIPT_DIRS)) || return 2
+    done
+  done <<<"$found"
+  while IFS= read -r line; do
+    [[ "$line" == [WIwi]* ]] || continue
     word=${line:1}
     if [[ "$word" == "~/"* ]]; then
       word=$HOME/${word:2}
     fi
-    case $line in
-      D*)
-        dir=$word
-        [[ "$dir" == /* ]] || dir=$cwd/$dir
-        ;;
-      W*)
-        if [[ "$word" == /* ]]; then
-          printf '%s\n' "$word"
-          continue
-        fi
-        # After `cd <dir>`: whichever of the two exists, or the one in <dir>.
-        if [[ -n "$dir" ]] && [[ -e "$dir/$word" || ! -e "$cwd/$word" ]]; then
-          printf '%s\n' "$dir/$word"
-        fi
-        if [[ -z "$dir" || -e "$cwd/$word" ]]; then
-          printf '%s\n' "$cwd/$word"
-        fi
-        ;;
-    esac
+    if [[ "$word" == /* ]]; then
+      printf '%s\n' "${line:0:1}$word"
+      continue
+    fi
+    hit=0
+    for base in "$cwd" ${dirs[@]+"${dirs[@]}"}; do
+      if [[ -e "$base/$word" ]]; then
+        printf '%s\n' "${line:0:1}$base/$word"
+        hit=1
+      fi
+    done
+    if ((hit == 0)); then
+      printf '%s\n' "${line:0:1}$cwd/$word"
+    fi
   done <<<"$found"
 }
 
-# script_signs <path> <subcommand-alternation> <simulation-flags>
-# 0: a shell script with a line that signs and is not a whitelisted simulation.
-# 1: readable, and not that. 2: missing, unreadable or over SUI_MAX_SCRIPT_BYTES.
+# script_signs <path> <subcommand-alternation> <simulation-flags> [run-by-a-shell]
+# 0: a shell script with a line that signs and is not a whitelisted simulation. It is one
+# by its suffix or `#!` line, or whatever it is when the fourth argument is 1.
+# 1: a directory, or readable and not that. 2: missing, unreadable or over SUI_MAX_SCRIPT_BYTES.
 # 3: a tool failed, so it cannot be told.
 # The file is read line by line: as one line, words of different commands would meet.
 script_signs() {
-  local path=$1 subs=$2 flags=$3 size first="" content plain lines line rc=0
+  local path=$1 subs=$2 flags=$3 ran=${4:-0} size first="" content plain lines line rc=0
   local suffix='\.(ba|z)?sh$' shebang='^#!(.*[/[:blank:]])?(ba|z)?sh([[:space:]]|$)'
+  [[ ! -d "$path" ]] || return 1
   [[ -f "$path" && -r "$path" ]] || return 2
   size=$(wc -c <"$path") || return 3
   [[ "$size" =~ ^[[:blank:]]*[0-9]+[[:blank:]]*$ ]] || return 3
   ((size <= SUI_MAX_SCRIPT_BYTES)) || return 2
-  if [[ ! "$path" =~ $suffix ]]; then
+  if [[ $ran != 1 && ! "$path" =~ $suffix ]]; then
     IFS= read -r -n 256 first <"$path" || true
     [[ "$first" =~ $shebang ]] || return 1
   fi

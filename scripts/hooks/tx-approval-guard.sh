@@ -55,6 +55,11 @@ set -euo pipefail
 # publish, upgrade or mainnet. Only one level is read: what a script runs in turn,
 # `make`, `npm run` and Python or Node programs are not seen, nor is a path held in a
 # variable, or a script fed to a shell on stdin (`bash < x.sh`, `cat x.sh | sh`).
+# Also not seen: a directly executed file whose `#!` names dash or ksh and has no .sh,
+# .bash or .zsh suffix; a script started by a launcher other than sudo, env, time,
+# nohup, exec, command, timeout, gtimeout, nice and xargs (`caffeinate`, `stdbuf`,
+# `setsid`, `builtin`, `find -exec`); and one with a redirection before it
+# (`2>/dev/null ./x.sh`).
 #
 # This is a reminder, not a sandbox: it reads the command text, so a transaction hidden
 # behind a shell variable, an alias or an obfuscated program name is not seen.
@@ -327,17 +332,17 @@ check_switch() {
   done <<<"$targets"
 }
 
-# decide_script <signs|unread> <path>
+# decide_script <signs|unread|many> <path>
 # The decision for a script file that signs, or that could not be read and is named
-# like one that does. The network is looked up only to be shown.
+# like one that does, or for more of them than are read. The network is looked up only to be shown.
 decide_script() {
   local shown what plain reason=""
   shown=$(printf '%s' "$2" | one_line) || shown="(path not shown)"
-  if [[ "$1" == signs ]]; then
-    what="This command runs a script with a sui client command that signs and submits a transaction with the CLI's active key."
-  else
-    what="This command runs a script whose contents could not be read, and its name says it deploys: it may sign with the CLI's active key."
-  fi
+  case $1 in
+    signs) what="This command runs a script with a sui client command that signs and submits a transaction with the CLI's active key." ;;
+    many) what="This command runs more script files than can be read in time, or changes directory too often to follow, so not all were read: one may sign with the CLI's active key." ;;
+    *) what="This command runs a script whose contents could not be read, and its name says it deploys: it may sign with the CLI's active key." ;;
+  esac
   what+=" The script can change the network itself."
   if [[ -n "$agent" ]]; then
     decide deny "Script: ${shown}"$'\n'"${what} ${SUBAGENT_REFUSAL}"
@@ -358,28 +363,50 @@ decide_script() {
   decide ask "${reason} The network above is the active env now. Approve only if running it is intended."
 }
 
-# More script files than this in one command, or this long spent on them, and the rest
+# More existing script files than this in one command, or this long spent on them, and the rest
 # are not read: a hook that runs past its timeout lets the command run.
 MAX_SCRIPTS=20
 MAX_SCRIPT_SECS=8
 
 # Script files the command runs.
 check_script() {
-  local cwd list path rc count=0 deploys='([Dd][Ee][Pp][Ll][Oo][Yy]|[Pp][Uu][Bb][Ll][Ii][Ss][Hh]|[Uu][Pp][Gg][Rr][Aa][Dd][Ee]|[Mm][Aa][Ii][Nn][Nn][Ee][Tt])[^/]*$'
+  local cwd list line kind path rc=0 ran count=0 deploys='([Dd][Ee][Pp][Ll][Oo][Yy]|[Pp][Uu][Bb][Ll][Ii][Ss][Hh]|[Uu][Pp][Gg][Rr][Aa][Dd][Ee]|[Mm][Aa][Ii][Nn][Nn][Ee][Tt])[^/]*$'
   script_possible "$cmd" || return 0
-  if ! cwd=$(hook_field '.cwd') || ! list=$(script_candidates "$cmd" "${cwd:-$PWD}"); then
+  if ! cwd=$(hook_field '.cwd'); then
     check_unreadable
     return 0
   fi
-  while IFS= read -r path; do
-    [[ -n "$path" ]] || continue
-    count=$((count + 1))
-    if ((count > MAX_SCRIPTS || SECONDS - SUI_STARTED_AT >= MAX_SCRIPT_SECS)); then
-      decide_script unread "(more script files than can be read in time)"
+  list=$(script_candidates "$cmd" "${cwd:-$PWD}") || rc=$?
+  case $rc in
+    0) ;;
+    2)
+      decide_script many "(not listed)"
       return 0
+      ;;
+    *)
+      check_unreadable
+      return 0
+      ;;
+  esac
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    kind=${line:0:1} path=${line:1}
+    # (Only real files take time to read.)
+    if [[ -f "$path" ]]; then
+      count=$((count + 1))
+      if ((count > MAX_SCRIPTS || SECONDS - SUI_STARTED_AT >= MAX_SCRIPT_SECS)); then
+        decide_script many "$path"
+        return 0
+      fi
+    elif [[ ! -e "$path" && "$kind" == [wi] ]]; then
+      # A path only seen by reading a heredoc's text with the quotes ignored: not judged
+      # by its name.
+      continue
     fi
+    ran=0
+    [[ "$kind" != [Ii] ]] || ran=1
     rc=0
-    script_signs "$path" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS" || rc=$?
+    script_signs "$path" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS" "$ran" || rc=$?
     case $rc in
       0)
         decide_script signs "$path"
@@ -420,10 +447,14 @@ fi
 
 # (A decision made above is already the strictest one this caller can get, and nothing is
 # to be looked up for a subagent's signing command.)
+# A subagent's script is judged before the switch: refusing it needs no lookup.
+if [[ -z "$DECISION" && -n "$agent" ]]; then
+  check_script
+fi
 if [[ -z "$DECISION" ]]; then
   check_switch
 fi
-if [[ -z "$DECISION" ]]; then
+if [[ -z "$DECISION" && -z "$agent" ]]; then
   check_script
 fi
 
