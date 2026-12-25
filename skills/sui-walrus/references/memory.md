@@ -17,7 +17,9 @@ deps are ranges, not pins. The relayer reports a runtime compatibility contract 
   commitment**. Self-hosted: `WALRUS_STORAGE_EPOCHS` defaults to 3 on mainnet (about 6 weeks), 5 on
   testnet, maximum 15; a larger value is ignored in favour of the default (`src/types.rs:43,57-83`).
 - **The relayer does not renew them.** There is no Blob-extend call in upstream `services/`, `packages/`,
-  `apps/` or `tools/` (`tools/internal-renewal` is an operator CLI run by hand). Upstream's
+  `apps/` or `tools/` (`tools/internal-renewal` is an operator CLI run by hand, and it
+  uploads a **new** `Blob` instead of extending the old one, so an owner can hold several for one `blob_id`:
+  extend the one with the latest end epoch). Upstream's
   `docs/guides/manage-your-memory.md` says console uploads renew automatically; no code for that was found,
   so treat it as unverified.
 - **Expiry loses the memory.** When a recall gets a Walrus 404 the relayer drops the hit and **deletes the
@@ -27,14 +29,17 @@ What you can do:
 
 1. **Watch it.** `listMemories()` returns `end_epoch`, `expires_at` and `status` per memory. A null
    `expires_at` still reports `status: "active"` (`src/routes/memory_read.rs:1185-1188`): that means
-   unknown, not safe.
+   unknown, not safe. These values come from a sweep (100 rows per 5 minutes, a row due again after 24h;
+   `src/main.rs:3927,3964`, `src/storage/db.rs:4283-4295`), so after extending they can read old or
+   `expired` for a day or more: check the `Blob` on chain instead of paying again.
 2. **Extend the `Blob` object before it expires.** The relayer transfers each Blob to the **account owner's
-   address** (`scripts/sidecar/blob-metadata.ts:202`, `src/routes/remember.rs:1986`), so the owner wallet
+   address** (`src/routes/remember.rs:1136`,
+   `scripts/sidecar/routes/walrus-upload.ts:344-352`, `scripts/sidecar/blob-metadata.ts:202`), so the owner wallet
    has to sign and pay WAL; a delegate key cannot. With `@mysten/walrus` 2.0.6:
    `executeExtendBlobTransaction({ blobObjectId, epochs, signer })` (`dist/client.d.mts:469`).
-   `listMemories()` gives `blob_id`, not the object id: find the `Blob` objects the owner holds. Read from
+   `listMemories()` gives a string `blob_id`, not the object id: among the owner's `Blob` objects, convert
+   each on-chain u256 `blob_id` with `blobIdFromInt` from `@mysten/walrus` and compare. Read from
    source only; no extension was executed (end-to-end unverified).
-
 
 **This file does not replace upstream's own docs.** MemWal ships canonical, agent-facing material of its
 own, and it is more complete than anything this repo can keep current by hand. Read *this* file for the
