@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.2] - 2026-12-25
+
+### Fixed
+- **`deploy-devnet.sh` and `deploy-testnet.sh` published to whatever environment was active, mainnet included.** They now stop with exit code 1 unless the active environment has the name of the target network, and say how to switch. An environment with another alias, such as `testnet-stable`, is refused too: run `sui client publish` directly for those.
+
 ## [2.20.1] - 2026-12-25
 
 ### Security
