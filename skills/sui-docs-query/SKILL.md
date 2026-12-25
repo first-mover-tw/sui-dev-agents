@@ -73,7 +73,7 @@ If `mcp__plugin_context7_context7__*` tools are available, they can fill gaps: `
 - **Be specific:** "Transfer policy royalty enforcement in Kiosk" not "royalties"
 - **Include version context:** name the installed version (`sui --version`, the `@mysten/sui` version in `package.json`)
 - **One topic per query:** Split compound questions into separate queries
-- **Official skills for topics this plugin does not cover:** `MystenLabs/skills@a9fa7c73` `sui-bridge/` (Sui Bridge), `sui-for-ethereum/` (EVM-to-Sui concept map), `generate-sui-agent-config/` (agent config generation), `sui-networks-gas/` (networks and gas)
+- **Official skills for topics this plugin does not cover:** `MystenLabs/skills@e0b80b8d` `sui-bridge/` (Sui Bridge), `sui-for-ethereum/` (EVM-to-Sui concept map), `generate-sui-agent-config/` (agent config generation), `sui-networks-gas/` (networks and gas)
 
 ## When to Use
 

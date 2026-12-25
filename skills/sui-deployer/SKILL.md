@@ -132,7 +132,7 @@ sui client execute-signed-tx --tx-bytes <TX_BYTES> --signatures <SIGNATURE>
 4. Run smoke tests against deployed package
 5. Verify on-chain bytecode via explorer (Suivision / Suiscan)
 
-Official counterpart (`MystenLabs/skills@a9fa7c73`): `sui-publish/` (covers `sui client test-publish`, which exists in CLI 1.85.2, and the `Published.toml` publication record).
+Official counterpart (`MystenLabs/skills@e0b80b8d`): `sui-publish/` (covers `sui client test-publish`, which exists in CLI 1.85.2, and the `Published.toml` publication record).
 
 ## Common Mistakes
 

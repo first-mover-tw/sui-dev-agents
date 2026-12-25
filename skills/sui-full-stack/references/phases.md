@@ -298,6 +298,14 @@ If tests fail:
   → Repeat up to 5 times (auto_verify from CLAUDE.md)
 
 All tests passed ✅
+
+→ Call sui-red-team
+
+Adversarial rounds against the Move package:
+  → Report written to docs/security/red-team-report.md
+  → EXPLOITED findings: fix (call sui-developer), re-run the tests, run red-team again
+
+No EXPLOITED findings ✅
 ```
 
 **Git Checkpoint:**
@@ -309,6 +317,7 @@ Changes:
   + tests/
   + e2e/
   + gas_report.md
+  + docs/security/red-team-report.md
 
 "Commit tests to Git?"
 ```
@@ -318,6 +327,11 @@ Changes:
 ## Phase 6: Deployment
 
 ```
+Before anything else: docs/security/red-team-report.md must list no EXPLOITED
+findings, and its Sources: fingerprint must equal the one recomputed for the
+package now (command in the sui-red-team skill, "Where the report goes").
+If not → back to Phase 5, run sui-red-team.
+
 "Ready to deploy?"
 
 "Deploy to which network?"
@@ -440,6 +454,7 @@ const QUALITY_GATES = {
   ],
   'testing → deploy': [
     'All tests passing',
+    'Red-team report (docs/security/red-team-report.md): no EXPLOITED findings, Sources fingerprint matches the package',
     'Gas within acceptable range',
     'Strict mode quality checks passed'
   ]

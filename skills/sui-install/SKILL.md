@@ -5,7 +5,7 @@ description: Use when installing or updating the Sui CLI, managing CLI versions 
 
 # SUI Install & Environment Setup
 
-> Source: docs.sui.io (via MystenLabs/skills@a9fa7c73 `sui-install/`; suiup behaviour checked against the installed `suiup 0.1.1` `--help`). Commands use the `@network` suffix rather than pinned version numbers — the CLI version must match the network's protocol version.
+> Source: docs.sui.io (via MystenLabs/skills@e0b80b8d `sui-install/`; suiup behaviour checked against the installed `suiup 0.1.1` `--help`). Commands use the `@network` suffix rather than pinned version numbers — the CLI version must match the network's protocol version.
 
 Covers machine setup and environment problems: installing/updating the CLI, fixing version mismatches, first-time client config, and getting test tokens. For deployment/upgrade see `sui-deployer`; for gas-model/epoch/network concepts see `sui-developer`; for on-chain data queries see `sui-ts-sdk`.
 

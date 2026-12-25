@@ -235,7 +235,7 @@ function NFTImage({ blobId }: { blobId: string }) {
 
 Query latest Walrus docs via the in-repo `sui-docs-query` skill (not an SDK function — invoke the skill from Claude Code with args like `type=docs target=walrus query="blob upload API and storage patterns"`).
 
-Walrus Sites (`site-builder`) are not covered here; see `MystenLabs/skills@a9fa7c73` `walrus-sites/` and the 12 Walrus skills in `MystenLabs/walrus-skills`.
+Walrus Sites (`site-builder`) are not covered here; see `MystenLabs/skills@e0b80b8d` `walrus-sites/` and the 12 Walrus skills in `MystenLabs/walrus-skills`.
 
 ## See Also
 

@@ -37,7 +37,7 @@ export const SOURCES = [
   // official Claude Code plugin manifest we tell readers to install instead of
   // hand-wiring hooks. `dev` stays the ref because it is the repo's default branch,
   // i.e. what a reader following our links actually lands on.
-  { id: 'memwal',             label: 'MystenLabs/MemWal docs',        repo: 'MystenLabs/MemWal',             kind: 'files', ref: 'dev',
+  { id: 'memwal',             label: 'MystenLabs/walrus-memory docs', repo: 'MystenLabs/walrus-memory',      kind: 'files', ref: 'dev',
     paths: ['SKILL.md', 'docs/llms.txt', '.claude-plugin/marketplace.json'] },
   // The deployment behind the `memwal` source above. Both are watched on purpose:
   // the docs moving means upstream's story changed, this moving means readers can

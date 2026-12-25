@@ -48,7 +48,7 @@ Analyze user requests, decompose into subtasks, route to appropriate category ag
 
 ### 3. sui-development-agent
 **Use when:** Specific development phase (architecture, coding, testing, deployment)
-**Delegates to:** sui-architect-subagent, sui-developer-subagent, sui-frontend-subagent, sui-tester-subagent, sui-deployer-subagent
+**Delegates to:** sui-architect-subagent, sui-developer-subagent, sui-frontend-subagent, sui-move-ts-bridge-subagent, sui-tester-subagent, sui-red-team-subagent, sui-deployer-subagent
 **Examples:**
 - "Generate architecture for governance DAO"
 - "Write Move code for token swap"
@@ -94,9 +94,11 @@ Task decomposition:
 - Task 3: Move development (sui-development-agent → sui-developer-subagent)
 - Task 4: Kiosk integration (sui-ecosystem-agent → sui-kiosk-subagent)
 - Task 5: Frontend (sui-development-agent → sui-frontend-subagent)
-- Task 6: Testing (sui-development-agent → sui-tester-subagent)
-- Task 7: Security scan (sui-infrastructure-agent → sui-security-guard-subagent)
-- Task 8: Deployment (sui-development-agent → sui-deployer-subagent)
+- Task 6: Contract-frontend bridge (sui-development-agent → sui-move-ts-bridge-subagent)
+- Task 7: Testing (sui-development-agent → sui-tester-subagent)
+- Task 8: Red team (sui-development-agent → sui-red-team-subagent)
+- Task 9: Security scan (sui-infrastructure-agent → sui-security-guard-subagent)
+- Task 10: Deployment (sui-development-agent → sui-deployer-subagent). The deployer publishes only when `docs/security/red-team-report.md` from Task 8 lists no EXPLOITED findings and its fingerprint still matches the Move sources
 
 Execution:
 1. Delegate Task 1 to sui-development-agent

@@ -1,4 +1,4 @@
-<!-- Concept prose sourced from MystenLabs/skills@a9fa7c73 ptbs/ + accessing-data/. TS symbols re-verified against @mysten/sui 3.2.0 dist `.d.mts` on 2026-12-25: transactions/Transaction.d.mts (fromKind, toJSON, coin, balance, add, setGasPayment), client/types.d.mts (ListOwnedObjectsOptions.type, TransactionResult `$kind`, WaitForTransactionByResult), grpc/client.d.mts (streamEvents, streamTransactions, streamCheckpoints). -->
+<!-- Concept prose sourced from MystenLabs/skills@e0b80b8d ptbs/ + accessing-data/. TS symbols re-verified against @mysten/sui 3.2.0 dist `.d.mts` on 2026-12-25: transactions/Transaction.d.mts (fromKind, toJSON, coin, balance, add, setGasPayment), client/types.d.mts (ListOwnedObjectsOptions.type, TransactionResult `$kind`, WaitForTransactionByResult), grpc/client.d.mts (streamEvents, streamTransactions, streamCheckpoints). -->
 
 # Advanced PTBs: sponsorship, archival reads, and use-case → API mapping
 

@@ -63,7 +63,6 @@ fi
 echo -n "Checking agent frontmatter... "
 MISSING_FM=0
 for md in "$PLUGIN_ROOT"/agents/*.md; do
-  [[ "$(basename "$md")" =~ ^(README|EXAMPLES|USAGE)\.md$ ]] && continue
   if ! head -1 "$md" | grep -q '^---$'; then
     echo ""
     echo "  MISSING frontmatter: $(basename "$md")"
@@ -91,6 +90,52 @@ if [[ $MISSING_SKILLS -eq 0 ]]; then
   echo "OK"
 else
   ERRORS=$((ERRORS + MISSING_SKILLS))
+fi
+
+# 5b. Frontmatter must be YAML that a strict parser accepts, with the fields a host needs.
+# Claude Code repairs some invalid frontmatter by itself; `npx skills`, skill-validator and
+# other hosts do not, so a skill that loads here can be unreadable there.
+echo -n "Checking frontmatter is strict YAML... "
+if ! command -v ruby >/dev/null 2>&1; then
+  echo "FAIL: ruby not found (this check uses its YAML parser)"
+  ERRORS=$((ERRORS + 1))
+elif FM_OUT=$(PLUGIN_ROOT="$PLUGIN_ROOT" ruby -ryaml -rdate -e '
+  bad = 0
+  ARGV.each do |path|
+    rel = path.sub(ENV["PLUGIN_ROOT"] + "/", "")
+    need = path.include?("/commands/") ? %w[description] : %w[name description]
+    m = File.read(path, encoding: "UTF-8").match(/\A---\r?\n(.*?)\r?\n---\s*$/m)
+    if m.nil?
+      bad += 1
+      puts "#{rel}: no frontmatter block"
+      next
+    end
+    begin
+      fm = YAML.safe_load(m[1], permitted_classes: [Date, Time])
+    rescue StandardError => e
+      bad += 1
+      puts "#{rel}: #{e.message.sub(/\A\(<unknown>\): /, "")}"
+      next
+    end
+    unless fm.is_a?(Hash)
+      bad += 1
+      puts "#{rel}: frontmatter is not a mapping"
+      next
+    end
+    need.each do |key|
+      next if fm[key].is_a?(String) && !fm[key].strip.empty?
+      bad += 1
+      puts "#{rel}: `#{key}` is missing or is not a string"
+    end
+  end
+  puts "#{ARGV.size} files" if bad.zero?
+  exit(bad.zero? ? 0 : 1)
+' "$PLUGIN_ROOT"/skills/*/SKILL.md "$PLUGIN_ROOT"/agents/*.md "$PLUGIN_ROOT"/commands/*.md 2>&1); then
+  echo "OK ($FM_OUT)"
+else
+  echo "FAIL"
+  echo "$FM_OUT" | sed 's/^/  /'
+  ERRORS=$((ERRORS + 1))
 fi
 
 # 6. Version consistency: plugin.json == marketplace.json == README banner == CHANGELOG latest

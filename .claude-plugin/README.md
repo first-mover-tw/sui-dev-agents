@@ -7,7 +7,7 @@
 The SUI Dev Agents plugin provides a complete development environment for building SUI Move applications, from architecture to deployment. It features:
 
 - **Hierarchical Agent System** - Supreme → Category → Subagents coordination
-- **18 Specialized Skills** - Core development + ecosystem integrations
+- **27 Specialized Skills** - Core development + ecosystem integrations
 - **End-to-End Workflows** - Architecture → Development → Testing → Deployment
 - **Ecosystem Integrations** - Kiosk, Walrus, zkLogin, DeepBook, and more
 
@@ -68,64 +68,75 @@ For specific tasks, invoke skills directly:
 | **@sui-ecosystem-agent** | Ecosystem integrations (Kiosk, Walrus, zkLogin, etc.) |
 | **@sui-infrastructure-agent** | Infrastructure (docs, security, monitoring) |
 
-### Level 3: Subagents (18+)
+### Level 3: Subagents (14)
 
-#### Development Subagents (5)
+#### Development Subagents (6)
 - `sui-architect-subagent` - Architecture and specs
 - `sui-developer-subagent` - Move smart contracts
 - `sui-frontend-subagent` - TypeScript/React frontend
 - `sui-tester-subagent` - Testing and QA
+- `sui-red-team-subagent` - Adversarial testing before deployment
 - `sui-deployer-subagent` - Multi-stage deployment
 
-#### Ecosystem Subagents (8)
+#### Ecosystem Subagents (6)
 - `sui-kiosk-subagent` - NFT marketplaces
 - `sui-walrus-subagent` - Decentralized storage
 - `sui-zklogin-subagent` - OAuth authentication
 - `sui-passkey-subagent` - WebAuthn login
 - `sui-deepbook-subagent` - DEX integration
-- `sui-suins-subagent` - Name service
-- `sui-nautilus-subagent` - Cross-chain bridge
-- `sui-seal-subagent` - Sealed auctions
+- `sui-move-ts-bridge-subagent` - Contract-frontend integration
 
-#### Infrastructure Subagents (3)
+#### Infrastructure Subagents (2)
 - `sui-docs-query-subagent` - Documentation queries
 - `sui-security-guard-subagent` - Security scanning
-- `sui-move-ts-bridge-subagent` - Contract-frontend integration
+
+SuiNS, Seal, Nautilus, Enoki and the indexer have no subagent of their own; they are skills (below).
+
+Claude Code nests subagents three layers deep, so a category agent calls its subagents directly and never goes through another category agent. The full hierarchy is in `docs/agents/README.md`.
 
 ## Skills Reference
 
-### Core Development Skills (7)
+### Development Lifecycle Skills (11)
 
 | Skill | Use When |
 |-------|----------|
 | **sui-full-stack** | Starting complete SUI projects (architecture → deployment) |
+| **sui-install** | Installing the Sui CLI (suiup), managing versions, client setup |
 | **sui-architect** | Planning architecture, generating specs |
 | **sui-developer** | Writing Move contracts, quality checks |
+| **sui-ts-sdk** | TypeScript SDK v3: PTBs, queries, sponsored transactions |
 | **sui-frontend** | Building TypeScript/React dApps |
-| **sui-deployer** | Deploying to devnet/testnet/mainnet |
-| **sui-tester** | Testing contracts and integration |
 | **sui-move-ts-bridge** | Connecting contracts to frontend |
+| **sui-tester** | Testing contracts and integration |
+| **sui-red-team** | Adversarial testing and exploit simulation before deployment |
+| **sui-deployer** | Deploying to devnet/testnet/mainnet |
+| **move-code-quality** | Move Book code quality checklist |
 
-### Ecosystem Integration Skills (8)
+### Ecosystem Integration Skills (10)
 
 | Skill | Integration |
 |-------|-------------|
 | **sui-kiosk** | NFT marketplace with transfer policies |
-| **sui-walrus** | Decentralized blob storage |
+| **sui-walrus** | Decentralized blob storage and Walrus Memory |
 | **sui-zklogin** | OAuth login (Google/Facebook) |
 | **sui-passkey** | WebAuthn passwordless auth |
-| **sui-deepbook** | Orderbook DEX |
+| **sui-deepbook** | Orderbook DEX, margin and predict |
 | **sui-suins** | SUI name service |
-| **sui-nautilus** | Cross-chain bridge |
-| **sui-seal** | Sealed-bid auctions |
+| **sui-nautilus** | TEE off-chain compute |
+| **sui-seal** | Threshold encryption, access control and encrypted messaging |
+| **sui-enoki** | zkLogin as a service and sponsored transactions |
+| **sui-indexer** | Custom data pipelines |
 
-### Infrastructure Skills (3)
+### Infrastructure and Utility Skills (6)
 
 | Skill | Purpose |
 |-------|---------|
 | **sui-docs-query** | Query SUI documentation and APIs |
 | **sui-security-guard** | Security scanning and secret detection |
 | **sui-tools-guide** | Navigate ecosystem tools |
+| **sui-wallet** | Agent and headless wallet operations through the MCP tools |
+| **sui-decompile** | Reverse-engineer on-chain contracts for analysis |
+| **sui-compat-matrix** | `@mysten/*` SDK version source of truth and bump procedure |
 
 ## Usage Examples
 
@@ -144,9 +155,10 @@ For specific tasks, invoke skills directly:
 3. Delegates to:
    - `sui-architect-subagent` → Generate spec
    - `sui-developer-subagent` → Write Move contracts
-   - Ecosystem agents → Integrate Kiosk, Walrus, zkLogin
+   - `sui-kiosk-subagent`, `sui-walrus-subagent`, `sui-zklogin-subagent` → Integrate Kiosk, Walrus, zkLogin
    - `sui-frontend-subagent` → Build React UI
    - `sui-tester-subagent` → Run tests
+   - `sui-red-team-subagent` → Attack the contracts; deployment waits for a report with no EXPLOITED findings
    - `sui-deployer-subagent` → Deploy to networks
 
 ### Example 2: Add Kiosk to Existing Project
@@ -209,12 +221,11 @@ Complete Implementation
 
 ### Cross-Category Coordination
 
-Agents can coordinate across categories:
+The supreme agent can split one request across categories. Each category agent calls its own subagents; it does not call another category agent.
 
 **Example: NFT Marketplace**
 ```
 sui-supreme
-  ├─ sui-core-agent (orchestrates)
   ├─ sui-development-agent
   │   ├─ sui-architect-subagent
   │   ├─ sui-developer-subagent
@@ -283,7 +294,7 @@ sui-dev-agents/
 ├── agents/
 │   ├── sui-supreme.md       # Supreme agent
 │   ├── sui-*-agent.md       # Category agents (4)
-│   └── sui-*-subagent.md    # Subagents (18+)
+│   └── sui-*-subagent.md    # Subagents (14)
 └── skills/
     ├── sui-full-stack/      # Full-stack workflow
     ├── sui-architect/       # Architecture planning
@@ -291,7 +302,7 @@ sui-dev-agents/
     ├── sui-frontend/        # Frontend development
     ├── sui-kiosk/           # Kiosk integration
     ├── sui-walrus/          # Walrus storage
-    └── ...                  # 18 total skills
+    └── ...                  # 27 total skills
 ```
 
 ## Getting Help
@@ -316,12 +327,12 @@ sui-dev-agents/
 
 ## Version
 
-**Current Version:** 1.0.0
+The current version is the `version` field of `.claude-plugin/plugin.json`; changes per release are in `CHANGELOG.md`.
 
 ## License
 
-[Your License Here]
+MIT. See `LICENSE`.
 
 ## Contributing
 
-[Contribution Guidelines]
+Issues and pull requests: https://github.com/first-mover-tw/sui-dev-agents

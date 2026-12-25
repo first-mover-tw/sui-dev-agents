@@ -126,4 +126,4 @@ mv .claude/sui-agent-state.json .claude/sui-agent-state.json.bak
 ## Reference
 
 - Agent definitions: `agents/*.md`, registered in `.claude-plugin/plugin.json`
-- Hierarchy and nesting limit: `agents/README.md`
+- Hierarchy and nesting limit: `docs/agents/README.md`

@@ -1,4 +1,4 @@
-<!-- Concept prose sourced from MystenLabs/skills@a9fa7c73 object-model/, re-checked against `transfer.move` / `dynamic_field.move` @ `mainnet-v1.85.2`. No SDK version pin — conceptual. -->
+<!-- Concept prose sourced from MystenLabs/skills@e0b80b8d object-model/, re-checked against `transfer.move` / `dynamic_field.move` @ `mainnet-v1.85.2`. No SDK version pin — conceptual. -->
 
 # Sui Object Model — Deep Reference
 

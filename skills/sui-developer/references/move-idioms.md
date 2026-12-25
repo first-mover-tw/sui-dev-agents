@@ -2,7 +2,7 @@
 
 Patterns AI agents routinely get wrong when writing Move on Sui. Source:
 [Move Book Code Quality Checklist](https://move-book.com/guides/code-quality-checklist) via
-`MystenLabs/skills@a9fa7c73` (also `modern-move-syntax/`, `composable-move-functions/`, `naming-conventions/`). The audit counterpart is the **move-code-quality** skill (same
+`MystenLabs/skills@e0b80b8d` (also `modern-move-syntax/`, `composable-move-functions/`, `naming-conventions/`). The audit counterpart is the **move-code-quality** skill (same
 checklist, review-time). Concept prose — no SDK version pins.
 
 Already covered in [sui-developer/SKILL.md](../SKILL.md), not repeated here: loop/option macros

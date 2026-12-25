@@ -26,8 +26,9 @@ sui-full-stack:
   → Phase 5: Call sui-tester
        - Run all tests
        - Auto-fix if failures (max 5 times)
+       - Call sui-red-team (report: docs/security/red-team-report.md)
        - Git commit
-  → Phase 6: Call sui-deployer
+  → Phase 6: Call sui-deployer (red-team report has no EXPLOITED findings)
        - Deploy to devnet (auto)
        - Git commit deployment
   → Phase 7: Generate docs
@@ -49,6 +50,7 @@ sui-full-stack:
   → Call sui-developer (modify contracts)
   → Call sui-frontend (add auth UI)
   → Call sui-tester (regression tests + new tests)
+  → Call sui-red-team (the contracts changed, so the old report no longer counts)
   → Call sui-deployer (upgrade deployment)
 ```
 
@@ -112,7 +114,7 @@ sui-full-stack:
   → Phase 2: sui-developer (staking contracts)
   → Phase 3: SKIP (user selected "No frontend")
   → Phase 4: SKIP
-  → Phase 5: sui-tester (Move tests only)
+  → Phase 5: sui-tester (Move tests only), then sui-red-team
   → Phase 6: sui-deployer
 
 ✅ Staking contracts deployed!
