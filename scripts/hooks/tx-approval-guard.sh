@@ -134,7 +134,10 @@ check_signing() {
   fi
   # What can change, between this check and the signature, the config or env used.
   # (The last cause found is the one named. $plain is lower case.)
-  plain=$(printf '%s\n' "$cmd" | join_continuations | shell_unquote)
+  if ! plain=$(printf '%s\n' "$cmd" | join_continuations | shell_unquote); then
+    check_unreadable
+    return 0
+  fi
   # (The word test first: searching a long command for the full form is slow.)
   if [[ $large -eq 0 ]] && grep -qE 'switch|new-env|remove-env' <<<"$plain" && sui_client_runs "$cmd" 'switch|new-env|remove-env'; then
     net_mark_unknown "the command also changes sui environments or the active address"
@@ -174,8 +177,13 @@ check_signing() {
   decide ask "${reason} For transfers, Move calls and publishing, the MCP wallet tools (sui_wallet_transfer, sui_wallet_call, sui_wallet_publish) dry-run first and wait for approval; with the CLI, add --dry-run to simulate. Approve only if running it directly is intended."
 }
 
+# A piece that may be a switch call, after plain_sui_bare ("@" marks a variable or a
+# string): `client` or `sui` with `switch` later, or a marked first word with `switch`
+# later. Broader than the detection regex: `$S client switch`, `sui $C switch`.
+SWITCH_PIECE='((^|[[:blank:]@])client|(^|[[:blank:]@/])sui)[[:blank:]@](.*[[:blank:]@])?switch([^[:alnum:]_-]|$)|^[[:blank:]]*@(.*[[:blank:]@])?switch([^[:alnum:]_-]|$)'
+
 # switch_absent <cmd>
-# True only when the whole command is readable and no piece of it is a switch call: the
+# True only when the whole command is readable and no piece of it may be a switch call: the
 # words came from different commands (`sui client envs; git switch dev`).
 switch_absent() {
   local joined bare pieces rc=0
@@ -184,7 +192,7 @@ switch_absent() {
   bare=$(plain_sui_bare "$joined" switch @) || return 1
   pieces=$(tr ';&|' '\n\n\n' <<<"$bare") || return 1
   [[ -n "$pieces" ]] || return 1
-  grep -qiE "$(sui_tx_regex switch)" <<<"$pieces" || rc=$?
+  grep -qiE "$SWITCH_PIECE" <<<"$pieces" || rc=$?
   [[ $rc -eq 1 ]]
 }
 
@@ -215,7 +223,7 @@ switch_targets() {
   pieces=$(tr ';&|' '\n\n\n' <<<"$bare") || return 1
   while IFS= read -r piece; do
     rc=0
-    grep -qiE "$(sui_tx_regex switch)" <<<"$piece" || rc=$?
+    grep -qiE "$SWITCH_PIECE" <<<"$piece" || rc=$?
     [[ $rc -ne 1 ]] || continue
     [[ $rc -eq 0 ]] || return 1
     found=1
