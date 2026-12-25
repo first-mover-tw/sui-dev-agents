@@ -91,10 +91,12 @@ one_line() {
 # `s\ui client publish`, `SUI client publish` (macOS file systems are
 # case-insensitive), `sui client pub$''lish`, `sui client {publish,}` and
 # `--gas-budget 1"0000000000"` read the way the shell will run them. Any other
-# `$` stays: `publish$X` must still end the word `publish`. Only used to
-# detect, never to exempt.
+# `$` stays: `publish$X` must still end the word `publish`. A closed `${...}`
+# without blanks gets a `)` after it, so that the word behind it is still seen
+# once the braces are gone: `${X:-}publish` runs publish, `$xpublish` does not.
+# Only used to detect, never to exempt.
 shell_unquote() {
-  sed -e "s/[$]\\([\"']\\)/\\1/g" | tr -d "\"'\\\\{}," | tr 'A-Z' 'a-z'
+  sed -e "s/[$]\\([\"']\\)/\\1/g" -e 's/\${[^{}[:space:]]*}/&)/g' | tr -d "\"'\\\\{}," | tr 'A-Z' 'a-z'
 }
 
 # join_continuations
@@ -123,13 +125,14 @@ join_continuations() {
 #   made of things this file can read exactly (see plain_sui_calls_have_flag).
 #   Everything else asks.
 
-# What can stand glued in front of a word and leave it a word of its own: blanks, the
-# end of a substitution, or a variable that may be empty (`$(:)client`, `${X}publish`,
-# read here as `$xpublish`; "%" is the mark for a variable in a reduced line).
-SUI_BEFORE_WORD='([[:space:])`]|[$%][a-z0-9_@*]*)'
-# What can follow the word "client" without a blank and still leave it `client`:
-# `client</dev/null`, `client>out`, `client$NOPE`.
-SUI_CLIENT_WORD='client([^[:alnum:]_-][^[:space:]]*)?'
+# What can stand in front of a word and leave it a word of its own: blanks, or the end
+# of an expansion that may be empty (`$(:)client`, `${X}publish`, `$!publish`). Not a
+# variable name: `$NOPEpublish` is one variable.
+SUI_BEFORE_WORD='([[:space:])`}]|\$[0-9@*#?!$-])'
+# What can follow the word "client" without a blank and still leave it `client`: an
+# operator or the start of an expansion (`client</dev/null`, `client>out`,
+# `client$NOPE`). Not `.`, `/`, `-` and the like: `client.ts` is a file.
+SUI_CLIENT_WORD='client([<>&|;()`$][^[:space:]]*)?'
 
 # sui_tx_regex <subcommand-alternation>
 sui_tx_regex() {
@@ -141,10 +144,20 @@ sui_tx_regex() {
 # The whole command is read as one line here, because a newline inside `$( )`,
 # backquotes or a quoted string does not end a command:
 # `sui client $(<newline>) publish` is one publish.
+# Only "searched and did not match" is a no. When a filter or grep fails it cannot
+# tell: it answers yes and sets SUI_CANNOT_TELL. Call it directly, not in $( ).
+SUI_CANNOT_TELL=""
 sui_client_runs() {
-  local flat
-  flat=$(printf '%s\n' "$1" | join_continuations | shell_unquote | tr '\n' ' ')
-  grep -qE "$(sui_tx_regex "$2")" <<<"$flat"
+  local flat rc=0
+  if flat=$(printf '%s\n' "$1" | join_continuations | shell_unquote | tr '\n' ' '); then
+    grep -qE "$(sui_tx_regex "$2")" <<<"$flat" || rc=$?
+    case $rc in
+      0) return 0 ;;
+      1) return 1 ;;
+    esac
+  fi
+  SUI_CANNOT_TELL=1
+  return 0
 }
 
 # sui_client_lines <shell-command> <subcommand-alternation> [--rest]
@@ -202,7 +215,7 @@ SUI_LITERAL_CALL="sui[[:blank:]]+client([[:blank:]]+--client\\.env[[:blank:]]+[A
 # line is not made only of things that can be read exactly. Several lines at once
 # work the same way: all of them have to pass. With "keep", a simple string without
 # blanks leaves its content after the mark (`s"ui"` is <mark> between s and ui) and a
-# variable leaves its name after "%".
+# variable leaves its name between two "%".
 # Strings are replaced in one pass, left to right: a quote that is inside another
 # string is left unpaired and the line refused. A second pass would pair up what the
 # first left over, and swallow whatever stands between.
@@ -212,7 +225,7 @@ plain_sui_bare() {
   local -a content=()
   local variables='s/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/'"${mark}"'/g'
   if [[ "${4:-}" == keep ]]; then
-    variables='s/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/%\1\2/g'
+    variables='s/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/%\1\2%/g'
     # (Only strings of safe characters: it cannot reach across a word.)
     content=(-e "s/\"([${SAFE_CHARS}]*)\"|'([${SAFE_CHARS}]*)'/${mark}\\1\\2/g")
   fi
@@ -318,7 +331,8 @@ sui_subcommands_literal() {
   # Is one of the rest a `sui client` call all the same, with or without the string marks?
   stripped=$(tr -d '@' <<<"$others") || return 1
   rc=0
-  grep -qiE "sui[^[:space:]]*[[:space:]]+(.*${SUI_BEFORE_WORD})?client([^[:alnum:]_-]|\$)" <<<"$others"$'\n'"$stripped" || rc=$?
+  # (In this view "%" closes a variable and "@" stands before the content of a string.)
+  grep -qiE "sui[^[:space:]]*[[:space:]]+(.*(${SUI_BEFORE_WORD}|%))?client([<>&|;()\`\$%@[:space:]]|\$)" <<<"$others"$'\n'"$stripped" || rc=$?
   [[ $rc -eq 1 ]]
 }
 
@@ -328,6 +342,7 @@ sui_subcommands_literal() {
 sui_tx_needs_decision() {
   local cmd=$1 subs=$2 flags=$3 lines line rest
   sui_client_runs "$cmd" "$subs" || return 1
+  [[ -z "$SUI_CANNOT_TELL" ]] || return 0
   if sui_too_large_to_read "$cmd" "$subs"; then
     return 0
   fi

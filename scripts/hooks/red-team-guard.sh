@@ -12,7 +12,8 @@ cmd=$(hook_input_field '.tool_input.command') || exit 1
 
 hook_require_awk || exit 1
 
-if sui_client_runs "$cmd" 'publish|upgrade'; then
+# (A reminder only: nothing to say when the command could not be read.)
+if sui_client_runs "$cmd" 'publish|upgrade' && [[ -z "$SUI_CANNOT_TELL" ]]; then
   emit_context PreToolUse "Deploy operation detected (sui client publish/upgrade). If this package has not been through adversarial testing yet, consider running the sui-red-team skill before deploying."
 fi
 

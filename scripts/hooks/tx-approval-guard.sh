@@ -45,6 +45,8 @@ set -euo pipefail
 #
 # This is a reminder, not a sandbox: it reads the command text, so a transaction hidden
 # behind a shell variable, an alias, a script file or an obfuscated program name is not seen.
+# A word produced by an expansion (`sui client ${X:-publish}`) is not seen either.
+# When a text tool fails, so that the command cannot be read, it is treated as unknown.
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
@@ -65,6 +67,17 @@ SUBAGENT_REFUSAL="Subagents do not sign transactions. Simulate with --dry-run, a
 # A command too large to parse, so it may sign. Nothing is looked up.
 check_oversized() {
   local reason="NETWORK UNKNOWN: the command is too large to read. Treat it as mainnet; it may sign a transaction with the CLI's active key."
+  if [[ -n "$agent" ]]; then
+    decide deny "${reason} ${SUBAGENT_REFUSAL}"
+  else
+    decide ask "${reason} Approve only if running it is intended."
+  fi
+}
+
+# A text tool failed, so what the command does cannot be told. No text tool is used
+# from here on, and nothing is looked up.
+check_unreadable() {
+  local reason="NETWORK UNKNOWN: the command could not be read (a text tool failed). Treat it as mainnet; it may sign a transaction with the CLI's active key."
   if [[ -n "$agent" ]]; then
     decide deny "${reason} ${SUBAGENT_REFUSAL}"
   else
@@ -149,7 +162,11 @@ if ((${#cmd} > SUI_MAX_COMMAND_BYTES)); then
 elif ! hook_require_awk; then
   exit 1
 elif sui_tx_needs_decision "$cmd" "$SUI_TX_SUBCOMMANDS" "$SUI_SIMULATION_FLAGS"; then
-  check_signing
+  if [[ -n "$SUI_CANNOT_TELL" ]]; then
+    check_unreadable
+  else
+    check_signing
+  fi
 fi
 
 case $DECISION in
