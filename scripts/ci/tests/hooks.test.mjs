@@ -1543,3 +1543,55 @@ test("tx-approval-guard sees a word glued behind a variable that a deleted chara
     assert.deepEqual(r.calls, [], c);
   }
 });
+
+test("switch --env: a literal alias on a non-mainnet chain passes, by chain id not by name", () => {
+  for (const env of ["testnet", "devnet", "local-fork"]) {
+    assertSilent(guard(`sui client switch --env ${env}`), env);
+    assertSilent(guard(`sui client switch --env ${env}`, { sub: true }), env);
+  }
+  assertSilent(guard("sui client switch --address 0x1"), "address only");
+});
+test("switch --env: mainnet, an unknown alias, or an unreadable target asks; a subagent is refused", () => {
+  for (const c of [
+    "sui client switch --env mainnet",
+    "sui client switch --env nosuch",
+    "sui client switch --env=testnet",
+    'sui client switch --env "$TARGET"',
+    "bash -c 'sui client switch --env testnet'",
+  ]) {
+    const main = guard(c);
+    assertAsk(main, c);
+    assert.match(main.reason, /Switches the CLI environment/, c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.match(sub.reason, /main conversation/, c);
+  }
+  // an alias called testnet that answers as mainnet
+  assertAsk(guard("sui client switch --env testnet", { sui: { chains: { testnet: "35834a8a" } } }), "lying alias");
+});
+test("switch --env: an alias is not trusted when the command can change what it means, or hides a second switch", () => {
+  const T = "sui client switch --env testnet";
+  for (const c of [
+    `sui client remove-env testnet; sui client new-env --alias testnet --rpc https://x; ${T}`,
+    `cp other.yaml ~/.sui/sui_config/client.yaml && ${T}`,
+    `HOME=/tmp/x ${T}`,
+    `SUI_CONFIG_DIR=/tmp/x ${T}`,
+    "sui client --client.config /tmp/x.yaml switch --env testnet",
+    `${T} && sui client switch --env mainnet`,
+    `${T}; sui client "sw"itch --env mainnet`,
+    `${T}\nsui $(\n) client $(\n) switch --env mainnet`,
+    `${T}; sui client switch "--env" mainnet`,
+    "sui client switch --env mainnet --env testnet",
+    Array(60).fill(T).join("\n"),
+  ]) {
+    assertAsk(guard(c), c);
+    assertDeny(guard(c, { sub: true }), c);
+  }
+  // the strictest decision wins: a simulation next to it does not exempt the switch
+  assertAsk(guard("sui client switch --env mainnet && sui client publish --dry-run"), "with a simulation");
+  for (const c of [
+    `cd contracts && ${T} > out.txt 2>&1`,
+    `${T} && sui client publish --dry-run`,
+    "sui client switch --address 0x1 && docker run --env A=1 img",
+  ]) assertSilent(guard(c), c);
+});
