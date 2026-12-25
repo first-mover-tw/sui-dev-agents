@@ -172,8 +172,9 @@ be unshared** — sharing is permanent — and it can only be shared in the tran
 created it (`ESharedNonNewObject`, `transfer.move`): there is no owned-to-shared
 conversion. A shared object also cannot later be stored as a dynamic field
 (`ESharedObjectOperationNotSupported`, `dynamic_field.move`). Per-transaction limits at
-P144: 2,048 input objects (`max_input_objects`), 1,000 cached dynamic-field objects
-(`object_runtime_max_num_cached_objects`).
+P147: 2,048 input objects (`max_input_objects`), 1,000 cached dynamic-field objects
+(`object_runtime_max_num_cached_objects`)
+(`crates/sui-protocol-config/src/lib.rs:2902,2975` @ `mainnet-v1.86.1`).
 
 **Access-mode → parallel rule (the key insight):** how a function *takes* a shared
 object decides whether transactions using it can run in parallel.
