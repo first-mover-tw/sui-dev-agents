@@ -542,15 +542,16 @@ Built-in MCP server (`mcp-server/`) provides 15 tools for on-chain data queries 
 | Tool | Description |
 |------|-------------|
 | `sui_wallet_status` | Active address, network and SUI balance |
-| `sui_wallet_transfer` | Dry-run a SUI transfer; returns a `pending_id` |
-| `sui_wallet_call` | Dry-run a Move function call; returns a `pending_id` |
-| `sui_wallet_publish` | Build a package and dry-run its publish; returns a `pending_id` |
-| `sui_wallet_execute` | Sign and submit the transaction behind a `pending_id`; takes `pending_id` and `confirm_network` |
+| `sui_wallet_transfer` | Dry-run a SUI transfer; returns a `pending_id` and a `summary` |
+| `sui_wallet_call` | Dry-run a Move function call; returns a `pending_id` and a `summary` |
+| `sui_wallet_publish` | Build a package and dry-run its publish; returns a `pending_id` and a `summary` |
+| `sui_wallet_execute` | Sign and submit the transaction behind a `pending_id`; takes `pending_id`, `confirm_network` and `confirm_summary` |
 
 **Security model:**
 
-- The dry-run tools (`sui_wallet_transfer`, `_call`, `_publish`) never sign. They return `status: "PENDING_APPROVAL"` with `pending_id`, `network`, `chain_id`, `signer`, the dry-run result and an `instruction`.
+- The dry-run tools (`sui_wallet_transfer`, `_call`, `_publish`) never sign. They return `status: "PENDING_APPROVAL"` with `pending_id`, `summary`, `network`, `chain_id`, `signer`, the dry-run result and an `instruction`.
 - `sui_wallet_execute` signs the stored transaction, byte for byte what was simulated, only if the node's chain id matches the server's `SUI_NETWORK` label and `confirm_network`, and only for the address that simulated it. A `pending_id` works once, expires after 10 minutes, and at most 20 wait at a time (in the server's memory).
+- `summary` is one line the server builds from the values the transaction was built from, for example `transfer 100000000 MIST to 0x… from 0x… on testnet`. `sui_wallet_execute` must repeat it exactly in `confirm_summary`; on any difference the server signs nothing, keeps the `pending_id` usable and does not say what the right line is. So what the approval shows is the server's own description of what gets signed.
 - `sui_wallet_execute` carries `requiresUserInteraction`, so Claude Code asks a person on every call, even when an allow rule covers the tool. Where nobody can answer, the call is refused.
 - `status: "EXECUTED"` means the submission returned, not that the transaction succeeded: check `result`, where an on-chain failure shows as `result.$kind: "FailedTransaction"`.
 - The `wallet-execute-guard` and `tx-approval-guard` hooks (below) cover the MCP path and direct `sui client` commands. They are reminders, not a sandbox.
@@ -572,7 +573,7 @@ Automatic verification hooks in `hooks/hooks.json`.
 | `gas-budget-guard` | `Bash` with `sui client publish` / `upgrade` and `--gas-budget` of 10 SUI or more | Ask for confirmation of a simulation with such a budget; for a command that signs, `tx-approval-guard` decides instead, and its question mentions the budget |
 | `red-team-guard` | `Bash` with `sui client publish` / `upgrade` | Remind Claude that the `sui-red-team` skill can be run first |
 | `tx-approval-guard` | `Bash` with a `sui client` command that signs or broadcasts (`publish`, `upgrade`, `call`, `ptb`, `transfer*`, `pay*`, `send-funds`, ...), a `sui client switch`, or a script file that signs | Ask in the main conversation; refuse signing in a subagent |
-| `wallet-execute-guard` | The `sui-dev-mcp` tools `sui_wallet_execute`, `_transfer`, `_call` and `_publish` | Ask before `sui_wallet_execute`, refuse it in a subagent; dry runs pass |
+| `wallet-execute-guard` | The `sui-dev-mcp` tools `sui_wallet_execute`, `_transfer`, `_call` and `_publish` | Ask before `sui_wallet_execute`, showing the summary the call repeats; refuse it in a subagent; dry runs pass |
 
 **`tx-approval-guard` in detail:**
 
@@ -583,7 +584,7 @@ Automatic verification hooks in `hooks/hooks.json`.
 - **Scripts.** A script the command runs (`bash x.sh`, `source x.sh`, `./x`) is read one level deep. One with a signing line is asked (refused in a subagent), and so is one that cannot be read (missing, or over 262144 bytes) whose name says deploy, publish, upgrade or mainnet.
 - **Size bounds.** A command over 131072 bytes, more than 50 lines or 200 `;&|` pieces that sign, or more than 20 script files, 8 seconds of reading them, or too many directory changes to follow, ends in a question (refused in a subagent) rather than going through unread.
 
-**`wallet-execute-guard` in detail:** the question shows `Network (declared):` (what the call put in `confirm_network`) and `Pending:` (the `pending_id`). The first line is `MAINNET:` for a declared mainnet, and `NETWORK UNKNOWN` when the server is not the plugin's bundled one or `confirm_network` is missing or unknown. The dry-run tools pass, except on an older or hand-configured server that still takes `execute` on them: then they are asked, with `NETWORK UNKNOWN` and an `Action:` line.
+**`wallet-execute-guard` in detail:** the question shows `Network (declared):` (what the call put in `confirm_network`), `Pending:` (the `pending_id`) and `Transaction (declared):` (the `confirm_summary`, cut with ` (cut)` after 700 characters; a summary from the bundled server is shorter). For the bundled server it adds that the server signs only if that line and the network match. The first line is `MAINNET:` for a declared mainnet, and `NETWORK UNKNOWN` when the server is not the plugin's bundled one or `confirm_network` is missing or unknown. A `CONTENTS UNKNOWN:` line follows (or comes first) when `confirm_summary` is missing, empty or not text. The dry-run tools pass, except on an older or hand-configured server that still takes `execute` on them: then they are asked, with `NETWORK UNKNOWN` and an `Action:` line.
 
 ### UserPromptSubmit Hook (1)
 
@@ -625,15 +626,16 @@ The hooks read text; they are not a sandbox. They stop the ordinary way of signi
 **Not seen by the Bash hook (runs with no question):**
 
 - A program name or subcommand that is not written out: held in a variable (`$CLI client publish` where the name gives no hint, `a="client publish"; sui $a`, `set -- client publish; sui "$@"`), built by brace expansion (`sui {client,publish}`), a glob, `${IFS}`, a command substitution inside a word (`pub$(:)lish`), an alias, `eval`, words split across adjacent quoted strings inside `bash -c '…'`, `xargs` fed from `echo`, or zsh-only expansions. (Separately, a gas budget passed as a variable is missed only by the budget check in `gas-budget-guard`; a publish that signs is still asked when the hook can read it.)
-- A `sui client switch` hidden the same way, in particular on a later line next to a plain, allowed one, or behind a keyword (`for …; do $S $C switch …`).
-- Scripts beyond the first level: what a script runs in turn, `make`, `npm run`, Python or Node programs. Also a path held in a variable (`$PWD/ship.sh`), a script fed to a shell on stdin, a directory created earlier in the same command, a launcher other than `sudo`, `env`, `time`, `nohup`, `exec`, `command`, `timeout`, `gtimeout`, `nice` and `xargs`, a redirection before the command (`2>/dev/null ./ship.sh`), a directly executed file whose `#!` names dash or ksh and has no shell suffix, an interpreter option whose value is not lower-case (`zsh -o PIPE_FAIL ship.sh`, `bash -O compat31 ship.sh`), `bash - ship.sh`, and a heredoc whose body is run by a shell named on a later line.
+- A `sui client switch` hidden the same way when the command spells no `sui client` call at all, behind a launcher (`sudo`, `nohup`, `time -p` or `env -i` before `$S $C switch`), or with the word itself broken by quotes or a backslash on another line (`sw""itch`).
+- Scripts beyond the first level: what a script runs in turn, `make`, `npm run`, Python or Node programs. Also a path held in a variable (`$PWD/ship.sh`), a script fed to a shell on stdin, a directory created earlier in the same command, a launcher other than `sudo`, `env`, `time`, `nohup`, `exec`, `command`, `timeout`, `gtimeout`, `nice` and `xargs`, a redirection before the command (`2>/dev/null ./ship.sh`), a directly executed file whose `#!` names dash or ksh and has no shell suffix, `bash - ship.sh`, and a heredoc whose body is run by a shell named on a later line.
+- A heredoc fed to a shell whose name is quoted (`"$SHELL" <<EOF`, `"bash" <<EOF`) is read as plain text: a missing deploy-named script in it is not judged by its name.
 - Without `--client.env`, the active env is read when the question is asked and used by `sui` later. Another terminal or session can switch it in between.
 
 **Asked or refused more than needed (the cost of broad detection):**
 
 - A subagent is refused any command that spells a signing call, even inside `grep`, a commit message or a heredoc. The same text asks in the main conversation, as does `sui client objects | grep transfer`.
 - `git switch` next to a `sui client` call, when a path or word is `sui` or `client` (`sui client envs; git -C ~/code/sui switch dev`).
-- A heredoc body (commit message, PR body, report) with a line naming a missing deploy-like script, when the opener line has a `#` or a shell word inside a quoted title (`gh pr create --title "Fix #12" …`).
+- In a command with an allowed `sui client switch`, anything else that contains the word `switch` and is not plainly readable (`echo "Switched to testnet"`, `git commit -m "switch env"`).
 - A Bash call whose hook input `jq` cannot parse is refused (retry with plain text); so is a wallet call.
 - Commands over the size bounds.
 
@@ -642,8 +644,9 @@ The hooks read text; they are not a sandbox. They stop the ordinary way of signi
 **MCP:**
 
 - The hook matches a server named `sui-dev-mcp` (bundled, or configured by hand under that name). This server registered under another name is covered only by `requiresUserInteraction`; another wallet server is not covered at all.
-- The question for `sui_wallet_execute` shows the `pending_id` and the network, not the transaction. Read the contents in the dry-run output that carries the same `pending_id`.
-- A recipient shorter than 64 hex digits is zero-padded by the SDK, and the `to` field echoes what was typed: check the new coin's owner in the `dry_run` effects.
+- The question for `sui_wallet_execute` shows the server's summary of the arguments, not the effects of the transaction. For a publish that is the path, the module count and a digest of the bytecode, not the code or its dependencies. For a call, a summary over 600 characters is cut, with a mark and a digest of the whole line: read the full arguments in the dry-run output.
+- A recipient, package or signer is shown as the full 64-digit address. A recipient typed one digit short is therefore visible as a padded address, but not refused: compare it with the one you meant. A call's arguments and type arguments are shown as they were typed.
+- An older or hand-configured server gets no such binding: the line is then only what the call declares, and the question does not vouch for it.
 - `EXECUTED` is not "succeeded" (see above).
 
 **A second layer:** permission rules in your settings ask independently of the hooks. They are also text matching, and this Bash rule asks for read-only `sui client` commands too:

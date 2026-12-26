@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.21.0] - 2026-12-26
 
 ### Changed
-- **Breaking: the MCP wallet tools no longer take `execute=true`.** `sui_wallet_transfer`, `sui_wallet_call` and `sui_wallet_publish` only dry-run and return a `pending_id`. The new `sui_wallet_execute` (`pending_id`, `confirm_network`) sends exactly the simulated transaction, once, within 10 minutes, and only when the node's chain id matches the server's network label and `confirm_network` and the signer has not changed. Claude Code asks a person on every call. The MCP server now has 15 tools.
+- **Breaking: the MCP wallet tools no longer take `execute=true`.** `sui_wallet_transfer`, `sui_wallet_call` and `sui_wallet_publish` only dry-run and return a `pending_id` and a one-line `summary` of the transaction. The new `sui_wallet_execute` (`pending_id`, `confirm_network`, `confirm_summary`) must repeat that summary exactly, or the server refuses to sign. It sends exactly the simulated transaction, once, within 10 minutes, and only when the node's chain id matches the server's network label and `confirm_network` and the signer has not changed. Claude Code asks a person on every call. A recipient or `package_id` that is not a hex address is refused at the dry run, Move Registry names (`@org/app`) included. The MCP server now has 15 tools.
 - **MCP signing in non-interactive runs is now refused**, because nobody can approve it. CLI signing there was already subject to the hook's question, which becomes a denial.
 - **Subagents never sign.** Every signing `sui client` command that the hook can read, and `sui_wallet_execute`, is refused in a subagent; it can dry-run and hand the commands back. The deployer subagent now prepares a deployment and every publish runs in the main conversation; the architect and deployer subagents no longer list a tool that subagents do not receive.
 
@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `tx-approval-guard` question names the network (env and chain id, as the node reports it) and the signer for plainly written commands, and says `NETWORK UNKNOWN` otherwise.
 - `sui client switch` passes only with literal `--address` or a non-mainnet `--env`; otherwise it asks, and a subagent is refused.
 - A script file that signs is asked about (refused in a subagent), one level deep.
-- `wallet-execute-guard`: a hook that asks before an MCP wallet tool signs and refuses it in a subagent. The plugin has 9 hooks.
+- `wallet-execute-guard`: a hook that asks before an MCP wallet tool signs and refuses it in a subagent. The question shows the transaction summary the call repeats, and says `CONTENTS UNKNOWN` when there is none. The plugin has 9 hooks.
 - `docs/GUIDE.md` lists what the signing guards do not see. They are reminders, not a sandbox.
 
 ## [2.20.5] - 2026-12-25
