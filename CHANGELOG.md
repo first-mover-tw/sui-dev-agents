@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.21.2] - 2026-12-26
 
 ### Fixed
-- **On mainnet nothing in the `sui_wallet_execute` dialog stood out as a warning.** Tried by hand on Claude Code 2.1.358: for this tool the dialog lists the call's arguments and does not show the reason the `wallet-execute-guard` hook returns, so the hook's `MAINNET:` first line never reached the person (for `sui client` commands the reason is shown). The summary line, which the dialog does show and the server binds to the transaction, now starts with `MAINNET (real funds): ` on mainnet. On other networks it is unchanged.
-- `docs/GUIDE.md` and `skills/sui-wallet/SKILL.md` said the question for `sui_wallet_execute` shows the hook's `Network (declared):`, `Pending:` and `Transaction (declared):` lines. They now say what is shown (the three arguments), and list as a limit that `NETWORK UNKNOWN`, `CONTENTS UNKNOWN` and `CONTENTS INCOMPLETE` do not appear in that dialog.
+- **On mainnet nothing in the `sui_wallet_execute` dialog stood out as a warning.** Tried by hand on Claude Code 2.1.358 with the bundled server: for this tool the dialog lists the call's arguments and does not show the reason the `wallet-execute-guard` hook returns, so the hook's `MAINNET:` first line never reached the person (for `sui client` commands the reason is shown). The summary line, which the dialog does show and the server binds to the transaction, now starts with `MAINNET (real funds): ` on mainnet. On other networks it is unchanged.
+- `docs/GUIDE.md` said the question for `sui_wallet_execute` shows the hook's `Network (declared):`, `Pending:` and `Transaction (declared):` lines, and `skills/sui-wallet/SKILL.md` that the hook shows the declared network, the `pending_id` and the summary. Both now say what is shown (the call's three arguments), and the guide lists as a limit that the hook's first lines (`NETWORK UNKNOWN`, `CONTENTS UNKNOWN`, `CONTENTS INCOMPLETE`) are not to be counted on in that dialog.
 
 ## [2.21.1] - 2026-12-26
 
