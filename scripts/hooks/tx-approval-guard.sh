@@ -51,6 +51,9 @@ set -euo pipefail
 #
 # A script file the command runs (`bash x.sh`, `source x.sh`, `./x`) is read line by
 # line by the same rules; one that signs gets the question too (a subagent is refused).
+# So does one that signs nothing and runs `sui client switch`, `new-env` or `remove-env`
+# (anything but their --help): where it switches to is not read, and a line that only
+# prints such a command counts, as a printed publish does.
 # One that cannot be read (missing, over 262144 bytes) does when its name says deploy,
 # publish, upgrade or mainnet. Only one level is read: what a script runs in turn,
 # `make`, `npm run` and Python or Node programs are not seen, nor is a path held in a
@@ -350,20 +353,26 @@ check_switch() {
   done <<<"$targets"
 }
 
-# decide_script <signs|unread|many> <path>
-# The decision for a script file that signs, or that could not be read and is named
-# like one that does, or for more of them than are read. The network is looked up only to be shown.
+# decide_script <signs|switches|unread|many> <path>
+# The decision for a script file that signs, or that changes the CLI's environment, or that
+# could not be read and is named like one that signs, or for more of them than are read. The
+# network is looked up only to be shown.
 decide_script() {
-  local shown what plain reason=""
+  local shown what plain reason="" refusal=$SUBAGENT_REFUSAL shows="the script signs on"
   shown=$(printf '%s' "$2" | one_line) || shown="(path not shown)"
   case $1 in
     signs) what="This command runs a script with a sui client command that signs and submits a transaction with the CLI's active key." ;;
+    switches)
+      what="This command runs a script with a sui client command that changes the CLI's environment or active address (switch, new-env or remove-env). Where it points afterwards was not read: treat it as mainnet. The change persists for every terminal and session, and later sui client commands sign there."
+      refusal="Subagents do not run scripts that change the CLI's environment or address. Report the exact command back so the main conversation can run it with the user's approval."
+      shows="the script leaves active"
+      ;;
     many) what="This command runs more script files than can be read in time, or changes directory too often to follow, so not all were read: one may sign with the CLI's active key." ;;
     *) what="This command runs a script whose contents could not be read, and its name says it deploys: it may sign with the CLI's active key." ;;
   esac
-  what+=" The script can change the network itself."
+  [[ $1 == switches ]] || what+=" The script can change the network itself."
   if [[ -n "$agent" ]]; then
-    decide deny "Script: ${shown}"$'\n'"${what} ${SUBAGENT_REFUSAL}"
+    decide deny "Script: ${shown}"$'\n'"${what} ${refusal}"
     return 0
   fi
 
@@ -376,7 +385,7 @@ decide_script() {
     net_mark_unknown "the command also changes sui environments or the active address"
   fi
   mark_config_redirects "$plain"
-  describe_network "the active env is mainnet: sui client commands sign real transactions with real funds." "the script signs on"
+  describe_network "the active env is mainnet: sui client commands sign real transactions with real funds." "$shows"
   reason="${NET_TEXT}Script: ${shown}"$'\n'"${what}"
   decide ask "${reason} The network above is the active env now. Approve only if running it is intended."
 }
@@ -385,6 +394,11 @@ decide_script() {
 # are not read: a hook that runs past its timeout lets the command run.
 MAX_SCRIPTS=20
 MAX_SCRIPT_SECS=8
+
+# The `sui client` subcommands that change which env or address later commands use, and
+# the only flags with which one of them changes nothing.
+SUI_ENV_SUBCOMMANDS='switch|new-env|remove-env'
+SUI_ENV_HARMLESS_FLAGS='--help|-h'
 
 # Script files the command runs.
 check_script() {
@@ -430,7 +444,23 @@ check_script() {
         decide_script signs "$path"
         return 0
         ;;
-      1) ;;
+      1)
+        # It signs nothing. Read once more, by the same rules, for a change of environment.
+        rc=0
+        script_signs "$path" "$SUI_ENV_SUBCOMMANDS" "$SUI_ENV_HARMLESS_FLAGS" "$ran" </dev/null || rc=$?
+        case $rc in
+          0)
+            decide_script switches "$path"
+            return 0
+            ;;
+          1) ;;
+          # (Readable a moment ago: whatever happened in between, it cannot be told.)
+          *)
+            check_unreadable
+            return 0
+            ;;
+        esac
+        ;;
       2)
         if [[ "$path" =~ $deploys ]]; then
           decide_script unread "$path"

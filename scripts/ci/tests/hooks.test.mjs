@@ -1915,14 +1915,59 @@ test("a script that does not sign, or is only named, passes", () => {
     // read as one line, "sui client" and "publish" would meet across the two commands
     "report.sh": "sui client gas\necho publish\n",
     "dry.sh": "#!/bin/bash\nsui client publish --dry-run\n",
-    "hint.sh": "#!/bin/bash\necho 'Switch first: sui client switch --env testnet'\n",
     "build.sh": "#!/bin/bash\nsui move build\n",
+    // nothing that changes where the CLI points
+    "envs.sh": "#!/bin/bash\nsui client envs\nsui client active-env\n",
+    "git.sh": "#!/bin/bash\ngit switch main\n",
+    "words.sh": "sui client gas\necho switch\n",
+    "help.sh": "#!/bin/bash\nsui client switch --help\nsui client new-env -h\n",
   });
-  for (const c of ["cat ship.sh", "git add ship.sh", "chmod +x ship.sh", "ls ship.sh", "./report.sh", "./dry.sh", "./hint.sh", "./build.sh", "./missing.sh", "/usr/bin/env true",
+  for (const c of ["cat ship.sh", "git add ship.sh", "chmod +x ship.sh", "ls ship.sh", "./report.sh", "./dry.sh", "./build.sh",
+    "./envs.sh", "./git.sh", "bash words.sh", "./help.sh", "cat to-mainnet.sh", "./missing.sh", "/usr/bin/env true",
     "find . -name ship.sh", "ls . ship.sh", "cat ship.sh > ./copy.sh", "echo hi # && ./ship.sh", "git commit -m 'run; ./ship.sh'"]) {
     const r = guard(c, { cwd, sub: true });
     assertSilent(r, c);
     assert.deepEqual(r.calls, [], c);
+  }
+});
+test("a script that changes the CLI environment asks in the main conversation and is refused in a subagent", () => {
+  // It signs nothing, and every sui client command after it signs where it points.
+  const cwd = scriptDir({
+    "to-mainnet.sh": "#!/bin/bash\nsui client switch --env mainnet\n",
+    "address.sh": "#!/bin/bash\necho start\nsui client switch --address 0x1\n",
+    "new.sh": "#!/bin/bash\nsui client new-env --alias x --rpc https://example.invalid\n",
+    "gone.sh": "#!/bin/bash\nsui client remove-env --alias testnet\n",
+    "quoted.sh": '#!/bin/bash\nsui client "switch" --env mainnet\n',
+    "helped.sh": "#!/bin/bash\nsui client switch --help; sui client switch --env mainnet\n",
+    // The target is not read, so one that says testnet is asked about too,
+    "to-testnet.sh": "#!/bin/bash\nsui client switch --env testnet\n",
+    // and so is one that only prints the command: the string may as well be handed to a shell.
+    "hint.sh": "#!/bin/bash\necho 'Switch first: sui client switch --env testnet'\n",
+  });
+  for (const name of fs.readdirSync(cwd)) {
+    for (const c of [`./${name}`, `bash ${name}`, `echo hi && source ${name}`]) {
+      const main = guard(c, { cwd });
+      assertAsk(main, c);
+      assert.match(main.reason, new RegExp(`Script: .*${name.replace(".", "\\.")}`), c);
+      assert.match(main.reason, /changes the CLI's environment or active address/, c);
+      assert.match(main.reason, /persists for every terminal and session/, c);
+      assert.doesNotMatch(main.reason, /signs and submits/, c);
+      assert.match(main.reason, /Network: testnet/, c);
+      const sub = guard(c, { cwd, sub: true });
+      assertDeny(sub, c);
+      assert.match(sub.reason, /changes the CLI's environment or active address/, c);
+      assert.match(sub.reason, /main conversation/, c);
+      assert.doesNotMatch(sub.reason, /--dry-run/, c);
+      assert.deepEqual(sub.calls, [], c);
+    }
+  }
+});
+test("a script that signs and changes the environment is reported as one that signs", () => {
+  const cwd = scriptDir({ "both.sh": "#!/bin/bash\nsui client switch --env mainnet\nsui client publish --gas-budget 2000000000\n" });
+  for (const sub of [false, true]) {
+    const r = guard("./both.sh", { cwd, sub });
+    (sub ? assertDeny : assertAsk)(r, `sub=${sub}`);
+    assert.match(r.reason, /signs and submits/);
   }
 });
 test("an unreadable script is judged by its name", () => {
@@ -1982,8 +2027,9 @@ test("a script next to other sui commands: one decision, the strictest", () => {
 test("a text tool that fails while a script is looked at does not let it run", () => {
   const second = "sui client publish --dry-run; sui client call --package 0x1";
   const dashes = "sui client publish -- --dry-run";
-  const cwd = scriptDir({ "ship.sh": SIGNS, "second.sh": `#!/bin/bash\n${second}\n`, "dashes.sh": `#!/bin/bash\n${dashes}\n` });
-  for (const [command, tool] of ["./ship.sh", "./second.sh", "./dashes.sh", second, dashes]
+  const cwd = scriptDir({ "ship.sh": SIGNS, "second.sh": `#!/bin/bash\n${second}\n`, "dashes.sh": `#!/bin/bash\n${dashes}\n`,
+    "moves.sh": "#!/bin/bash\nsui client switch --env mainnet\n" });
+  for (const [command, tool] of ["./ship.sh", "./second.sh", "./dashes.sh", "./moves.sh", second, dashes]
     .flatMap((c) => ["awk", "sed", "tr", "grep", ...(c.startsWith("./") ? ["wc"] : [])].map((t) => [c, t]))) {
     const stubTools = [...TOOLS, "sleep", "wc"].filter((t) => t !== tool);
     // fails on the FAIL_AT-th call only, and counts the calls
@@ -1996,7 +2042,8 @@ test("a text tool that fails while a script is looked at does not let it run", (
       return run("tx-approval-guard.sh", sub ? asSubagent(input) : input,
         { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null", COUNT: count, FAIL_AT: String(failAt) } });
     };
-    for (const sub of [false, true]) {
+    // (The second read of a script ends in the same refusal for both callers: one is enough.)
+    for (const sub of command === "./moves.sh" ? [true] : [false, true]) {
       (sub ? assertDeny : assertAsk)(at(sub, 0), `${command} ${tool}: healthy`);
       const calls = fs.readFileSync(count, "utf8").trim().split("\n").length;
       for (let n = 1; n <= calls; n++) (sub ? assertDeny : assertAsk)(at(sub, n), `${command} ${tool} call ${n}/${calls} sub=${sub}`);
