@@ -12,6 +12,7 @@ set -euo pipefail
 # plugin's bundled server is known to enforce. When that cannot be vouched for, the first line
 # says NETWORK UNKNOWN. The same goes for what is signed (confirm_summary): the bundled server
 # refuses a summary that is not the one it made, and a call without one says CONTENTS UNKNOWN.
+# One that the server had to cut says CONTENTS INCOMPLETE.
 #
 # Past the tool name, a failure never passes: a field that cannot be read counts against the
 # call, and an unreadable agent_id is refused like a subagent's.
@@ -119,6 +120,10 @@ if [[ "$tool" == sui_wallet_execute ]]; then
   [[ "$contents" == unreadable ]] || summary=$(shown_summary)
   # one_line hides a failing head: a summary that was given and came out empty was not read.
   [[ "$contents" != given || "$summary" != "(none)" ]] || summary="(not shown)"
+  cut_mark=' \.\.\.\(cut [0-9]+ more\) sha256='
+  if [[ "$contents" == given && "$summary" =~ $cut_mark ]]; then
+    banner+="${banner:+$'\n'}CONTENTS INCOMPLETE: the arguments of this transaction were too long to show in full. Read them in the dry-run result before approving."
+  fi
 fi
 
 reason="${banner:+$banner$'\n'}An MCP wallet tool signs and submits a transaction with the CLI's active key."$'\n'

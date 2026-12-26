@@ -2273,6 +2273,21 @@ test("wallet-execute-guard: a call that does not say what it signs is marked", (
     }
   }
 });
+test("wallet-execute-guard: a summary the server had to cut is marked incomplete", () => {
+  const cut = `call 0x2::m::f gas_budget=1 from 0x1 on testnet type_args=[] args=["xx ...(cut 1234 more) sha256=0123456789abcdef`;
+  for (const [network, source, line] of [["testnet", "plugin", 0], ["mainnet", "plugin", 1], ["testnet", "user", 1]]) {
+    const label = `${network} ${source}`;
+    const input = EXEC({ confirm_network: network, confirm_summary: cut }, source);
+    const r = wallet(input);
+    assertAsk(r, label);
+    assert.equal(startingWith(r.reason, "CONTENTS INCOMPLETE:").length, 1, label);
+    assert.equal(r.reason.split("\n").findIndex((l) => l.startsWith("CONTENTS INCOMPLETE:")), line, label);
+    assert.deepEqual(startingWith(r.reason, "Transaction (declared): "), [`Transaction (declared): ${cut}`], label);
+    assert.equal(VOUCHED.test(r.reason), source === "plugin", label);
+    assertDeny(wallet(input, { sub: true }), label);
+  }
+  assert.doesNotMatch(wallet(EXEC({ confirm_network: "testnet" })).reason, /CONTENTS INCOMPLETE/);
+});
 test("wallet-execute-guard: a summary over the limit is shown cut, and says so", () => {
   const label = "Transaction (declared): ";
   const shown = (n) => startingWith(wallet(EXEC({ confirm_network: "testnet", confirm_summary: "z".repeat(n) })).reason, label);

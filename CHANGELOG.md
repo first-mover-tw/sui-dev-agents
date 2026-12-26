@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `tx-approval-guard` question names the network (env and chain id, as the node reports it) and the signer for plainly written commands, and says `NETWORK UNKNOWN` otherwise.
 - `sui client switch` passes only with literal `--address` or a non-mainnet `--env`; otherwise it asks, and a subagent is refused.
 - A script file that signs is asked about (refused in a subagent), one level deep.
-- `wallet-execute-guard`: a hook that asks before an MCP wallet tool signs and refuses it in a subagent. The question shows the transaction summary the call repeats, and says `CONTENTS UNKNOWN` when there is none. The plugin has 9 hooks.
+- `wallet-execute-guard`: a hook that asks before an MCP wallet tool signs and refuses it in a subagent. The question shows the transaction summary the call repeats, and says `CONTENTS UNKNOWN` when there is none and `CONTENTS INCOMPLETE` when the server had to cut it. The plugin has 9 hooks.
 - `docs/GUIDE.md` lists what the signing guards do not see. They are reminders, not a sandbox.
 
 ## [2.20.5] - 2026-12-25

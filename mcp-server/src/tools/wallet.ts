@@ -75,7 +75,7 @@ const ACTIONS: Record<PendingTx["kind"], string> = {
 export type TxFacts =
   | { kind: "transfer"; amountMist: bigint; recipient: string }
   | { kind: "call"; package: string; module: string; function: string; type_args: string[]; args: string[]; gas_budget: number }
-  | { kind: "publish"; package_path: string; modules: string[]; gas_budget: number };
+  | { kind: "publish"; package_path: string; modules: string[]; dependencies: string[]; gas_budget: number };
 
 const SUMMARY_MAX = 600;
 const SUMMARY_KEPT = 540;
@@ -86,28 +86,52 @@ const sha256Start = (...parts: (string | Uint8Array)[]) => {
   return hash.digest("hex").slice(0, 16);
 };
 
-function describeFacts(facts: TxFacts): string {
-  const J = JSON.stringify;
-  switch (facts.kind) {
-    case "transfer":
-      return `transfer ${facts.amountMist} MIST to ${facts.recipient}`;
-    case "call":
-      return `call ${facts.package}::${facts.module}::${facts.function} type_args=${J(facts.type_args)} args=${J(facts.args)} gas_budget=${facts.gas_budget}`;
-    case "publish":
-      // Hashed: the compiled bytes of every module (base64 decoded), joined in the order the
-      // build printed them, with nothing in between. Dependencies are not part of it.
-      return `publish ${J(facts.package_path)} modules=${facts.modules.length} sha256=${sha256Start(...facts.modules.map((m) => fromBase64(m)))} gas_budget=${facts.gas_budget}`;
-  }
+/**
+ * What a publish puts on chain, as a digest. Hashed, in this order: the number of modules, then
+ * for each module in build order its length and its compiled bytes (base64 decoded), then each
+ * dependency id in build order as the 66 ASCII characters of its 0x + 64 hex form. Numbers are
+ * 4 bytes, big endian. The count and lengths say where the modules end and the ids begin.
+ */
+function publishDigest(modules: string[], dependencies: string[]): string {
+  const u32 = (n: number) => {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32BE(n);
+    return bytes;
+  };
+  const code = modules.map((m) => fromBase64(m));
+  return sha256Start(u32(code.length), ...code.flatMap((bytes) => [u32(bytes.length), bytes]), ...dependencies);
 }
+
+const printable = (text: string) =>
+  text.replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 
 /**
  * The line a person approves and sui_wallet_execute has to repeat. Always one line of printable
  * ASCII: other characters become \u{hex}, and a long line is cut and ends with a digest of all
- * of it, so two transactions that differ behind the cut do not get the same line.
+ * of it, so two transactions that differ behind the cut do not get the same line. Text of any
+ * length comes last, so that the cut never takes the target, the signer or the network.
  */
 export function transactionSummary(facts: TxFacts, signer: string, network: SuiNetwork): string {
-  const line = `${describeFacts(facts)} from ${signer} on ${network}`
-    .replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+  const J = JSON.stringify;
+  const where = `from ${signer} on ${network}`;
+  let fixed: string;
+  let variable = "";
+  switch (facts.kind) {
+    case "transfer":
+      fixed = `transfer ${facts.amountMist} MIST to ${facts.recipient} ${where}`;
+      break;
+    case "call":
+      fixed = `call ${facts.package}::${facts.module}::${facts.function} gas_budget=${facts.gas_budget} ${where}`;
+      variable = ` type_args=${J(facts.type_args)} args=${J(facts.args)}`;
+      break;
+    case "publish":
+      fixed = `publish modules=${facts.modules.length} deps=${facts.dependencies.length} sha256=${publishDigest(facts.modules, facts.dependencies)} gas_budget=${facts.gas_budget} ${where}`;
+      variable = ` path=${J(facts.package_path)}`;
+      break;
+  }
+  fixed = printable(fixed);
+  if (fixed.length > SUMMARY_KEPT) throw new Error("the module or function name is too long to show in full for approval");
+  const line = fixed + printable(variable);
   if (line.length <= SUMMARY_MAX) return line;
   return `${line.slice(0, SUMMARY_KEPT)} ...(cut ${line.length - SUMMARY_KEPT} more) sha256=${sha256Start(line)}`;
 }
@@ -311,16 +335,21 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         return { content: [{ type: "text" as const, text: `Build failed: ${e.stderr || e.message}` }], isError: true };
       }
 
+      const { modules } = buildOutput;
+      const dependencies: string[] = [];
+      for (const id of buildOutput.dependencies) {
+        const dependency = toAddress(id);
+        if (!dependency) return errorResult("Error: the build output holds a dependency that is not a package address");
+        dependencies.push(dependency);
+      }
+
       const tx = new Transaction();
       tx.setGasBudget(gas_budget);
-      const [upgradeCap] = tx.publish({
-        modules: buildOutput.modules,
-        dependencies: buildOutput.dependencies,
-      });
+      const [upgradeCap] = tx.publish({ modules, dependencies });
       tx.transferObjects([upgradeCap], address);
 
-      return prepare({ kind: "publish", package_path, modules: buildOutput.modules, gas_budget }, tx, address, chain, {
-        package_path, gas_budget, modules_count: buildOutput.modules.length,
+      return prepare({ kind: "publish", package_path, modules, dependencies, gas_budget }, tx, address, chain, {
+        package_path, gas_budget, modules_count: modules.length, dependencies,
       });
     }
   );
