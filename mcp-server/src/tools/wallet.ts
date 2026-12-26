@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Transaction } from "@mysten/sui/transactions";
+import { fromBase64, isValidSuiAddress, normalizeSuiAddress } from "@mysten/sui/utils";
 import { getSuiClient, getNetwork, getActiveAddress, getActiveKeypair, safeStringify } from "../client.js";
 import type { SuiNetwork } from "../client.js";
 import { classifyChain } from "../network-guard.js";
@@ -70,6 +71,53 @@ const ACTIONS: Record<PendingTx["kind"], string> = {
   publish: "PUBLISH_PACKAGE",
 };
 
+/** What a dry run was asked for, in the values the transaction was built from. */
+export type TxFacts =
+  | { kind: "transfer"; amountMist: bigint; recipient: string }
+  | { kind: "call"; package: string; module: string; function: string; type_args: string[]; args: string[]; gas_budget: number }
+  | { kind: "publish"; package_path: string; modules: string[]; gas_budget: number };
+
+const SUMMARY_MAX = 600;
+const SUMMARY_KEPT = 540;
+
+const sha256Start = (...parts: (string | Uint8Array)[]) => {
+  const hash = createHash("sha256");
+  for (const part of parts) hash.update(part);
+  return hash.digest("hex").slice(0, 16);
+};
+
+function describeFacts(facts: TxFacts): string {
+  const J = JSON.stringify;
+  switch (facts.kind) {
+    case "transfer":
+      return `transfer ${facts.amountMist} MIST to ${facts.recipient}`;
+    case "call":
+      return `call ${facts.package}::${facts.module}::${facts.function} type_args=${J(facts.type_args)} args=${J(facts.args)} gas_budget=${facts.gas_budget}`;
+    case "publish":
+      // Hashed: the compiled bytes of every module (base64 decoded), joined in the order the
+      // build printed them, with nothing in between. Dependencies are not part of it.
+      return `publish ${J(facts.package_path)} modules=${facts.modules.length} sha256=${sha256Start(...facts.modules.map((m) => fromBase64(m)))} gas_budget=${facts.gas_budget}`;
+  }
+}
+
+/**
+ * The line a person approves and sui_wallet_execute has to repeat. Always one line of printable
+ * ASCII: other characters become \u{hex}, and a long line is cut and ends with a digest of all
+ * of it, so two transactions that differ behind the cut do not get the same line.
+ */
+export function transactionSummary(facts: TxFacts, signer: string, network: SuiNetwork): string {
+  const line = `${describeFacts(facts)} from ${signer} on ${network}`
+    .replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+  if (line.length <= SUMMARY_MAX) return line;
+  return `${line.slice(0, SUMMARY_KEPT)} ...(cut ${line.length - SUMMARY_KEPT} more) sha256=${sha256Start(line)}`;
+}
+
+/** The 0x + 64 hex digits form, or null when value is not an address: normalizeSuiAddress pads anything, "" included. */
+function toAddress(value: string): string | null {
+  const address = normalizeSuiAddress(value);
+  return /^(0x)?$/i.test(value) || !isValidSuiAddress(address) ? null : address;
+}
+
 type VerifiedChain = Extract<ChainCheck, { ok: true }>;
 
 function errorResult(text: string) {
@@ -97,20 +145,24 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
 
   /** Simulates tx, keeps its exact bytes for sui_wallet_execute, and describes both. */
   async function prepare(
-    kind: PendingTx["kind"], tx: Transaction, signer: string, chain: VerifiedChain, details: Record<string, unknown>
+    facts: TxFacts, tx: Transaction, signer: string, chain: VerifiedChain, details: Record<string, unknown>
   ) {
+    const signerAddress = toAddress(signer);
+    if (!signerAddress) return errorResult("Error: the active address is not a Sui address");
+    const { kind } = facts;
     try {
+      const summary = transactionSummary(facts, signerAddress, chain.network);
       const { txBytes, dryRun } = await deps.dryRun(tx, signer);
-      const { id } = store.add({ kind, network: chain.network, signer, txBytes, createdAt: deps.now() }, deps.randomHex());
+      const { id } = store.add({ kind, network: chain.network, signer, txBytes, summary, createdAt: deps.now() }, deps.randomHex());
       return {
         content: [{
           type: "text" as const,
           text: safeStringify({
-            action: ACTIONS[kind], status: "PENDING_APPROVAL", pending_id: id,
+            action: ACTIONS[kind], status: "PENDING_APPROVAL", pending_id: id, summary,
             network: chain.network, chain_id: chain.chainId, signer,
             ...details,
             dry_run: dryRun,
-            instruction: `To send this exact transaction, call sui_wallet_execute with pending_id="${id}" and confirm_network="${chain.network}". It expires in 10 minutes.`,
+            instruction: `To send this exact transaction, call sui_wallet_execute with pending_id="${id}", confirm_network="${chain.network}" and confirm_summary set to the summary field of this result, copied exactly. It expires in 10 minutes.`,
           }),
         }],
       };
@@ -173,13 +225,16 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       const chain = await verifyNetwork();
       if (!chain.ok) return errorResult(chain.error);
 
-      const amountMist = Math.floor(amount * 1e9);
+      const to = toAddress(recipient);
+      if (!to) return errorResult("Error: recipient is not a Sui address");
+
+      const amountMist = BigInt(Math.floor(amount * 1e9));
       const tx = new Transaction();
       const [coin] = tx.splitCoins(tx.gas, [amountMist]);
-      tx.transferObjects([coin], recipient);
+      tx.transferObjects([coin], to);
 
-      return prepare("transfer", tx, address, chain, {
-        from: address, to: recipient, amount: `${amount} SUI (${amountMist} MIST)`,
+      return prepare({ kind: "transfer", amountMist, recipient: to }, tx, address, chain, {
+        from: address, to, amount: `${amount} SUI (${amountMist} MIST)`,
       });
     }
   );
@@ -203,7 +258,10 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       const chain = await verifyNetwork();
       if (!chain.ok) return errorResult(chain.error);
 
-      const target = `${package_id}::${module}::${function_name}` as `${string}::${string}::${string}`;
+      const packageAddress = toAddress(package_id);
+      if (!packageAddress) return errorResult("Error: package_id is not a package address");
+
+      const target = `${packageAddress}::${module}::${function_name}` as `${string}::${string}::${string}`;
       const tx = new Transaction();
       tx.setGasBudget(gas_budget);
       tx.moveCall({
@@ -212,7 +270,10 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         arguments: args.map((a) => a.startsWith("0x") ? tx.object(a) : tx.pure.string(a)),
       });
 
-      return prepare("call", tx, address, chain, { target, type_args, args, gas_budget });
+      return prepare(
+        { kind: "call", package: packageAddress, module, function: function_name, type_args, args, gas_budget },
+        tx, address, chain, { target, type_args, args, gas_budget }
+      );
     }
   );
 
@@ -254,7 +315,7 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       });
       tx.transferObjects([upgradeCap], address);
 
-      return prepare("publish", tx, address, chain, {
+      return prepare({ kind: "publish", package_path, modules: buildOutput.modules, gas_budget }, tx, address, chain, {
         package_path, gas_budget, modules_count: buildOutput.modules.length,
       });
     }
@@ -265,17 +326,21 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
     {
       description:
         "Sign and submit, with the active wallet, the exact transaction an earlier wallet dry run simulated. " +
+        "The call repeats the summary of that dry run, so that the person approving it sees what is signed. " +
         "A person has to approve every call.",
       inputSchema: {
         pending_id: z.string().describe("pending_id from the dry run of the transaction to send"),
         confirm_network: z.enum(["mainnet", "testnet", "devnet", "localnet"]).describe(
           "Network the transaction goes to; must be the one this server is connected to"
         ),
+        confirm_summary: z.string().describe(
+          "The summary field of the dry-run result, copied exactly. The server refuses to sign if it differs from the transaction behind pending_id"
+        ),
       },
       // Claude Code always asks a person before a tool that carries this.
       _meta: { "anthropic/requiresUserInteraction": true },
     },
-    async ({ pending_id, confirm_network }) => {
+    async ({ pending_id, confirm_network, confirm_summary }) => {
       const chain = await verifyNetwork();
       if (!chain.ok) return errorResult(chain.error);
       if (confirm_network !== chain.network) {
@@ -284,7 +349,18 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         );
       }
 
-      const pending = store.take(pending_id, deps.now());
+      // Compared before the entry is taken, so a wrong summary does not use it up. No await in between.
+      const now = deps.now();
+      const waiting = store.peek(pending_id, now);
+      if ("error" in waiting) return errorResult(waiting.error);
+      if (confirm_summary !== waiting.summary) {
+        // The stored summary stays out of the error, or a wrong guess would be answered with the right line.
+        return errorResult(
+          "confirm_summary does not match the transaction this pending_id stands for. Nothing was signed. " +
+          "Copy the summary field of the dry-run result exactly."
+        );
+      }
+      const pending = store.take(pending_id, now);
       if ("error" in pending) return errorResult(pending.error);
       if (pending.network !== chain.network) {
         return errorResult(`This transaction was simulated on ${pending.network}, not ${chain.network}. Nothing was signed.`);

@@ -64090,7 +64090,7 @@ function registerPackageTools(server) {
 
 // src/tools/wallet.ts
 import { execFileSync } from "node:child_process";
-import { randomBytes as randomBytes3 } from "node:crypto";
+import { createHash, randomBytes as randomBytes3 } from "node:crypto";
 
 // node_modules/@mysten/sui/dist/transactions/serializer.mjs
 function parseTypeName(typeName) {
@@ -65922,6 +65922,7 @@ function classifyChain(label, chainIdentifier) {
 }
 
 // src/pending.ts
+var NOT_PENDING = "Unknown, used or expired pending_id. Run the dry run again to get a new one.";
 var PendingStore = class {
   entries = /* @__PURE__ */ new Map();
   ttlMs;
@@ -65938,12 +65939,18 @@ var PendingStore = class {
     while (this.entries.size > this.max) this.entries.delete(this.entries.keys().next().value);
     return pending;
   }
+  /** The answer take would give, without using the entry up. */
+  peek(id, now) {
+    const pending = this.entries.get(id);
+    if (!pending || now - pending.createdAt >= this.ttlMs) return { error: NOT_PENDING };
+    return pending;
+  }
   /** Removes the entry whether or not it has expired. */
   take(id, now) {
     const pending = this.entries.get(id);
     this.entries.delete(id);
     if (!pending || now - pending.createdAt >= this.ttlMs) {
-      return { error: "Unknown, used or expired pending_id. Run the dry run again to get a new one." };
+      return { error: NOT_PENDING };
     }
     return pending;
   }
@@ -65990,6 +65997,33 @@ var ACTIONS = {
   call: "MOVE_CALL",
   publish: "PUBLISH_PACKAGE"
 };
+var SUMMARY_MAX = 600;
+var SUMMARY_KEPT = 540;
+var sha256Start = (...parts) => {
+  const hash2 = createHash("sha256");
+  for (const part of parts) hash2.update(part);
+  return hash2.digest("hex").slice(0, 16);
+};
+function describeFacts(facts) {
+  const J = JSON.stringify;
+  switch (facts.kind) {
+    case "transfer":
+      return `transfer ${facts.amountMist} MIST to ${facts.recipient}`;
+    case "call":
+      return `call ${facts.package}::${facts.module}::${facts.function} type_args=${J(facts.type_args)} args=${J(facts.args)} gas_budget=${facts.gas_budget}`;
+    case "publish":
+      return `publish ${J(facts.package_path)} modules=${facts.modules.length} sha256=${sha256Start(...facts.modules.map((m) => fromBase64(m)))} gas_budget=${facts.gas_budget}`;
+  }
+}
+function transactionSummary(facts, signer, network) {
+  const line = `${describeFacts(facts)} from ${signer} on ${network}`.replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+  if (line.length <= SUMMARY_MAX) return line;
+  return `${line.slice(0, SUMMARY_KEPT)} ...(cut ${line.length - SUMMARY_KEPT} more) sha256=${sha256Start(line)}`;
+}
+function toAddress(value) {
+  const address = normalizeSuiAddress(value);
+  return /^(0x)?$/i.test(value) || !isValidSuiAddress(address) ? null : address;
+}
 function errorResult(text) {
   return { content: [{ type: "text", text }], isError: true };
 }
@@ -66009,10 +66043,14 @@ function registerWalletTools(server, overrides = {}) {
     if (check3.ok) verified = check3;
     return check3;
   }
-  async function prepare(kind, tx, signer, chain2, details) {
+  async function prepare(facts, tx, signer, chain2, details) {
+    const signerAddress = toAddress(signer);
+    if (!signerAddress) return errorResult("Error: the active address is not a Sui address");
+    const { kind } = facts;
     try {
+      const summary = transactionSummary(facts, signerAddress, chain2.network);
       const { txBytes, dryRun } = await deps.dryRun(tx, signer);
-      const { id } = store.add({ kind, network: chain2.network, signer, txBytes, createdAt: deps.now() }, deps.randomHex());
+      const { id } = store.add({ kind, network: chain2.network, signer, txBytes, summary, createdAt: deps.now() }, deps.randomHex());
       return {
         content: [{
           type: "text",
@@ -66020,12 +66058,13 @@ function registerWalletTools(server, overrides = {}) {
             action: ACTIONS[kind],
             status: "PENDING_APPROVAL",
             pending_id: id,
+            summary,
             network: chain2.network,
             chain_id: chain2.chainId,
             signer,
             ...details,
             dry_run: dryRun,
-            instruction: `To send this exact transaction, call sui_wallet_execute with pending_id="${id}" and confirm_network="${chain2.network}". It expires in 10 minutes.`
+            instruction: `To send this exact transaction, call sui_wallet_execute with pending_id="${id}", confirm_network="${chain2.network}" and confirm_summary set to the summary field of this result, copied exactly. It expires in 10 minutes.`
           })
         }]
       };
@@ -66084,13 +66123,15 @@ function registerWalletTools(server, overrides = {}) {
       }
       const chain2 = await verifyNetwork();
       if (!chain2.ok) return errorResult(chain2.error);
-      const amountMist = Math.floor(amount * 1e9);
+      const to = toAddress(recipient);
+      if (!to) return errorResult("Error: recipient is not a Sui address");
+      const amountMist = BigInt(Math.floor(amount * 1e9));
       const tx = new Transaction2();
       const [coin] = tx.splitCoins(tx.gas, [amountMist]);
-      tx.transferObjects([coin], recipient);
-      return prepare("transfer", tx, address, chain2, {
+      tx.transferObjects([coin], to);
+      return prepare({ kind: "transfer", amountMist, recipient: to }, tx, address, chain2, {
         from: address,
-        to: recipient,
+        to,
         amount: `${amount} SUI (${amountMist} MIST)`
       });
     }
@@ -66113,7 +66154,9 @@ function registerWalletTools(server, overrides = {}) {
       }
       const chain2 = await verifyNetwork();
       if (!chain2.ok) return errorResult(chain2.error);
-      const target = `${package_id}::${module}::${function_name}`;
+      const packageAddress = toAddress(package_id);
+      if (!packageAddress) return errorResult("Error: package_id is not a package address");
+      const target = `${packageAddress}::${module}::${function_name}`;
       const tx = new Transaction2();
       tx.setGasBudget(gas_budget);
       tx.moveCall({
@@ -66121,7 +66164,13 @@ function registerWalletTools(server, overrides = {}) {
         typeArguments: type_args,
         arguments: args.map((a) => a.startsWith("0x") ? tx.object(a) : tx.pure.string(a))
       });
-      return prepare("call", tx, address, chain2, { target, type_args, args, gas_budget });
+      return prepare(
+        { kind: "call", package: packageAddress, module, function: function_name, type_args, args, gas_budget },
+        tx,
+        address,
+        chain2,
+        { target, type_args, args, gas_budget }
+      );
     }
   );
   server.tool(
@@ -66155,7 +66204,7 @@ function registerWalletTools(server, overrides = {}) {
         dependencies: buildOutput.dependencies
       });
       tx.transferObjects([upgradeCap], address);
-      return prepare("publish", tx, address, chain2, {
+      return prepare({ kind: "publish", package_path, modules: buildOutput.modules, gas_budget }, tx, address, chain2, {
         package_path,
         gas_budget,
         modules_count: buildOutput.modules.length
@@ -66165,17 +66214,20 @@ function registerWalletTools(server, overrides = {}) {
   server.registerTool(
     "sui_wallet_execute",
     {
-      description: "Sign and submit, with the active wallet, the exact transaction an earlier wallet dry run simulated. A person has to approve every call.",
+      description: "Sign and submit, with the active wallet, the exact transaction an earlier wallet dry run simulated. The call repeats the summary of that dry run, so that the person approving it sees what is signed. A person has to approve every call.",
       inputSchema: {
         pending_id: external_exports.string().describe("pending_id from the dry run of the transaction to send"),
         confirm_network: external_exports.enum(["mainnet", "testnet", "devnet", "localnet"]).describe(
           "Network the transaction goes to; must be the one this server is connected to"
+        ),
+        confirm_summary: external_exports.string().describe(
+          "The summary field of the dry-run result, copied exactly. The server refuses to sign if it differs from the transaction behind pending_id"
         )
       },
       // Claude Code always asks a person before a tool that carries this.
       _meta: { "anthropic/requiresUserInteraction": true }
     },
-    async ({ pending_id, confirm_network }) => {
+    async ({ pending_id, confirm_network, confirm_summary }) => {
       const chain2 = await verifyNetwork();
       if (!chain2.ok) return errorResult(chain2.error);
       if (confirm_network !== chain2.network) {
@@ -66183,7 +66235,15 @@ function registerWalletTools(server, overrides = {}) {
           `confirm_network is ${confirm_network}, but this server is connected to ${chain2.network}. Nothing was signed.`
         );
       }
-      const pending = store.take(pending_id, deps.now());
+      const now = deps.now();
+      const waiting = store.peek(pending_id, now);
+      if ("error" in waiting) return errorResult(waiting.error);
+      if (confirm_summary !== waiting.summary) {
+        return errorResult(
+          "confirm_summary does not match the transaction this pending_id stands for. Nothing was signed. Copy the summary field of the dry-run result exactly."
+        );
+      }
+      const pending = store.take(pending_id, now);
       if ("error" in pending) return errorResult(pending.error);
       if (pending.network !== chain2.network) {
         return errorResult(`This transaction was simulated on ${pending.network}, not ${chain2.network}. Nothing was signed.`);

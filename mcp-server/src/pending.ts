@@ -7,8 +7,12 @@ export interface PendingTx {
   network: SuiNetwork;
   signer: string;
   txBytes: Uint8Array;
+  /** One line that says what txBytes does; sui_wallet_execute has to repeat it. */
+  summary: string;
   createdAt: number;
 }
+
+const NOT_PENDING = "Unknown, used or expired pending_id. Run the dry run again to get a new one.";
 
 /** Transactions waiting for sui_wallet_execute, in memory only. Each can be taken once. */
 export class PendingStore {
@@ -32,12 +36,19 @@ export class PendingStore {
     return pending;
   }
 
+  /** The answer take would give, without using the entry up. */
+  peek(id: string, now: number): PendingTx | { error: string } {
+    const pending = this.entries.get(id);
+    if (!pending || now - pending.createdAt >= this.ttlMs) return { error: NOT_PENDING };
+    return pending;
+  }
+
   /** Removes the entry whether or not it has expired. */
   take(id: string, now: number): PendingTx | { error: string } {
     const pending = this.entries.get(id);
     this.entries.delete(id);
     if (!pending || now - pending.createdAt >= this.ttlMs) {
-      return { error: "Unknown, used or expired pending_id. Run the dry run again to get a new one." };
+      return { error: NOT_PENDING };
     }
     return pending;
   }
