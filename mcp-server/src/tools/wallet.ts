@@ -227,7 +227,12 @@ function canonicalTypeTag(text: string): string {
     if (!address || !isMoveIdentifier(module) || !isMoveIdentifier(name)) throw new Error("not a type tag");
     return { struct: { address, module, name, typeParams: typeParams.map(withAddresses) } };
   };
-  return TypeTagSerializer.tagToString(withAddresses(TypeTagSerializer.parseFromStr(text)));
+  const parsed = TypeTagSerializer.parseFromStr(text);
+  // The parser stops at what it understands: of 0x2::sui::SUI<u8 it keeps 0x2::sui::SUI. Printed
+  // back, a tag it read whole is the text again, but for spaces.
+  const spaceless = (tag: string) => tag.replace(/\s/g, "");
+  if (spaceless(TypeTagSerializer.tagToString(parsed)) !== spaceless(text)) throw new Error("not a type tag");
+  return TypeTagSerializer.tagToString(withAddresses(parsed));
 }
 
 const TX_CONTEXT = `${SUI_FRAMEWORK_ADDRESS}::tx_context::TxContext`;
@@ -256,6 +261,14 @@ function typeText(body: SuiClientTypes.OpenSignatureBody): string {
       return body.$kind;
   }
 }
+
+/** A parameter as Move writes it: a reference with its & in front. */
+const parameterText = ({ reference, body }: SuiClientTypes.OpenSignature) =>
+  (reference === null ? "" : reference === "mutable" ? "&mut " : "&") + typeText(body);
+
+/** Why gas_budget cannot be used, or null. The SDK reports a fraction or a negative as "Invalid u64 undefined". */
+const gasBudgetError = (gas_budget: number) =>
+  Number.isSafeInteger(gas_budget) && gas_budget > 0 ? null : "Error: gas_budget must be a whole number of MIST, 1 or more";
 
 const isTxContext = ({ reference, body }: SuiClientTypes.OpenSignature) =>
   reference !== null && body.$kind === "datatype" && structName(body.datatype.typeName) === TX_CONTEXT;
@@ -477,6 +490,8 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       gas_budget: z.number().optional().default(50_000_000).describe("Gas budget in MIST"),
     },
     async ({ package_id, module, function_name, type_args, args, gas_budget }) => {
+      const budgetError = gasBudgetError(gas_budget);
+      if (budgetError) return errorResult(budgetError);
       if (!isMoveIdentifier(module)) return errorResult("Error: module is not a Move identifier");
       if (!isMoveIdentifier(function_name)) return errorResult("Error: function_name is not a Move identifier");
       const address = deps.activeAddress();
@@ -495,7 +510,7 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         try {
           typeArguments.push(canonicalTypeTag(text));
         } catch {
-          return errorResult(`Error: type_args[${i}] is not a type tag with hex addresses, such as 0x2::sui::SUI`);
+          return errorResult(`Error: type_args[${i}] is not a type tag with hex addresses and every bracket closed, such as 0x2::coin::Coin<0x2::sui::SUI>`);
         }
       }
 
@@ -518,7 +533,7 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         try {
           encoded.push(encodeArgument(tx, parameter, args[i]));
         } catch (e: any) {
-          return errorResult(`Error: args[${i}] cannot be passed as ${printable(typeText(parameter.body))}: ${e.message}`);
+          return errorResult(`Error: args[${i}] cannot be passed as ${printable(parameterText(parameter))}: ${e.message}`);
         }
       }
       const shownArgs = encoded.map(({ shown }) => shown);
@@ -552,6 +567,8 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       ),
     },
     async ({ package_path, gas_budget }) => {
+      const budgetError = gasBudgetError(gas_budget);
+      if (budgetError) return errorResult(budgetError);
       const address = deps.activeAddress();
       if (!address) {
         return errorResult("Error: No active wallet");

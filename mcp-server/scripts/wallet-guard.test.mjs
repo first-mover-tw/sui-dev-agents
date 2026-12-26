@@ -434,6 +434,34 @@ test("an argument that is not a value of its parameter's type is refused, by ind
   const second = await ctx.call("sui_wallet_call", { ...CALL, function_name: "pay", args: ["1", "hello"] });
   assert.match(second.text, /args\[1\]/);
 });
+test("a refused argument names a reference parameter as one", async () => {
+  // A function that takes &String wants an object, not text: without the & the refusal reads as a riddle.
+  for (const [type, shown] of [
+    [CLOCK, `&${pad("2")}::clock::Clock`],
+    [ref("0x1::string::String"), `&${pad("1")}::string::String`],
+    [ref("0x2::coin::Coin", "mutable"), `&mut ${pad("2")}::coin::Coin`],
+    [ref("0x2::coin::Coin", "unknown"), `&${pad("2")}::coin::Coin`],
+    [STRING, ` ${pad("1")}::string::String`],
+  ]) {
+    const { r } = await callOne(type, type === STRING ? "a\ud800" : "hello");
+    assert.ok(r.isError && r.text.includes(`as ${shown.trimStart()}:`), `${shown}: ${r.text}`);
+  }
+});
+test("a gas budget that is not a whole positive number of MIST is refused before anything is read", async () => {
+  for (const gas_budget of [1.5, -1, 0, 1e21, 2 ** 53]) {
+    const ctx = await connect();
+    const call = await ctx.call("sui_wallet_call", { ...CALL, gas_budget });
+    assert.ok(call.isError, `call ${gas_budget}`);
+    assert.match(call.text, /gas_budget/, `call ${gas_budget}`);
+    const publish = await ctx.call("sui_wallet_publish", { package_path: "/nonexistent", gas_budget });
+    assert.ok(publish.isError, `publish ${gas_budget}`);
+    assert.match(publish.text, /gas_budget/, `publish ${gas_budget}`);
+    assert.doesNotMatch(publish.text, /Build failed/, `publish ${gas_budget}`);
+    assert.deepEqual([ctx.state.functionReads.length, ctx.state.dryRuns], [0, 0], `${gas_budget}`);
+  }
+  const ctx = await connect();
+  assert.ok(!(await ctx.call("sui_wallet_call", { ...CALL, gas_budget: 1 })).isError);
+});
 test("the number of arguments has to match the parameters, TxContext left out", async () => {
   const ctx = await connect();
   Object.assign(ctx.state.functions, { ctxed: [val("u64"), CTX], only: [CTX], none: [],
@@ -462,7 +490,8 @@ test("a type argument is shown with the address the bytes carry", async () => {
     ["u64", "u64"],
     ["vector<0xAB::m::T>", `vector<${pad("ab")}::m::T>`],
     ["0x2::coin::Coin<0x2::sui::SUI,u8>", `${pad("2")}::coin::Coin<${pad("2")}::sui::SUI, u8>`],
-    ["0x2::sui::SUI<u8> junk", `${pad("2")}::sui::SUI<u8>`],
+    ["0x2::coin::Coin< 0x2::sui::SUI >", `${pad("2")}::coin::Coin<${pad("2")}::sui::SUI>`],
+    ["0x2::m::T<vector<u8>, 0x2::m::U<bool,  address>>", `${pad("2")}::m::T<vector<u8>, ${pad("2")}::m::U<bool, address>>`],
   ]) {
     const ctx = await connect();
     const { body, text } = await ctx.call("sui_wallet_call", { ...CALL, type_args: [given] });
@@ -476,7 +505,10 @@ test("a type argument is shown with the address the bytes carry", async () => {
 test("a type argument that is not a type with hex addresses is refused", async () => {
   const ctx = await connect();
   for (const bad of ["@org/app::m::T", "0x2::coin::Coin<@org/app::m::T>", "vector<@org/app::m::T>", "app.sui/x::m::T",
-    "0x::m::T", "0xzz::m::T", "0x2::sui", "0x2::a::b::c", "0x2::sui::SUI junk", "0x2::su i::SUI", "", "u7", "vector<>"]) {
+    "0x::m::T", "0xzz::m::T", "0x2::sui", "0x2::a::b::c", "0x2::sui::SUI junk", "0x2::su i::SUI", "", "u7", "vector<>",
+    // The SDK's parser stops at what it understands and drops the rest.
+    "0x2::sui::SUI<u8", "0x2::sui::SUI<u8> junk", "0x2::coin::Coin<u8>junk", "0x2::coin::Coin<0x2::sui::SUI<u8>",
+    "0x2::coin::Coin<u8>>", "0x2::coin::Coin<u8><u16>", "vector<0x2::sui::SUI<u8>"]) {
     const r = await ctx.call("sui_wallet_call", { ...CALL, type_args: ["u8", bad] });
     assert.ok(r.isError, bad);
     assert.match(r.text, /type_args\[1\]/, bad);
