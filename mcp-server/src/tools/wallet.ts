@@ -329,8 +329,9 @@ function encodeArgument(tx: Transaction, { reference, body }: SuiClientTypes.Ope
       return { value: tx.pure.bool(value), shown: `bool ${value}` };
     }
     case "address": {
-      // Not id(): an object id with a digit missing names nothing and fails the dry run, an
-      // address with one missing is somebody else's and passes it.
+      // Not id(): an address with a digit missing, padded, is somebody else's, and nothing in the
+      // dry run says so. (An object argument that names nothing fails there. An `ID` value is
+      // only bytes too, and still padded: 0x6 is how the ids given for it are usually written.)
       const address = toFullAddress(text);
       if (!address) throw new Error("expected 0x followed by all 64 hex digits (a shorter form is not padded here)");
       return { value: tx.pure.address(address), shown: `address ${address}` };

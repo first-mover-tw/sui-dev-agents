@@ -524,7 +524,8 @@ test("an address argument has to be the whole address; ids of objects may still 
   const full = await callOne(val("address"), "0x" + "2".repeat(64));
   assert.deepEqual(full.r.body.args, [`address 0x${"2".repeat(64)}`]);
   assert.ok(!(await execute(full.ctx, { id: full.r.body.pending_id, summary: full.r.body.summary })).isError);
-  // An object id with a digit missing names no object, and the dry run says so.
+  // Short ids stay (0x6 is how the framework's are written). An object that names nothing fails
+  // the dry run; an `ID` value is only bytes, and is padded as before.
   for (const type of [CLOCK, struct("0x2::coin::Coin"), struct("0x2::object::ID")]) {
     assert.ok(!(await callOne(type, "0x6")).r.isError);
   }
