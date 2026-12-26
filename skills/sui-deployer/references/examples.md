@@ -14,9 +14,11 @@ echo n | sui client active-address > /dev/null || { echo "No Sui wallet config: 
 
 # The env is named on each command: a switch would persist for every terminal and session
 
-# Run tests
+# Run tests for the environment the publish goes to; without --build-env the CLI builds for
+# whichever env is active. It takes an environment Move.toml knows: testnet and mainnet are
+# built in, devnet and localnet need an entry under [environments].
 echo "Running tests..."
-sui move test
+sui move test --build-env "$NETWORK"
 
 # Dry-run
 echo "Dry-running publish..."
@@ -53,7 +55,7 @@ UPGRADE_CAP=$2
 # Same check as in the deployment script
 echo n | sui client active-address > /dev/null || { echo "No Sui wallet config: run 'sui client' first" >&2; exit 1; }
 
-sui move test
+sui move test --build-env "$NETWORK"  # the same environment the upgrade goes to
 sui client --client.env "$NETWORK" upgrade --upgrade-capability "$UPGRADE_CAP" --gas-budget 2000000000 --json  # upgrades pay the same P143 charge as publishes
 echo "Upgrade complete"
 ```

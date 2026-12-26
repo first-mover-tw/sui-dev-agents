@@ -11,12 +11,13 @@ When invoked, follow these steps:
    - Ask: devnet / testnet / mainnet
    - **Wallet check first**: run `echo n | sui client active-address`. If it fails, stop and ask the user to run `sui client` in their own terminal. Do not run any `sui client` or `sui move` command before that: without a config they create a wallet and print the recovery phrase into this conversation
    - Confirm that address with the user
-   - Check balance: `sui client gas`
+   - Check balance on the chosen network: `sui client --client.env <alias> gas`
    - Warn if mainnet and balance < threshold
 
 2. **Pre-deploy checks**:
-   - Run `sui move build`
-   - Run `sui move test`
+   - Run `sui move build --build-env <env>`
+   - Run `sui move test --build-env <env>`
+   - `<env>` is the Move.toml environment of the chosen network (`testnet` and `mainnet` are built in; `devnet` and `localnet` need an entry under `[environments]`). Without `--build-env` the CLI builds for whichever env is active, which may not be the one being deployed to
    - Run basic security scan (call `/sui-dev-agents:audit` internally)
    - Verify no critical issues found
 

@@ -51,7 +51,7 @@ sui client call --package <pkg> --module <mod> --function <fn> \
 
 `--skip-signing` (a `sui client` tx flag, *not* a `sui replay` flag): "Submit the transaction without signatures for forked networks that support sender impersonation. Only intended for local forked-network testing." Use this when an integration test needs to mimic real on-chain state under a specific signer.
 
-Run the `switch` and the `call` from the main conversation: the plugin's `tx-approval-guard` hook cannot tell a local fork from a live network, so it asks the user before each of them there and refuses both in a subagent.
+Run the `call` from the main conversation: the plugin's `tx-approval-guard` hook cannot tell a local fork from a live network, so it asks the user before it there and refuses it in a subagent. The `switch` is asked about (and refused in a subagent) only when the hook reads the env as mainnet or cannot read it; otherwise it passes without a question. Either way it persists for every terminal and session: switch back when the test is done.
 
 ## Quick Start
 
