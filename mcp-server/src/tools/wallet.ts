@@ -261,11 +261,15 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       const packageAddress = toAddress(package_id);
       if (!packageAddress) return errorResult("Error: package_id is not a package address");
 
-      const target = `${packageAddress}::${module}::${function_name}` as `${string}::${string}::${string}`;
+      const target = `${packageAddress}::${module}::${function_name}`;
       const tx = new Transaction();
       tx.setGasBudget(gas_budget);
+      // In parts, not as target: the SDK splits a target on "::" and drops what is left over, so a
+      // name holding "::" would call another function than the summary says.
       tx.moveCall({
-        target,
+        package: packageAddress,
+        module,
+        function: function_name,
         typeArguments: type_args,
         arguments: args.map((a) => a.startsWith("0x") ? tx.object(a) : tx.pure.string(a)),
       });
