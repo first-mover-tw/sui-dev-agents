@@ -61,6 +61,7 @@ A `pending_id` works once and expires after 10 minutes, and the server keeps at 
 
 - **This skill (MCP wallet)** → transactions an agent prepares in a session where a person can approve each send. In a run where nobody can answer, `sui_wallet_execute` is refused
 - **sui-frontend (dApp Kit)** → browser wallet signing, user-facing UI with wallet connect
+- **An agent that signs with nobody approving each send** (spend limits enforced outside the agent, scoped delegation, no key in the agent's context) → not covered by this plugin; see the community skill `sui-agent-wallets` (`MystenLabs/community-skills@ca0a449b`). The MCP wallet here signs with the local `sui` keystore and depends on the per-send approval prompt
 
 ## Ecosystem wallet connectors (dApp Kit registration)
 

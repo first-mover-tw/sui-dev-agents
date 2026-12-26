@@ -21,13 +21,7 @@ You are writing TypeScript code that interacts with the Sui blockchain using the
 
 The SDK package is `@mysten/sui`. The old package name `@mysten/sui.js` was renamed at v1.0 and must not be used.
 
-```bash
-# correct
-npm install @mysten/sui
-
-# deprecated package name — will not receive updates
-npm install @mysten/sui.js
-```
+Install with `npm install @mysten/sui` (`@mysten/sui.js` no longer receives updates).
 
 All imports use subpath exports from `@mysten/sui`:
 
@@ -66,13 +60,7 @@ const client = new SuiGrpcClient({
 
 For GraphQL clients and gRPC service clients, see [references/advanced-patterns.md](references/advanced-patterns.md).
 
-### Network URLs
-
-| Network | gRPC base URL |
-|---------|--------------|
-| Mainnet | `https://fullnode.mainnet.sui.io:443` |
-| Testnet | `https://fullnode.testnet.sui.io:443` |
-| Devnet | `https://fullnode.devnet.sui.io:443` |
+gRPC base URLs: `https://fullnode.mainnet.sui.io:443`, `https://fullnode.testnet.sui.io:443`, `https://fullnode.devnet.sui.io:443`.
 
 ---
 
@@ -90,30 +78,7 @@ import { TransactionBlock } from '@mysten/sui.js/transactions'; // wrong: old cl
 const txb = new TransactionBlock();
 ```
 
-### Cloning a transaction
-
-```typescript
-// @check:skip
-// v1.0+
-const newTx = Transaction.from(existingTx);
-
-// wrong: old constructor-based cloning
-const newTx = new TransactionBlock(existingTx);
-```
-
-### Serialization
-
-```typescript
-// @check:skip
-// v1.0+ — async, runs serialization plugins
-const json = await tx.toJSON();
-
-// Deserialize
-const restored = Transaction.from(json);
-
-// deprecated
-const bytes = tx.serialize();
-```
+Cloning (`Transaction.from(existingTx)`) and serialization (`await tx.toJSON()`; `tx.serialize()` is deprecated): [references/transaction-details.md](references/transaction-details.md).
 
 ---
 
@@ -152,18 +117,7 @@ import { bcs } from '@mysten/sui/bcs';
 tx.pure(bcs.U64.serialize(100));    // unnecessary — use tx.pure.u64(100)
 ```
 
-For advanced types without a built-in helper, fall back to `tx.pure(bcsBytes)` where `bcsBytes` is a `Uint8Array`:
-
-```typescript
-// @check:skip
-import { bcs } from '@mysten/sui/bcs';
-
-const MyStruct = bcs.struct('MyStruct', {
-  id: bcs.Address,
-  value: bcs.U64,
-});
-tx.pure(MyStruct.serialize({ id: '0x...', value: 100n }));
-```
+For types without a built-in helper, fall back to `tx.pure(bcsBytes)`, where `bcsBytes` comes from a `bcs.struct(...)` / `bcs.enum(...)` / `bcs.vector(...)` schema's `.serialize(...)`: [references/examples.md](references/examples.md) §4.
 
 ---
 
@@ -285,29 +239,9 @@ const [result] = tx.moveCall({
 tx.transferObjects([result], myAddress);
 ```
 
-### makeMoveVec
+### makeMoveVec and publish
 
-Constructs a `vector<T>` of objects for passing into a Move function:
-
-```typescript
-// @check:skip
-const vec = tx.makeMoveVec({
-  type: '0xpkg::mod::MyType',
-  elements: [tx.object('0xA'), tx.object('0xB')],
-});
-tx.moveCall({
-  target: '0xpkg::mod::process_all',
-  arguments: [vec],
-});
-```
-
-### publish
-
-Publishing a Move package from TS is occasional and overlaps the **sui-deployer**
-skill. For the `tx.publish({ modules, dependencies })` pattern and the
-`sui move build --dump-bytecode-as-base64` step, see
-[references/advanced-patterns.md](references/advanced-patterns.md#publishing-a-package)
-or the sui-deployer skill.
+`tx.makeMoveVec({ type, elements })` builds a `vector<T>` of objects to pass into a Move call — example in [references/transaction-details.md](references/transaction-details.md). Publishing from TS (`tx.publish({ modules, dependencies })`) overlaps the **sui-deployer** skill: see [references/advanced-patterns.md](references/advanced-patterns.md#publishing-a-package).
 
 ---
 
@@ -372,57 +306,7 @@ tx.moveCall({
 
 ### Gas configuration
 
-The SDK automatically sets gas price, budget, and selects gas payment coins. Override only when needed:
-
-```typescript
-// @check:skip
-// Manual overrides (rarely needed)
-tx.setGasPrice(1000);
-tx.setGasBudget(10_000_000);
-tx.setGasPayment([{
-  objectId: '0x...',
-  version: '1',
-  digest: '...',
-}]);
-// Gas payment coins must not overlap with transaction input objects
-
-// Set sender explicitly (required for some offline or sponsored flows)
-tx.setSender('0xSenderAddress');
-```
-
-> **Address-balance gas + expiration (`@mysten/sui` ≥2.22.1):** when a transaction uses address-balance gas (explicit empty gas payment) **and** a preset gas budget — i.e. backend gas selection is skipped (`doGasSelection` is false: `dist/grpc/core.mjs:551`, same in `dist/graphql/core.mjs`) — with no expiration set, gRPC/GraphQL resolution auto-sets a `ValidDuring` expiration from the simulation's effects epoch, or from `client.core.getCurrentSystemState()` when the simulation reports none (`minEpoch` = that epoch, `maxEpoch` = epoch + 1, a random nonce, and the chain identifier from `client.core.getChainIdentifier()`; `dist/client/address-balance-transaction-expiration.mjs:3-18`, called at `dist/grpc/core.mjs:577`). Explicitly set expirations — including `{ None: true }` — are preserved, and kind-only resolution / backend gas selection paths (budget or payment unset) are unaffected. This behavior is active on this skill's tested pin (3.2.0); only ≤2.22.0 synthesizes no expiration. (Clients without their own resolver plugin fall back to `dist/client/core-resolver.mjs`, which is not what `SuiGrpcClient` / `SuiGraphQLClient` use.)
-
-> **`Validity` expiration (new in `@mysten/sui` 2.28.0):** `TransactionExpiration` gains a fourth member next to `None` / `Epoch` / `ValidDuring` — the union is now `"Epoch" | "None" | "ValidDuring" | "Validity"` (`dist/transactions/Transaction.d.mts:113-136`). Shape (`dist/transactions/data/v2.d.mts:20-31`):
->
-> ```
-> Validity: {
->   allowedProposers: { epoch: string | number; proposers: number[] } | null;
->   minEpoch: string | number | null;
->   maxEpoch: string | number | null;
->   minTimestamp: string | number | null;
->   maxTimestamp: string | number | null;
->   chain: string;
->   nonce: number;
-> }
-> ```
->
-> `setExpiration()` is **unchanged** — `dist/transactions/Transaction.d.mts:103` is still `setExpiration(expiration?: InferInput<typeof TransactionExpiration> | null): void`, so `Validity` goes through the existing entry point; there is no new method.
->
-> **Accepted on mainnet from P137:** the `allowed_proposers` protocol flag was devnet-only at P136 and has been on for mainnet and testnet since P137 (`sui-protocol-config/src/lib.rs:4760` @ `mainnet-v1.80.1`); with it off, a `Validity` transaction is rejected at signing (`crates/sui-types/src/transaction.rs:3417-3427`). On mainnet/testnet before P137 it is still rejected (devnet/localnet/self-hosted chains already had it on at P136, `lib.rs:4736-4738`). Only set `allowedProposers` from a simulate result for the current epoch — a proposer set naming another epoch is ignored (`transaction.rs:3431-3432`).
->
-> **Behavior change (security fix) — the deprecated v1 JSON format now carries `ValidDuring` / `Validity`.** Through **2.27.1 both directions collapsed them to `{ None: true }`** (`src/transactions/data/v1.ts:270-275` out, `:376-379` back in), so a `Transaction.serialize()` → `Transaction.from()` round-trip **silently dropped the expiration** and you could go on to sign bytes strictly *wider* than the expiration you set. 2.28.0 passes both variants through (`:92-95` out, `:110-111` back in). This matters most alongside the auto-set `ValidDuring` described in the note above — that expiration is exactly what a v1 round-trip used to lose.
->
-> Only the **restore** side throws: `expirationFromV1` (`:116-118`) raises `Unknown transaction expiration in v1 transaction data: ...` on a variant it does not recognize. (The matching arm in `expirationToV1` sits behind `satisfies never` and is unreachable in practice.) Anything that rehydrates a transaction from v1 JSON must handle the throw.
->
-> Related: the Protocol 136 (live on mainnet since P137) PTB `TxContext` restrictions surface as **`CommandArgumentError_CommandArgumentErrorKind.INVALID_TX_CONTEXT = 20`** (`dist/grpc/proto/sui/rpc/v2/execution_status.d.mts:714-721`). Two things to get right, both of which `tsc` rejects otherwise: it is **not** a member of the `ExecutionStatus` message, and it is **not** a named export of `@mysten/sui/grpc` — reach it through the `GrpcTypes` namespace (snippet below). See the sui-developer skill.
-
-Reading the Protocol 136 `InvalidTxContext` code:
-
-```ts
-import { GrpcTypes } from '@mysten/sui/grpc';
-
-const invalidTxContext = GrpcTypes.CommandArgumentError_CommandArgumentErrorKind.INVALID_TX_CONTEXT; // 20
-```
+The SDK sets gas price, budget and payment coins automatically; override only when needed (`tx.setGasPrice`, `tx.setGasBudget`, `tx.setGasPayment`, `tx.setSender`). Gas payment coins must not overlap with transaction input objects. The overrides, the `ValidDuring` expiration that is set automatically on address-balance gas, the `Validity` expiration variant and the `INVALID_TX_CONTEXT` error code: [references/transaction-details.md](references/transaction-details.md).
 
 ---
 
@@ -457,43 +341,9 @@ For SUI, `tx.splitCoins(tx.gas, [...])` works fine. But for other coin types, yo
 
 **Important**: `setSender()` is required when using `coinWithBalance` with non-SUI types so the SDK can query the sender's coins during the build phase. For SUI-only `coinWithBalance`, it splits from the gas coin and does not require `setSender`.
 
-### Address-balance withdrawals and allowances (verified on sui 3.2.0)
+### Address-balance withdrawals and allowances
 
-`tx.coin(options)` / `tx.balance(options)` take `BalanceOptions` (`dist/transactions/Transaction.d.mts:408,416`; type in `dist/transactions/intents/BalanceOptions.d.mts:5-24`): `balance: bigint | number | string`, `type?` (the coin type `T`, not `Balance<T>`; defaults to SUI), and **either** `useGasCoin?` **or** `allowance: string | AllowanceReference` (`{ objectId; funder?; app?: { type; permit } }`) — the two are mutually exclusive at the type level. With `allowance`, the spend comes only from the funder's address balance under that allowance and never falls back to sender funds.
-
-`tx.withdrawal(options: WithdrawalOptions)` (`Transaction.d.mts:16-31,511`) adds a raw `FundsWithdrawal` input; `from` is `'sender'` (default), `'sponsor'`, or `'allowance'` (then `allowance` and `funder` are required). `BuildTransactionOptions.assumeSufficientAddressBalances?: boolean` (`dist/transactions/resolve.d.mts:16`, also accepted by `tx.getDigest`, `Transaction.d.mts:551`) is documented upstream (`resolve.d.mts:10`) as "Resolve `CoinWithBalance` intents from address balance without looking up balances or coins". Whether it also covers allowance-backed `tx.coin`/`tx.balance` intents is **unverified**: the flag is read only in `dist/transactions/intents/CoinWithBalance.mjs` and `resolve.mjs`, not in `AllowanceBalance.mjs`. Otherwise: if nothing else needs resolution, no `GasCoin` is used, and a `ValidDuring`/`Validity` expiration is already set, it also sets an unset gas payment to `[]` — execution fails if the balances aren't there.
-
-> **Allowances are live on mainnet since P138.** `sui::allowance` needs the `enable_allowances` protocol flag: devnet/testnet from P137, every chain incl. mainnet from P138 (`crates/sui-protocol-config/src/lib.rs:5016-5018` @ `mainnet-v1.85.2`; the P137 arm at `:4998-5000` is still gated `chain != Mainnet`) — see the sui-developer skill. Creating or spending one on-chain was not exercised here. The `withdrawFrom` variant `SenderAllowance` (present since 2.31.0 per the `@mysten/sui` CHANGELOG) and `FrozenAddress` (`{ seizedFrom, seizeAuth }`, 3.2.0, coin-regulation seizure) widen the `$kind` union to `"Sender" | "Sponsor" | "SenderAllowance" | "FrozenAddress"` (`Transaction.d.mts:188-199`), so exhaustive `switch`/`never` checks over it stop compiling. It is not only a type change: **sui ≤3.1.x throws when decoding a `FrozenAddress` withdrawal** (BCS on 3.1.1: `TypeError: Unknown value 3 for enum WithdrawFrom`; 3.2.0 decodes it), so upgrade anything that reads arbitrary transactions. `tx.withdrawal()` has no frozen-address `from` option (`Transaction.d.mts:16-31`).
-
-```typescript
-import { Transaction } from '@mysten/sui/transactions';
-
-const USDC = '0xUsdcPackage::usdc::USDC';
-const ALLOWANCE_ID = '0xAllowanceId';
-const FUNDER = '0xFunderAddress';
-
-const tx = new Transaction();
-
-// Two ALTERNATIVES for the same spend: use EITHER the high-level `tx.coin` below OR the low-level block after it, not both in one tx.
-
-// High level: SDK adds the allowance, withdrawal and clock inputs plus the spend call.
-// Passing `funder` skips the allowance lookup (wrong values then fail on-chain).
-const coin = tx.coin({
-  balance: 10_000_000n,
-  type: USDC,
-  allowance: { objectId: ALLOWANCE_ID, funder: FUNDER },
-});
-tx.transferObjects([coin], '0xRecipientAddress');
-
-// Low level (alternative, do not combine with the high-level spend above): the same spend by hand (what the intent expands to).
-const w = tx.withdrawal({ amount: 5_000_000n, type: USDC, from: 'allowance', allowance: ALLOWANCE_ID, funder: FUNDER });
-const bal = tx.moveCall({
-  target: '0x2::allowance::balance_spend',
-  typeArguments: [USDC],
-  arguments: [tx.object(ALLOWANCE_ID), w, tx.object.clock()],
-});
-tx.moveCall({ target: '0x2::balance::send_funds', typeArguments: [USDC], arguments: [bal, tx.pure.address('0xRecipientAddress')] }); // to recipient's address balance
-```
+`tx.coin(options)` / `tx.balance(options)` take **either** `useGasCoin` **or** `allowance` (mutually exclusive at the type level); `tx.withdrawal({ from: 'sender' | 'sponsor' | 'allowance', … })` adds a raw `FundsWithdrawal` input. Allowances are live on mainnet since P138. The option types, the widened `withdrawFrom` union (`SenderAllowance`, `FrozenAddress` — exhaustive `switch` checks over it stop compiling) and a worked allowance spend: [references/transaction-details.md](references/transaction-details.md).
 
 ---
 
@@ -539,10 +389,11 @@ await client.waitForTransaction({ digest: result.digest });
 // Now safe to query updated state
 ```
 
-For separate sign + execute, multi-sig, keypairs, offline building, client extensions, v1→v2 migration, and common mistakes, see:
-- [references/advanced-patterns.md](references/advanced-patterns.md)
-- [references/reference.md](references/reference.md) - Complete v1-to-v2 API mapping
-- [references/examples.md](references/examples.md) - Advanced PTB examples and patterns
+### Many transactions from one signer
+
+A backend or bot that sends many transactions from one address should use `SerialTransactionExecutor` (a queue, cached object versions, one reused gas coin) or `ParallelTransactionExecutor` (a pool of gas coins; experimental) from `@mysten/sui/transactions` instead of waiting for indexing between sends: [references/executors.md](references/executors.md).
+
+For separate sign + execute, multi-sig, keypairs, offline building, client extensions, v1→v2 migration, and common mistakes, see [references/advanced-patterns.md](references/advanced-patterns.md); every reference file is listed under **References** below.
 
 For **sponsored transactions** specifically, see [references/ptbs-advanced.md](references/ptbs-advanced.md) (concept) and [references/examples.md](references/examples.md) §3 (complete code).
 
@@ -588,104 +439,16 @@ const events = await client.core.listEvents({ /* ListEventsOptions */ });
 
 All core methods accept an `AbortSignal` via `options.signal`. Note: before sui 2.20.4 `SuiGrpcClient` accepted `signal` but never forwarded it (requests could not be cancelled); 2.20.4 fixes this, including MVR `resolveType`/`resolvePackage` resolution.
 
-### gRPC transport, options and error codes (sui ≥2.29)
+### gRPC transport, error codes and service clients
 
-`@mysten/sui/grpc`'s `GrpcWebFetchTransport` is a **subclass** of the identically named transport from `@protobuf-ts/grpcweb-transport` (`dist/grpc/transport.d.mts`); through 2.28.0 it was a plain re-export of the upstream one. `SuiGrpcClient` builds one by default, so the fixes apply automatically; a transport you construct yourself by importing from `@protobuf-ts/grpcweb-transport` keeps the upstream behaviour.
+- `RpcError.code` is a **string**, not a number: compare it with `GrpcStatusCode[GrpcStatusCode.DEADLINE_EXCEEDED]`. Both are exported from `@mysten/sui/grpc`.
+- sui 3.x: binary is the default wire format, `baseUrl` must be an absolute `http(s)` URL or a path starting with `/`, and a network failure is `UNAVAILABLE`, not `INTERNAL`.
+- The details, which `GrpcWebOptions` are forwarded to the transport (`timeout`, `meta`, … from 2.29.0) and examples: [references/grpc-and-verify.md](references/grpc-and-verify.md).
+- Lower-level service clients (`ledgerService`, `transactionExecutionService`, `movePackageService`, etc.): [references/advanced-patterns.md](references/advanced-patterns.md#grpc-service-clients).
 
-Three things changed at 2.29.0:
+### Verifying signatures (`@mysten/sui/verify`)
 
-- **Status messages are decoded.** Before, they arrived percent-encoded (`Object%20not%20found:%200x1`).
-- **An aborted call takes its status from the reason** — `DEADLINE_EXCEEDED` for `AbortSignal.timeout`, the carried status for a reason that has one, `CANCELLED` for anything else. Upstream reports everything except a standard `AbortError` as `INTERNAL`.
-- **`SuiGrpcClient` now forwards the rest of `GrpcWebOptions`** to the transport: `fetch`, `format`, `meta`, `timeout`, `interceptors`, `jsonOptions`, `binaryOptions`. ≤2.28.0 typed them (the options type already extended `GrpcWebOptions`) but the constructor only ever passed `baseUrl` and `fetchInit` — everything else was **accepted and silently ignored** (2.28.0 `dist/grpc/client.mjs:30-33` vs 2.29.0 `:30-31`). If you set `timeout` or `meta` on an older pin and wondered why nothing happened, this is why.
-
-`@mysten/sui/grpc` also re-exports `RpcError` and the `GrpcStatusCode` enum, so calls can be narrowed without depending on `@protobuf-ts/*` directly. **`RpcError.code` is a `string`, not a number** — compare against the enum's *name*:
-
-```typescript
-import { GrpcStatusCode, RpcError, SuiGrpcClient } from '@mysten/sui/grpc';
-
-const client = new SuiGrpcClient({
-  network: 'testnet',
-  baseUrl: 'https://fullnode.testnet.sui.io:443',
-  timeout: 10_000, // forwarded to the transport from 2.29.0; ignored on ≤2.28.0
-  meta: { 'x-request-id': 'req-1' },
-});
-
-try {
-  await client.getChainIdentifier();
-} catch (err) {
-  if (err instanceof RpcError && err.code === GrpcStatusCode[GrpcStatusCode.DEADLINE_EXCEEDED]) {
-    // AbortSignal.timeout now lands here instead of INTERNAL
-  }
-}
-```
-
-**sui 3.x transport changes** (`sui@3.2.0`):
-
-- **Binary is the default wire format.** The SDK's `GrpcWebFetchTransport` now does `format: options.format ?? "binary"` (`dist/grpc/transport.mjs:98`; it was text before 3.0). Pass `format: 'text'` only if a proxy in front of the node cannot carry binary gRPC-web.
-- **`baseUrl` is validated.** It must be an absolute `http(s)` URL or a path starting with `/`, otherwise the constructor throws (`dist/grpc/transport.mjs:95`, `dist/client/utils.mjs:500-504`). `SuiGraphQLClient` applies the same check to `url` and `subscriptionUrl` (`dist/graphql/client.mjs:46-47`).
-- **Network failures are `UNAVAILABLE`**, not `INTERNAL`: a fetch `TypeError` is mapped by `toNetworkRpcError` (`dist/grpc/network-error.mjs:7-11`). Retry logic keyed on `INTERNAL` must also handle `UNAVAILABLE`.
-
-```typescript
-import { SuiGrpcClient } from '@mysten/sui/grpc';
-
-const client = new SuiGrpcClient({
-  network: 'testnet',
-  baseUrl: 'https://fullnode.testnet.sui.io:443', // absolute http(s) or "/path"
-  format: 'text', // opt out of the binary default (only for text-only proxies)
-});
-```
-
-### gRPC service clients (lower-level)
-
-For the lower-level service clients (`ledgerService`, `transactionExecutionService`,
-`movePackageService`, etc.), see
-[references/advanced-patterns.md](references/advanced-patterns.md#grpc-service-clients).
-
-### Verifying signatures (`@mysten/sui/verify`, sui 3.x options)
-
-Since sui 3.0 the `options` argument of `verifyTransactionSignature`, `isValidTransactionSignature`, `verifyPersonalMessageSignature` and `isValidPersonalMessageSignature` is **required** and is a `VerifyOptions` union: `{ client, address?, checkAddressAliases? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; signer must be `address` itself, zkLogin signatures throw). `{ address }` alone no longer type-checks (`sui@3.2.0` `dist/verify/verify.d.mts:22-30,47,53,70,77`; without either option the helpers fall back to offline and log a warning, `:20`). Use `address`, not `publicKey.toSuiAddress()`, as the account identity: the returned key may belong to an alias.
-
-```typescript
-import { SuiGrpcClient } from '@mysten/sui/grpc';
-import {
-  isValidPersonalMessageSignature,
-  isValidSignature,
-  verifyTransactionSignature,
-} from '@mysten/sui/verify';
-
-// placeholders: take these from your app (signed bytes, base64 signature, claimed sender)
-const txBytes = new Uint8Array();
-const signature = '<base64 signature>';
-const senderAddress = '0x...';
-
-const client = new SuiGrpcClient({
-  network: 'testnet',
-  baseUrl: 'https://fullnode.testnet.sui.io:443',
-});
-
-// Node-backed (also checks address aliases): throws on invalid, returns the PublicKey
-const pubkey = await verifyTransactionSignature(txBytes, signature, {
-  client,
-  address: senderAddress,
-});
-
-// Offline: no network, no alias check, no zkLogin
-const publicKey = await verifyTransactionSignature(txBytes, signature, {
-  offline: true,
-  address: senderAddress,
-});
-
-// Boolean form: false for invalid / not authorized for `address`; network errors still throw
-const ok = await isValidPersonalMessageSignature('hello', signature, {
-  client,
-  address: senderAddress,
-});
-
-// Local-only sibling keeps the old shape (no client option)
-const okLocal = await isValidSignature(txBytes, signature, { address: senderAddress });
-```
-
-`client.verifySignature({ signature, address, personalMessage | transaction })` returns `{ valid, reason? }` without throwing on a bad signature (`dist/client/types.d.mts:958-969`, `dist/client/core.d.mts:58`).
+Since sui 3.0 the `options` argument of the verify helpers is **required**: `{ client, address? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; zkLogin signatures throw). `{ address }` alone no longer type-checks. Signatures and examples: [references/grpc-and-verify.md](references/grpc-and-verify.md).
 
 ---
 
@@ -719,6 +482,9 @@ const okLocal = await isValidSignature(txBytes, signature, { address: senderAddr
 - [references/advanced-patterns.md](references/advanced-patterns.md) - Execution, keypairs, offline building, sponsored tx, extensions, v1→v2 migration, common mistakes
 - [references/reference.md](references/reference.md) - Complete v1-to-v2 API mapping
 - [references/examples.md](references/examples.md) - Advanced PTB examples and patterns
+- [references/transaction-details.md](references/transaction-details.md) - Cloning, serialization, `makeMoveVec`, gas configuration and expirations, address-balance withdrawals and allowances
+- [references/grpc-and-verify.md](references/grpc-and-verify.md) - gRPC transport options and error codes, verifying signatures
+- [references/executors.md](references/executors.md) - `SerialTransactionExecutor` / `ParallelTransactionExecutor` for many transactions from one signer
 
 ### Related @mysten packages (niche / pre-1.0, not yet covered in depth)
 

@@ -13,8 +13,8 @@ Works with **Claude Code** (full plugin) and other AI development tools (rules-o
 /plugin marketplace add first-mover-tw/sui-dev-agents
 /plugin install sui-dev-agents
 
-# Or direct install
-/plugin install first-mover-tw/sui-dev-agents
+# Or in one step (Claude Code 2.1.275 or later)
+/plugin install sui-dev-agents --marketplace first-mover-tw/sui-dev-agents
 ```
 
 ### Other AI Tools (Rules-Only)
