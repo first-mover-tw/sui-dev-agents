@@ -448,7 +448,7 @@ All core methods accept an `AbortSignal` via `options.signal`. Note: before sui 
 
 ### Verifying signatures (`@mysten/sui/verify`)
 
-Since sui 3.0 the `options` argument of the verify helpers is **required**: `{ client, address? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; zkLogin signatures throw). `{ address }` alone no longer type-checks. Signatures and examples: [references/grpc-and-verify.md](references/grpc-and-verify.md).
+Since sui 3.0 the `options` argument of `verifyTransactionSignature`, `isValidTransactionSignature`, `verifyPersonalMessageSignature` and `isValidPersonalMessageSignature` is **required**: `{ client, address? }` (a node verifies and, when `address` is given, also accepts the account's current address aliases) or `{ offline: true, address? }` (local check; zkLogin signatures throw). For these four, `{ address }` alone no longer type-checks. The local-only `verifySignature` and `isValidSignature` keep the old optional `{ address? }` and take neither `client` nor `offline`. Signatures and examples: [references/grpc-and-verify.md](references/grpc-and-verify.md).
 
 ---
 

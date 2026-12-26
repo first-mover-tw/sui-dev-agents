@@ -109,7 +109,7 @@ What to write today, in short form. The per-version record — what changed at e
 - **Address balances and delegated spending:** address-held balances are an additional path next to `Coin<T>` — functions that take `Coin<T>` still need coin objects. `sui::allowance` (live on mainnet since P138) gives bounded, revocable spending from the funder's address balance: created by `entry fun new` (so not from another module), it needs a lifetime cap or a rate limit, and an expiration or a rate limit; the spender calls `balance_spend`.
 - **Per-transaction scratch data (P130):** `sui::scratch` — no storage fee, access gated by `scratch::Permit<K>`, 16,384 entries per transaction → [references/scratch.md](references/scratch.md).
 - **Upgrades (P135):** `sui::package::original_package_id(cap: &UpgradeCap): ID` instead of a hand-kept original package id.
-- **Range proofs:** `verify_bulletproofs_with_dst_ristretto255(proof, bits, commitments, dst, version)`; `verify_bulletproofs_ristretto255` always aborts.
+- **Range proofs (devnet and testnet only — switched off on mainnet):** `verify_bulletproofs_with_dst_ristretto255(proof, bits, commitments, dst, version)`; `verify_bulletproofs_ristretto255` always aborts.
 - **ZK and signatures:** `sui::poseidon::poseidon_bn254` is available on all networks. `groth16::verify_groth16_proof` aborts `EInvalidVerifyingKey` (it does not return false) when the prepared verifying key length does not match the public inputs. `ecdsa_r1::secp256r1_verify` returns `false` for a SEC1 compact key (prefix `0x05`) — pass a 33-byte compressed or 65-byte uncompressed key.
 - **Errors:** annotate error constants with `#[error]`; the CLI decodes them at runtime.
 
@@ -133,7 +133,7 @@ What to write today, in short form. The per-version record — what changed at e
 - `sui move test "regex_pattern"` filters by regex. `#[mode(name,...)]` generalizes `#[test_only]`; a build with `--mode <name>` is not publishable. DeepBook is not an implicit dependency — add it in `Move.toml`.
 - Reads go through gRPC or GraphQL only: JSON-RPC is shut off on public fullnodes and removed from `@mysten/sui` 3.0 (`@mysten/sui/jsonRpc` is a stub whose constructor throws).
 
-**Not usable on mainnet — do not write code that depends on them:** forwarding addresses (`ForwardingAddressRegistry`, `0xfa`) and timestamp-based transaction expiration.
+**Not usable on mainnet — do not write code that depends on them:** forwarding addresses (`ForwardingAddressRegistry`, `0xfa`), timestamp-based transaction expiration, Ristretto255 group operations, and Bulletproof range-proof verification (`sui::rangeproofs`). The feature flags for the last two are set only when `chain != Chain::Mainnet`.
 
 **Move 2024 language features** (positional structs, macro functions, `std::internal::Permit<T>`, `extend module`, `std::type_name::with_defining_ids` / `with_original_ids`): one line each under "Move Language Updates" in [references/protocol-changes.md](references/protocol-changes.md); idioms in [references/move-idioms.md](references/move-idioms.md).
 
