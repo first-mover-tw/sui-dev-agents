@@ -966,8 +966,8 @@ bash ~/.claude/plugins/sui-dev-agents/scripts/check-sui-env.sh
 - **Quick Start:** `docs/QUICKSTART.md`
 - **Architecture:** `docs/ARCHITECTURE.md`
 - **Changelog:** `CHANGELOG.md`
-- **Skills:** `skills/*/skill.md`
-- **Agents:** `agents/*/prompt.md`
+- **Skills:** `skills/*/SKILL.md`
+- **Agents:** `agents/*.md`
 
 ---
 

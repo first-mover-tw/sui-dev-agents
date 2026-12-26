@@ -93,7 +93,7 @@ User → /sui-dev-agents:init → Command Handler → SUI CLI → Result
 - May use multiple tools
 - Can orchestrate commands
 
-**Location:** `skills/*/skill.md`
+**Location:** `skills/*/SKILL.md`
 
 **Invocation:** `/skill-name`
 
@@ -716,7 +716,7 @@ Gradual Learning
 ### Adding Custom Skills
 
 1. Create `skills/my-skill/` directory
-2. Add `skill.md` with frontmatter
+2. Add `SKILL.md` with frontmatter
 3. Claude auto-discovers
 
 ### Adding Custom Agents

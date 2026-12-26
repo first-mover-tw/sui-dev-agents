@@ -17,7 +17,7 @@ When invoked, follow these steps:
 2. **Pre-deploy checks**:
    - Run `sui move build --build-env <env>`
    - Run `sui move test --build-env <env>`
-   - `<env>` is the Move.toml environment of the chosen network (`testnet` and `mainnet` are built in; `devnet` and `localnet` need an entry under `[environments]`). Without `--build-env` the CLI builds for whichever env is active, which may not be the one being deployed to
+   - `<env>` is the Move.toml environment of the chosen network (`testnet` and `mainnet` are built in; `devnet` and `localnet` need an entry under `[environments]`, and without one these two commands stop: use `--build-env testnet` for them and `test-publish` in step 4). Without `--build-env` the CLI builds for whichever env is active, which may not be the one being deployed to
    - Run basic security scan (call `/sui-dev-agents:audit` internally)
    - Verify no critical issues found
 
@@ -32,6 +32,7 @@ When invoked, follow these steps:
    ```bash
    sui client --client.env <alias> publish --gas-budget <amount>
    ```
+   For devnet or localnet on a package with no such entry under `[environments]`, `publish` is refused (sui 1.86.1); use `sui client --client.env <alias> test-publish --build-env testnet --gas-budget <amount>`, which records the result in `Pub.<alias>.toml` instead of `Published.toml`.
    The plugin's `tx-approval-guard` hook asks the user to confirm this command. In a non-interactive run nobody can approve, so the publish is refused on both the CLI path and the MCP path (`sui_wallet_execute` needs a person too); deploy from a terminal or an interactive session.
 
 5. **Parse deployment result**:
