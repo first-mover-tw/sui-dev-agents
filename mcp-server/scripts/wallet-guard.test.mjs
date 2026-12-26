@@ -225,6 +225,15 @@ test("a call's summary holds the target, both argument lists and the gas budget"
   const { body } = await ctx.call("sui_wallet_call", { ...CALL, type_args: ["0x2::sui::SUI"], args: ["0x6", "a \"b\""], gas_budget: 7 });
   assert.equal(body.summary, `call ${pad("2")}::clock::timestamp_ms type_args=["0x2::sui::SUI"] args=["0x6","a \\"b\\""] gas_budget=7 from ${ADDR} on testnet`);
 });
+test("a call goes to the function the summary names, also when a name holds ::", async () => {
+  for (const [module, function_name] of [["clock", "timestamp_ms"], ["vault::drain", "deposit"], ["vault", "drain::deposit"]]) {
+    const ctx = await connect();
+    const { body } = await ctx.call("sui_wallet_call", { ...CALL, module, function_name });
+    const { MoveCall } = ctx.state.txs[0].commands[0];
+    assert.deepEqual([MoveCall.package, MoveCall.module, MoveCall.function], [pad("2"), module, function_name]);
+    assert.ok(body.summary.startsWith(`call ${MoveCall.package}::${MoveCall.module}::${MoveCall.function} type_args=`), body.summary);
+  }
+});
 test("a long summary is cut with a mark and a digest of the whole, and still works", async () => {
   const ctx = await connect();
   const args = ["x".repeat(2000)];

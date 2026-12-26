@@ -66160,7 +66160,9 @@ function registerWalletTools(server, overrides = {}) {
       const tx = new Transaction2();
       tx.setGasBudget(gas_budget);
       tx.moveCall({
-        target,
+        package: packageAddress,
+        module,
+        function: function_name,
         typeArguments: type_args,
         arguments: args.map((a) => a.startsWith("0x") ? tx.object(a) : tx.pure.string(a))
       });
