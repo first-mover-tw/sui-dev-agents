@@ -224,7 +224,7 @@ test("every shipped script that runs sui is covered by the tests above", () => {
   // protocol-version-check.sh has its own test file.
   const covered = ["check-sui-env.sh", "protocol-version-check.sh", ...viaCheckFast, ...STOPPERS.map(([n]) => n)];
   const found = [];
-  for (const root of ["scripts", "skills", "commands", "agents"]) {
+  for (const root of ["scripts", "skills", "agents"]) {
     for (const f of fs.readdirSync(path.join(REPO, root), { recursive: true })) {
       if (!/\.(sh|py)$/.test(f) || (root === "scripts" && /^(ci|hooks)\//.test(f)) || f.includes("node_modules")) continue;
       const src = fs.readFileSync(path.join(REPO, root, f), "utf8");

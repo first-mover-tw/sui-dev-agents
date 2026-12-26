@@ -2552,5 +2552,5 @@ test("the wallet tools are not advertised for runs where nobody can approve", ()
     const bad = fs.readFileSync(path.join(REPO, f), "utf8").split("\n").filter((l) => /headless|CI\/CD/i.test(l) && /wallet/i.test(l));
     assert.deepEqual(bad, [], f);
   }
-  assert.match(fs.readFileSync(path.join(REPO, "commands", "deploy.md"), "utf8"), /non-interactive[^\n]*(refused|denied)[^\n]*both/i);
+  assert.match(fs.readFileSync(path.join(REPO, "skills", "deploy", "SKILL.md"), "utf8"), /non-interactive[^\n]*(refused|denied)[^\n]*both/i);
 });
