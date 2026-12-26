@@ -10,7 +10,8 @@ set -euo pipefail
 #
 # The network in the question is what the call declares (confirm_network), which only the
 # plugin's bundled server is known to enforce. When that cannot be vouched for, the first line
-# says NETWORK UNKNOWN.
+# says NETWORK UNKNOWN. The same goes for what is signed (confirm_summary): the bundled server
+# refuses a summary that is not the one it made, and a call without one says CONTENTS UNKNOWN.
 #
 # Past the tool name, a failure never passes: a field that cannot be read counts against the
 # call, and an unreadable agent_id is refused like a subagent's.
@@ -33,6 +34,17 @@ shown() {
   else
     printf '%s' "(not shown)"
   fi
+}
+
+# shown_summary
+# confirm_summary for its line, with a mark when it is longer than max.
+shown_summary() {
+  local max=700 line
+  line=$(shown '.tool_input.confirm_summary' "$((max + 1))")
+  if ((${#line} > max)); then
+    line="${line:0:max} (cut)"
+  fi
+  printf '%s' "$line"
 }
 
 # emit <ask|deny> <reason>
@@ -96,10 +108,23 @@ else
 fi
 [[ "$banner" != "NETWORK UNKNOWN"* ]] || banner+=" Treat it as mainnet."
 
+contents=""
+if [[ "$tool" == sui_wallet_execute ]]; then
+  contents=$(read_filter '.tool_input.confirm_summary | if type == "string" and . != "" then "given" else "missing" end') || contents=unreadable
+  if [[ "$contents" == missing ]]; then
+    banner+="${banner:+$'\n'}CONTENTS UNKNOWN: this call does not say what it signs (confirm_summary is missing, empty or not text)."
+    [[ "$source" != bundled ]] || banner+=" The plugin's current server will refuse it."
+  fi
+  summary="(not shown)"
+  [[ "$contents" == unreadable ]] || summary=$(shown_summary)
+  # one_line hides a failing head: a summary that was given and came out empty was not read.
+  [[ "$contents" != given || "$summary" != "(none)" ]] || summary="(not shown)"
+fi
+
 reason="${banner:+$banner$'\n'}An MCP wallet tool signs and submits a transaction with the CLI's active key."$'\n'
 reason+="Network (declared): $(shown '.tool_input.confirm_network')"$'\n'
 case $tool in
-  sui_wallet_execute) reason+="Pending: $(shown '.tool_input.pending_id')" ;;
+  sui_wallet_execute) reason+="Pending: $(shown '.tool_input.pending_id')"$'\n'"Transaction (declared): $summary" ;;
   sui_wallet_transfer) reason+="Action: transfer $(shown '.tool_input.amount' 40) SUI to $(shown '.tool_input.recipient')" ;;
   sui_wallet_call) reason+="Action: call $(shown '.tool_input.package_id' 80)::$(shown '.tool_input.module' 80)::$(shown '.tool_input.function_name' 80)" ;;
   sui_wallet_publish) reason+="Action: publish $(shown '.tool_input.package_path')" ;;
@@ -108,7 +133,9 @@ esac
 # What the server signs is only known for the two shapes named here.
 case $tool in
   sui_wallet_execute)
-    [[ "$source" != bundled ]] || reason+=$'\n'"The plugin's bundled server signs exactly the transaction it simulated and refuses a network it is not connected to."
+    if [[ "$source" == bundled && "$contents" == given && "$summary" != "(not shown)" ]]; then
+      reason+=$'\n'"The plugin's bundled server signs only if this line and the network match the transaction it simulated; otherwise it refuses."
+    fi
     ;;
   sui_wallet_transfer | sui_wallet_call | sui_wallet_publish)
     reason+=$'\n'"The transaction is rebuilt from these arguments and may differ from an earlier dry run."

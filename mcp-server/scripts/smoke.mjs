@@ -89,7 +89,7 @@ const CASES = [
   { tool: 'sui_wallet_call', args: { package_id: '0x2', module: 'clock', function_name: 'timestamp_ms', type_args: [], args: ['0x6'] } },
   { tool: 'sui_wallet_publish', args: { package_path: SMOKE_PACKAGE_PATH } },
   // Never pass a pending_id one of the calls above returned: that would sign and submit it.
-  { tool: 'sui_wallet_execute', args: { pending_id: 'transfer-testnet-doesnotexist', confirm_network: 'testnet' }, expectError: true },
+  { tool: 'sui_wallet_execute', args: { pending_id: 'transfer-testnet-doesnotexist', confirm_network: 'testnet', confirm_summary: 'none' }, expectError: true },
 ];
 
 const [ct, st] = InMemoryTransport.createLinkedPair();
