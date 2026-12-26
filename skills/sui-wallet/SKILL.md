@@ -31,7 +31,7 @@ There is no MCP tool for upgrades; use `sui client upgrade`.
 | `address`, `0x2::object::ID` | `"0x…"` | `address 0x…`, `id 0x…` |
 | `0x1::string::String`, `0x1::ascii::String` | `"hi"` (printable ASCII only for `ascii`) | `string "hi"`, `ascii "hi"` |
 
-Refused at the dry run: a value that does not fit its type, a wrong number of arguments, a function the node does not return, and parameters this tool does not encode (vectors, `Option`, a generic `T` by value). For those, use `sui client call` or `sui client ptb`.
+Refused at the dry run: a value that does not fit its type, a wrong number of arguments, a function the node does not return, and parameters this tool does not encode (vectors, `Option`, a generic `T` by value, so generic calls whose argument is a bare type parameter, such as `0x2::transfer::public_freeze_object<T>` or `public_share_object<T>`, cannot be called with this tool). A reference parameter is always taken as an object, so functions that take `&String`, `&u64`, `&ID` or `&vector<…>` cannot be called with this tool either. For those, use `sui client call` or `sui client ptb`.
 
 `type_args` are type tags with hex addresses, such as `0x2::sui::SUI`. Move Registry names (`@org/app::m::T`) are refused, also inside another type, as they are for `package_id`: look the address up first.
 
