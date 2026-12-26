@@ -477,9 +477,11 @@ script_words() {
       return
     }
     if (interp) {
-      # (A value of -o is a plain name: `-login` and `-norc` hold an "o" and take none.)
+      # (`-login` and `-norc` hold an "o" and take no value: what is taken for one may be the
+      # script, so it is a candidate too. A path, or a further option, is never taken.)
       if (optval) {
-        taken = (optval == 2 || x ~ /^[a-z_]+$/)
+        taken = (optval == 2 || x !~ /[.\/]|^[-+]/)
+        if (taken && optval == 1) emit(x, ran)
         optval = 0
         if (taken) return
       }
@@ -574,12 +576,19 @@ script_words() {
     cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = ""; wrapval = 0; redir = 0; cdarg = 0; duration = 0
   }
   function odd(text, mark) { return gsub(mark, "", text) % 2 }
+  # A line without its complete quoted strings.
+  function bare(l) {
+    gsub(/"[^"]*"/, "", l)
+    gsub(sq "[^" sq "]*" sq, "", l)
+    return l
+  }
   # The word that ends the heredoc a line opens; "" when the "<<" may be something else.
   function opener(l,   before, rest, s, q) {
     if (!match(l, /<<-?[ \t]*[\\\047"]?[A-Za-z_][A-Za-z0-9_-]*/)) return ""
     before = substr(l, 1, RSTART - 1)
     s = substr(l, RSTART, RLENGTH)
     rest = substr(l, RSTART + RLENGTH)
+    before = bare(before)
     if (before ~ /<$/ || before ~ /\(\(/ || before ~ /(^|[ \t;&|()])#/) return ""
     if (before !~ /\$\(/ && (odd(before, "\"") || odd(before, sq))) return ""
     dashed = (s ~ /^<<-/)
@@ -614,7 +623,7 @@ script_words() {
         if (dashed) sub(/^\t+/, "", k)
         if (k == s) break
       }
-      until = j; body = !fed_to_shell(lines[i])
+      until = j; body = !fed_to_shell(bare(lines[i]))
       quote0 = quote; w0 = w; have0 = have
     }
   }

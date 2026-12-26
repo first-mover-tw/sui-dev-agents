@@ -2114,6 +2114,24 @@ test("a path in the text of a heredoc is not refused, whatever else the text hol
     `cat <<-EOF > report.md\n\t${body}\n\tEOF`,
   ], cwd);
 });
+test("a # or a shell word in a quoted title does not make the text of a heredoc a script", () => {
+  const cwd = scriptDir({});
+  const body = "Merged `origin/mainnet` in.";
+  const cat = `"$(cat <<'EOF'\n${body}\nEOF\n)"`;
+  assertQuiet([
+    `gh pr create --title "Fix #12" --body ${cat}`,
+    `gh pr create --title "Fix bash hook" --body ${cat}`,
+    `gh pr create --title "Load source maps" --body ${cat}`,
+    `git commit -m "Fix #12" -m ${cat}`,
+    `git commit -m "don't" -F - <<'EOF'\n${body}\nEOF`,
+    `gh issue create --title 'close #12' --body-file - <<'EOF'\n${body}\nEOF`,
+  ], cwd);
+  // outside quotes the same words still count
+  assertDecided([
+    "echo \"a\" # like <<EOF\n./deploy-mainnet.sh\nEOF",
+    "bash -s \"a b\" <<'EOF'\n./deploy-mainnet.sh\nEOF",
+  ], cwd);
+});
 test("every change of directory counts, repeated words included", () => {
   const up = scriptDir({ "ship.sh": SIGNS, "x/y/keep": "" });
   assertDecided(["cd .. && cd .. && ./ship.sh"], path.join(up, "x", "y"));
@@ -2143,6 +2161,16 @@ test("a launcher's duration may be a variable or start with a point", () => {
 test("a long option of a shell does not swallow the script", () => {
   const cwd = scriptDir({ "ship.sh": SIGNS });
   assertDecided(["bash -login ship.sh", "bash -norc ship.sh", "bash -posix ship.sh", "bash -euo pipefail ship.sh"], cwd);
+});
+test("an option value of any case does not hide the script that follows it", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS, "deploy": SIGNS });
+  assertDecided(["zsh -o PIPE_FAIL ship.sh", "zsh -o ERR_EXIT ./ship.sh", "zsh -o extendedGlob ship.sh",
+    "bash -O compat31 ship.sh", 'bash -o "$OPT" ship.sh', "bash --rcfile /dev/null ship.sh"], cwd);
+  // an option that only holds an "o" takes no value: the word after it is the script
+  assertDecided(["bash -login deploy", "bash -posix deploy", "bash -login ship.sh", "bash -norc ship.sh"], cwd);
+  // nor does it swallow the -c that follows
+  assertDecided(["bash -login -c 'echo hi; ./ship.sh'", "bash -noprofile -norc -c 'echo hi; ./ship.sh'"], cwd);
+  assertQuiet(["bash -euo pipefail -c 'echo hi'", "zsh -o PIPE_FAIL missing.sh"], cwd);
 });
 test("a script named after one that is the hook's own input is still read", () => {
   const cwd = scriptDir({ "ship.sh": SIGNS });
