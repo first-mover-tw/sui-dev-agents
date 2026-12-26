@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The nine commands are skills now:** `commands/<name>.md` moved to `skills/<name>/SKILL.md` (Claude Code's plugin reference says to prefer `skills/` for new plugins). The names you type are the same, `/sui-dev-agents:deploy` and the rest (compared on Claude Code 2.1.358, before and after). `deploy` and `upgrade` set `disable-model-invocation: true`: only a command you type starts them, and Claude's own attempt to start one is refused (tried on 2.1.358).
+- `skills/sui-developer/SKILL.md` went from 499 lines to 353 (46 KB to 16 KB). It now holds a "Current rules" list of what to write today; the record of what changed at each protocol version, with its source cites, moved unchanged to `references/protocol-changes.md`.
+- `skills/sui-ts-sdk/SKILL.md` went from 730 lines to 496 (33 KB to 20 KB). Cloning, serialization, `makeMoveVec`, gas configuration and expirations, and address-balance withdrawals moved to `references/transaction-details.md`; gRPC transport options and signature verification to `references/grpc-and-verify.md`. Three short examples became one-line pointers.
+- `README.md` gives the one-step install line (`/plugin install sui-dev-agents --marketplace first-mover-tw/sui-dev-agents`).
+
+### Added
+- `skills/sui-ts-sdk/references/executors.md`: `SerialTransactionExecutor` and `ParallelTransactionExecutor` for many transactions from one signer, checked against `@mysten/sui` 3.2.0.
+- `skills/sui-wallet/SKILL.md` points to the community skill `sui-agent-wallets` for an agent that signs with nobody approving each send, which this plugin does not cover.
+- `scripts/ci/validate-plugin.sh` fails when a skill's `name` differs from its directory.
+
+### Removed
+- `skills/test-skills.sh`: nothing ran it, and its one check is now in `validate-plugin.sh`.
+
 ## [2.21.3] - 2026-12-26
 
 ### Fixed

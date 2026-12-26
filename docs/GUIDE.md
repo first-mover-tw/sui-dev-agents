@@ -132,7 +132,7 @@ Run comprehensive test suite.
 
 ### `/sui-dev-agents:deploy`
 
-Deploy contracts to network.
+Deploy contracts to network. Runs only when you type it: Claude cannot start this command on its own.
 
 **Usage:**
 ```bash
@@ -189,7 +189,7 @@ Security audit and vulnerability scan.
 
 ### `/sui-dev-agents:upgrade`
 
-Upgrade deployed contracts.
+Upgrade deployed contracts. Runs only when you type it: Claude cannot start this command on its own.
 
 **Usage:**
 ```bash

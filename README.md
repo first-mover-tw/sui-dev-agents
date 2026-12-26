@@ -163,8 +163,8 @@ Skills can be configured via `.sui-full-stack.json`:
 - **Complete Guide:** `docs/GUIDE.md` — Full usage guide
 - **Architecture:** `docs/ARCHITECTURE.md` — Component design
 - **Platform Guides:** `docs/platforms/` — Installation for 14 AI tools
-- **Commands:** `commands/*.md` — 9 command references
-- **Skills:** `skills/*/SKILL.md` — 27 skill docs
+- **Commands:** `skills/{init,build,test,deploy,audit,gas,upgrade,mcp-status,wallet-status}/SKILL.md` — 9 command references
+- **Skills:** `skills/sui-*/SKILL.md` and `skills/move-code-quality/SKILL.md` — 27 skill docs
 - **Agents:** `agents/*.md` — 19 agent definitions
 - **Rules:** `rules/**/*.md` — 5 coding conventions
 - **MCP Server:** `mcp-server/` — 15 gRPC tools; ships prebuilt as `mcp-server/bundle/server.mjs`

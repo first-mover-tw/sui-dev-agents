@@ -103,7 +103,7 @@ elif FM_OUT=$(PLUGIN_ROOT="$PLUGIN_ROOT" ruby -ryaml -rdate -e '
   bad = 0
   ARGV.each do |path|
     rel = path.sub(ENV["PLUGIN_ROOT"] + "/", "")
-    need = path.include?("/commands/") ? %w[description] : %w[name description]
+    need = %w[name description]
     m = File.read(path, encoding: "UTF-8").match(/\A---\r?\n(.*?)\r?\n---\s*$/m)
     if m.nil?
       bad += 1
@@ -138,7 +138,7 @@ elif FM_OUT=$(PLUGIN_ROOT="$PLUGIN_ROOT" ruby -ryaml -rdate -e '
   end
   puts "#{ARGV.size} files" if bad.zero?
   exit(bad.zero? ? 0 : 1)
-' "$PLUGIN_ROOT"/skills/*/SKILL.md "$PLUGIN_ROOT"/agents/*.md "$PLUGIN_ROOT"/commands/*.md 2>&1); then
+' "$PLUGIN_ROOT"/skills/*/SKILL.md "$PLUGIN_ROOT"/agents/*.md 2>&1); then
   echo "OK ($FM_OUT)"
 else
   echo "FAIL"

@@ -20,7 +20,6 @@
     "defi"
   ],
   "skills": "./skills/",
-  "commands": "./commands/",
   "mcpServers": {
     "sui-dev-mcp": {
       "command": "node",

@@ -276,7 +276,6 @@ The plugin is configured via `.claude-plugin/plugin.json`:
   "name": "sui-dev-agents",
   "version": "<release>",
   "skills": "./skills/",
-  "commands": "./commands/",
   "mcpServers": { "sui-dev-mcp": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/mcp-server/bundle/server.mjs"] } },
   "agents": ["./agents/sui-supreme.md", "..."]
 }
