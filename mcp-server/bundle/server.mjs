@@ -8238,7 +8238,7 @@ var require_binary_writer = __commonJS({
        * Write a `sint64` value, a signed, zig-zag-encoded 64-bit varint.
        */
       sint64(value) {
-        let long = pb_long_1.PbLong.from(value), sign = long.hi >> 31, lo = long.lo << 1 ^ sign, hi = (long.hi << 1 | long.lo >>> 31) ^ sign;
+        let long = pb_long_1.PbLong.from(value), sign2 = long.hi >> 31, lo = long.lo << 1 ^ sign2, hi = (long.hi << 1 | long.lo >>> 31) ^ sign2;
         goog_varint_1.varint64write(lo, hi, this.buf);
         return this;
       }
@@ -46236,12 +46236,12 @@ var Duration$Type = class extends import_runtime6.MessageType {
     let match = json2.match(/^(-?)([0-9]+)(?:\.([0-9]+))?s/);
     if (match === null) throw new Error("Unable to parse Duration from JSON string. Invalid format.");
     if (!target) target = this.create();
-    let [, sign, secs, nanos] = match;
-    let longSeconds = import_runtime6.PbLong.from(sign + secs);
+    let [, sign2, secs, nanos] = match;
+    let longSeconds = import_runtime6.PbLong.from(sign2 + secs);
     if (longSeconds.toNumber() > 315576e6 || longSeconds.toNumber() < -315576e6) throw new Error("Unable to parse Duration from JSON string. Value out of range.");
     target.seconds = longSeconds.toBigInt();
     if (typeof nanos == "string") {
-      let nanosStr = sign + nanos + "0".repeat(9 - nanos.length);
+      let nanosStr = sign2 + nanos + "0".repeat(9 - nanos.length);
       target.nanos = parseInt(nanosStr);
     }
     return target;
@@ -60964,7 +60964,7 @@ function ecdsa(Point2, hash2, ecdsaOpts = {}) {
     }
     return { seed, k2sig };
   }
-  function sign(message, secretKey, opts2 = {}) {
+  function sign2(message, secretKey, opts2 = {}) {
     const { seed, k2sig } = prepSig(message, secretKey, opts2);
     const drbg = createHmacDrbg(hash_.outputLen, Fn2.BYTES, hmac2);
     const sig = drbg(seed, k2sig);
@@ -61017,7 +61017,7 @@ function ecdsa(Point2, hash2, ecdsaOpts = {}) {
     utils,
     lengths,
     Point: Point2,
-    sign,
+    sign: sign2,
     verify,
     recoverPublicKey,
     Signature,
@@ -62502,7 +62502,7 @@ function eddsa(Point2, cHash, eddsaOpts = {}) {
     const msg = concatBytes2(...msgs);
     return modN_LE(hash2(domain2(msg, abytes2(context, void 0, "context"), !!prehash)));
   }
-  function sign(msg, secretKey, options = {}) {
+  function sign2(msg, secretKey, options = {}) {
     validateObject(options, {}, {}, "options");
     msg = copyBytes2(abytes2(msg, void 0, "message"));
     if (prehash)
@@ -62592,7 +62592,7 @@ function eddsa(Point2, cHash, eddsaOpts = {}) {
   return Object.freeze({
     keygen: createKeygen(randomSecretKey, getPublicKey),
     getPublicKey,
-    sign,
+    sign: sign2,
     verify,
     utils,
     Point: Point2,
@@ -65976,15 +65976,29 @@ async function buildAndDryRun(tx, sender) {
   });
   return { txBytes, dryRun };
 }
-async function signAndSubmit(txBytes, sender) {
+async function sign(txBytes, sender) {
   const keypair = getActiveKeypair();
   if (!keypair || keypair.toSuiAddress() !== sender) throw new Error(`Cannot load keypair for ${sender}`);
   const { signature } = await keypair.signTransaction(txBytes);
+  return signature;
+}
+function submit(txBytes, signature) {
   return getSuiClient().core.executeTransaction({
     transaction: txBytes,
     signatures: [signature],
     include: { effects: true }
   });
+}
+function outcome(result) {
+  const answer = typeof result === "object" && result !== null ? result : {};
+  const tx = answer.Transaction ?? answer.FailedTransaction;
+  const statuses = [tx?.status, tx?.effects?.status].filter((status) => status != null);
+  const failed = statuses.find((status) => status.success === false);
+  if (answer.$kind === "FailedTransaction" || failed) {
+    return { status: "FAILED_ON_CHAIN", error: (failed ?? statuses[0])?.error ?? null };
+  }
+  const succeeded = statuses.length > 0 && statuses.every((status) => status.success === true);
+  return { status: answer.$kind === "Transaction" && succeeded ? "EXECUTED" : "SUBMITTED", error: null };
 }
 function realDeps() {
   return {
@@ -65993,7 +66007,8 @@ function realDeps() {
     activeAddress: getActiveAddress,
     moveFunction: readMoveFunction,
     dryRun: buildAndDryRun,
-    signAndSubmit,
+    sign,
+    submit,
     now: Date.now,
     randomHex: () => randomBytes3(4).toString("hex")
   };
@@ -66436,20 +66451,42 @@ function registerWalletTools(server, overrides = {}) {
           `This transaction was simulated for ${pending.signer}, but the active address is now ${address ?? "not set"}. Nothing was signed; run the dry run again.`
         );
       }
+      let signature;
       try {
-        const result = await deps.signAndSubmit(pending.txBytes, pending.signer);
+        signature = await deps.sign(pending.txBytes, pending.signer);
+      } catch (e) {
+        return errorResult(
+          `Execution failed before anything was sent: ${e.message}
+Nothing was sent. This pending_id is used up: run the dry run again.`
+        );
+      }
+      try {
+        const result = await deps.submit(pending.txBytes, signature);
+        const { status, error: error61 } = outcome(result);
+        const notes = {
+          EXECUTED: {},
+          FAILED_ON_CHAIN: {
+            error: error61,
+            note: "The transaction reached the chain and failed there: gas was charged and nothing else changed. This pending_id is used up."
+          },
+          SUBMITTED: {
+            note: "The node's answer does not say whether the transaction succeeded. Look its digest up before preparing it again."
+          }
+        };
         return {
           content: [{
             type: "text",
             text: safeStringify({
               action: ACTIONS[pending.kind],
-              status: "EXECUTED",
+              status,
               pending_id: pending.id,
               network: chain2.network,
               chain_id: chain2.chainId,
+              ...notes[status],
               result
             })
-          }]
+          }],
+          ...status === "FAILED_ON_CHAIN" ? { isError: true } : {}
         };
       } catch (e) {
         return errorResult(
