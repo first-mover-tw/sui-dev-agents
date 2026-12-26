@@ -72,14 +72,14 @@ Name the env on the command with `--client.env <alias>`, directly after `sui cli
 
 ### Stage 1: Devnet
 ```bash
-sui client --client.env devnet publish --dry-run --gas-budget 2000000000
-sui client --client.env devnet publish --gas-budget 2000000000
+sui client --client.env devnet test-publish --build-env testnet --dry-run --gas-budget 2000000000
+sui client --client.env devnet test-publish --build-env testnet --gas-budget 2000000000
 ```
-Quick iteration, no verification needed.
+Quick iteration, no verification needed. Devnet is not one of the environments a package has by default (`testnet` and `mainnet` are), so `sui client publish` refuses it and points to `test-publish` (sui 1.86.1). `test-publish` records the result in `Pub.devnet.toml` (do not commit it) and leaves `Published.toml` alone; `--build-env` names the `Move.toml` environment the package is built as; it is required the first time and kept in `Pub.devnet.toml`. Dependency addresses come from that file, not from the dependencies' testnet entries in `Published.toml`: a dependency with no entry in `Pub.devnet.toml` is reported as unpublished, and `--publish-unpublished-deps` publishes it in the same run. The same applies to localnet. A package that lists devnet under `[environments]` in `Move.toml` can use `publish`.
 
 ### Stage 2: Testnet
 ```bash
-sui move test              # run all tests first
+sui move test --build-env testnet   # test the build that gets published: without --build-env the CLI builds for the active env
 sui client --client.env testnet publish --dry-run --gas-budget 2000000000
 sui client --client.env testnet publish --gas-budget 2000000000
 ```

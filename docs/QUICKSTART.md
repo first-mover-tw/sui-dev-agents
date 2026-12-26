@@ -305,7 +305,7 @@ cp ~/.claude/plugins/sui-dev-agents/examples/CLAUDE.md ./.claude/
 
 ```bash
 # View skill documentation
-cat ~/.claude/plugins/sui-dev-agents/skills/sui-full-stack/skill.md
+cat ~/.claude/plugins/sui-dev-agents/skills/sui-full-stack/SKILL.md
 
 # Check command reference
 ls ~/.claude/plugins/sui-dev-agents/commands/
