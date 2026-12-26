@@ -266,7 +266,7 @@ function typeText(body: SuiClientTypes.OpenSignatureBody): string {
 const parameterText = ({ reference, body }: SuiClientTypes.OpenSignature) =>
   (reference === null ? "" : reference === "mutable" ? "&mut " : "&") + typeText(body);
 
-/** Why gas_budget cannot be used, or null. The SDK reports a fraction or a negative as "Invalid u64 undefined". */
+/** Why gas_budget cannot be used, or null. The SDK reports a fraction or a negative only as "Invalid u64". */
 const gasBudgetError = (gas_budget: number) =>
   Number.isSafeInteger(gas_budget) && gas_budget > 0 ? null : "Error: gas_budget must be a whole number of MIST, 1 or more";
 

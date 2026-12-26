@@ -478,7 +478,8 @@ test("a gas budget that is not a whole positive number of MIST is refused before
     assert.ok(publish.isError, `publish ${gas_budget}`);
     assert.match(publish.text, /gas_budget/, `publish ${gas_budget}`);
     assert.doesNotMatch(publish.text, /Build failed/, `publish ${gas_budget}`);
-    assert.deepEqual([ctx.state.functionReads.length, ctx.state.dryRuns], [0, 0], `${gas_budget}`);
+    // Not the chain id either: the refusal needs nothing from the node.
+    assert.deepEqual([ctx.state.chainLookups, ctx.state.functionReads.length, ctx.state.dryRuns], [0, 0, 0], `${gas_budget}`);
   }
   const ctx = await connect();
   assert.ok(!(await ctx.call("sui_wallet_call", { ...CALL, gas_budget: 1 })).isError);
