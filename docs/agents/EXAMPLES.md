@@ -37,7 +37,7 @@ Agent({
    - Task 5: Frontend (sui-development-agent → sui-frontend-subagent)
    - Task 6: Testing (sui-development-agent → sui-tester-subagent)
    - Task 7: Security (sui-infrastructure-agent → sui-security-guard-subagent)
-   - Task 8: Deployment (sui-development-agent → sui-deployer-subagent)
+   - Task 8: Deployment (sui-development-agent → sui-deployer-subagent builds, tests and dry-runs; the main conversation publishes, with the user's approval)
 
 3. **Final output**:
    ```json

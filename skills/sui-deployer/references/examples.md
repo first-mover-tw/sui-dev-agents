@@ -12,8 +12,7 @@ echo "Deploying to $NETWORK..."
 # Stop if there is no wallet config: sui would create one and print its recovery phrase
 echo n | sui client active-address > /dev/null || { echo "No Sui wallet config: run 'sui client' first" >&2; exit 1; }
 
-# Switch network
-sui client switch --env "$NETWORK"
+# The env is named on each command: a switch would persist for every terminal and session
 
 # Run tests
 echo "Running tests..."
@@ -22,11 +21,11 @@ sui move test
 # Dry-run
 echo "Dry-running publish..."
 # P143 charges 1 SUI + 0.01 SUI/module + 0.01 SUI/dependency per publish/upgrade up front, so the budget must exceed it (see SKILL.md)
-sui client publish --dry-run --gas-budget 2000000000
+sui client --client.env "$NETWORK" publish --dry-run --gas-budget 2000000000
 
 # Publish
 echo "Publishing..."
-RESULT=$(sui client publish --gas-budget 2000000000 --json)
+RESULT=$(sui client --client.env "$NETWORK" publish --gas-budget 2000000000 --json)
 
 # Extract IDs
 PACKAGE_ID=$(echo "$RESULT" | jq -r '.objectChanges[] | select(.type=="published") | .packageId')
@@ -47,13 +46,14 @@ echo "Deployed to $NETWORK"
 #!/bin/bash
 set -e
 
-UPGRADE_CAP=$1
-[ -z "$UPGRADE_CAP" ] && echo "Usage: upgrade.sh <UPGRADE_CAP_ID>" && exit 1
+NETWORK=$1
+UPGRADE_CAP=$2
+[ -z "$UPGRADE_CAP" ] && echo "Usage: upgrade.sh <NETWORK> <UPGRADE_CAP_ID>" && exit 1
 
 # Same check as in the deployment script
 echo n | sui client active-address > /dev/null || { echo "No Sui wallet config: run 'sui client' first" >&2; exit 1; }
 
 sui move test
-sui client upgrade --upgrade-capability "$UPGRADE_CAP" --gas-budget 2000000000 --json  # upgrades pay the same P143 charge as publishes
+sui client --client.env "$NETWORK" upgrade --upgrade-capability "$UPGRADE_CAP" --gas-budget 2000000000 --json  # upgrades pay the same P143 charge as publishes
 echo "Upgrade complete"
 ```

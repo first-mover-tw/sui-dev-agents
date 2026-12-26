@@ -1,7 +1,5 @@
 # SUI Dev Agents - Complete Usage Guide
 
-**Version 2.5.0**
-
 Complete guide to building production-ready SUI blockchain applications using the sui-dev-agents plugin. Aligned with SUI SDK v3, dApp Kit v3, and Move 2024 Edition.
 
 ## Table of Contents
@@ -554,7 +552,9 @@ Built-in MCP server (`mcp-server/`) provides 15 tools for on-chain data queries 
 - `summary` is one line the server builds from the values the transaction was built from, for example `transfer 100000000 MIST to 0x… from 0x… on testnet`. `sui_wallet_execute` must repeat it exactly in `confirm_summary`; on any difference the server signs nothing, keeps the `pending_id` usable and does not say what the right line is. Target, gas budget, signer and network come before the arguments or the path, so a long line loses only the end of those. So what the approval shows is the server's own description of what gets signed.
 - `sui_wallet_call` reads the function's parameter types from the node and encodes each string in `args` by its type: objects, `u8` to `u256`, `bool`, `address`, `0x2::object::ID` and the two standard string types. The summary shows what was encoded, for example `args=[u64 1000000, object 0x…06]`. Values that do not fit, a wrong number of arguments and other parameter types (vectors, `Option`, a generic `T` by value) are refused at the dry run. A reference parameter is always taken as an object, so functions that take `&String`, `&u64`, `&ID` or `&vector<…>` cannot be called with this tool. `type_args` must be type tags with hex addresses; Move Registry names are refused there and in `package_id`.
 - `sui_wallet_execute` carries `requiresUserInteraction`, so Claude Code asks a person on every call, even when an allow rule covers the tool. Where nobody can answer, the call is refused.
-- `status: "EXECUTED"` means the submission returned, not that the transaction succeeded: check `result`, where an on-chain failure shows as `result.$kind: "FailedTransaction"`.
+- `sui_wallet_execute` answers with one of three statuses, read from the effects in the node's answer. `EXECUTED`: the effects report success. `FAILED_ON_CHAIN` (an error result, with `error`): the effects report a failure, so the transaction reached the chain, gas was charged and nothing else changed. `SUBMITTED`: the answer holds no effects or contradicts itself, so it does not say how the transaction went. Every answer carries `digest`, computed from the bytes that were signed: look it up. In all three the `pending_id` is used up.
+- If the key cannot be loaded or signing fails, the answer says that nothing was sent. If the submission itself throws, the transaction may still have reached the network: the message gives its digest to look up before preparing it again.
+- `sui_wallet_transfer` takes a `recipient` only as `0x` followed by all 64 hex digits, and an `amount` only if it is a positive number of SUI with at most 9 decimals and 15 significant digits; the MIST in the summary are read from its decimal digits. `gas_budget` has to be a whole number of MIST, 1 or more.
 - The `wallet-execute-guard` and `tx-approval-guard` hooks (below) cover the MCP path and direct `sui client` commands. They are reminders, not a sandbox.
 
 ### Configuration
@@ -649,10 +649,10 @@ The hooks read text; they are not a sandbox. They stop the ordinary way of signi
 
 - The hook matches a server named `sui-dev-mcp` (bundled, or configured by hand under that name). This server registered under another name is covered only by `requiresUserInteraction`; another wallet server is not covered at all.
 - The question for `sui_wallet_execute` shows the server's summary of the arguments, not the effects of the transaction. For a publish that is the number of modules and dependencies, one digest over the bytecode and the dependency ids, and the path, not the code itself; the ids are in `dependencies` of the dry-run result. A summary over 600 characters is cut at the end, with a mark and a digest of the whole line, and the question says `CONTENTS INCOMPLETE`: read the full `type_args` and `args` (or `package_path`) in the dry-run result.
-- A recipient, package or signer is shown as the full 64-digit address. A recipient typed one digit short is therefore visible as a padded address, but not refused: compare it with the one you meant. The same goes for object ids, addresses and type arguments in a call.
+- A recipient, package or signer is shown as the full 64-digit address. A transfer refuses a recipient that is not written out in full. In a call, a short package id, object id, address or type argument (`0x2`, `0x6`) is still accepted and shown padded: one typed a digit short is visible as a padded address, but not refused, so compare it with the one you meant.
 - The parameter types come from the node, like the simulation itself: use a node you trust. The line says which values a call passes, not what the function does with them.
 - An older or hand-configured server gets no such binding: the line is then only what the call declares, and the question does not vouch for it.
-- `EXECUTED` is not "succeeded" (see above).
+- `EXECUTED` is what the node answered at submission. `SUBMITTED` leaves the outcome open (see above).
 
 **A second layer:** permission rules in your settings ask independently of the hooks. They are also text matching, and this Bash rule asks for read-only `sui client` commands too:
 
