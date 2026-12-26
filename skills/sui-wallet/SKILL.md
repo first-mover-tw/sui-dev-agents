@@ -19,13 +19,29 @@ Available via the `sui-dev-mcp` server:
 
 There is no MCP tool for upgrades; use `sui client upgrade`.
 
+### Arguments of `sui_wallet_call`
+
+`args` is one string per parameter, in order, without the `TxContext`. The server reads the function's parameter types from the node, encodes each string by its type and shows the encoded value:
+
+| Parameter | Give | Shown as |
+|-----------|------|----------|
+| object (any reference, or a struct by value) | `"0x6"` | `object 0x…06` (64 digits) |
+| `u8` … `u256` | `"1000000"` (decimal digits only) | `u64 1000000` |
+| `bool` | `"true"` or `"false"` | `bool true` |
+| `address`, `0x2::object::ID` | `"0x…"` | `address 0x…`, `id 0x…` |
+| `0x1::string::String`, `0x1::ascii::String` | `"hi"` (printable ASCII only for `ascii`) | `string "hi"`, `ascii "hi"` |
+
+Refused at the dry run: a value that does not fit its type, a wrong number of arguments, a function the node does not return, and parameters this tool does not encode (vectors, `Option`, a generic `T` by value). For those, use `sui client call` or `sui client ptb`.
+
+`type_args` are type tags with hex addresses, such as `0x2::sui::SUI`. Move Registry names (`@org/app::m::T`) are refused, also inside another type, as they are for `package_id`: look the address up first.
+
 ## Transaction Flow
 
 **Dry run → the user approves → `sui_wallet_execute`**:
 
 1. Call `sui_wallet_transfer`, `sui_wallet_call` or `sui_wallet_publish`. The server checks the node's chain id against its `SUI_NETWORK`, builds the transaction and simulates it.
 2. It returns `status: "PENDING_APPROVAL"` with `pending_id`, `summary`, `network`, `chain_id`, `signer`, the `dry_run` result (effects, gas) and an `instruction`.
-3. Show the user `summary` and what the simulation did. `summary` is one line the server builds from the values the transaction was built from: amount and recipient, or call target and arguments, or module and dependency counts with a digest over both and the package path; always with signer and network. A long one is cut at the end of the arguments or path and ends with ` ...(cut <n> more) sha256=…`: then show the user the full arguments as well. Recipient, package and signer are shown as full 64-digit addresses, so a short one is visible as the padded address it stands for. A recipient or `package_id` that is not a hex address is refused.
+3. Show the user `summary` and what the simulation did. `summary` is one line the server builds from the values the transaction was built from: amount and recipient, or call target with its type arguments and typed arguments (`args=[u64 1000000, object 0x…06]`), or module and dependency counts with a digest over both and the package path; always with signer and network. A long one is cut at the end of the arguments or path and ends with ` ...(cut <n> more) sha256=…`: then show the user the full `type_args` and `args` (or `package_path`) of the dry-run result as well. Recipient, package and signer are shown as full 64-digit addresses, so a short one is visible as the padded address it stands for. A recipient or `package_id` that is not a hex address is refused.
 4. Call `sui_wallet_execute` with `pending_id`, `confirm_network` (the `network` from step 2) and `confirm_summary` (the `summary`, copied exactly: one different character and the server refuses, without using up the `pending_id`). Claude Code asks the user on every call, and the question shows that line. Once approved, it sends exactly the simulated bytes.
 5. Check `result`. `status: "EXECUTED"` only means the submission returned: an on-chain failure shows as `result.$kind: "FailedTransaction"`.
 
