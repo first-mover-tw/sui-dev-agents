@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.21.1] - 2026-12-26
+
+### Fixed
+- **`sui_wallet_transfer` paid a padded address when the recipient was typed short.** `0x2222`, or an address one digit short, was padded with zeros and accepted; the summary showed the padded form, which nobody spots in 64 digits. The recipient now has to be `0x` followed by all 64 hex digits. Short ids in `sui_wallet_call` (`0x2`, `0x6`) are unchanged.
+- **`sui_wallet_transfer` could be 1 MIST short, or prepare a transfer of nothing.** `1.001` SUI became 1000999999 MIST (floating point), and `0` or `1e-10` became 0 MIST. The MIST are now read from the decimal digits of the amount; an amount with more than 9 decimals or 15 significant digits, or below 1 MIST, is refused.
+- **`sui_wallet_execute` answered `EXECUTED` for a transaction that failed on chain.** The status is now read from the effects in the node's answer: `FAILED_ON_CHAIN` (an error, with the error) when they report a failure, `SUBMITTED` when the answer holds no effects and so does not say how it went. Every answer, and the message when the submission throws, carries the digest of the signed bytes to look up. A key that cannot be loaded is reported as "nothing was sent" instead of "may still have reached the network".
+- `sui_wallet_call` and `sui_wallet_publish` answered `Invalid u64 undefined` for a `gas_budget` of `1.5`, `-1` or `1e21`; they now say what a gas budget has to be, before reading anything from the node or building.
+- `sui_wallet_call` accepted `0x2::sui::SUI<u8` (and other type arguments with text after the part the parser understood) as `0x2::sui::SUI`. Such a type argument is refused.
+- The refusal of an argument now shows a reference parameter with its `&` (`&0x…01::string::String`): without it, a function taking `&String` looked as if it took text.
+- `sui-tester` and `sui-red-team` told a subagent to run `sui client call --skip-signing` on a local fork, which the signing hook refuses in a subagent; they now say to run it from the main conversation. `docs/agents/EXAMPLES.md` still had the deployer subagent deploy.
+- The deploy examples in `skills/sui-deployer/references/examples.md` and `commands/deploy.md` name the env on the command (`--client.env`) instead of switching it; the upgrade example takes the network as its first argument.
+- `docs/GUIDE.md` no longer carries a version line (it said 2.5.0).
+
 ## [2.21.0] - 2026-12-26
 
 ### Changed
