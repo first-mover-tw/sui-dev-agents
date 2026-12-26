@@ -187,19 +187,22 @@ function toAddress(value: string): string | null {
 }
 
 /**
- * Where a transfer pays, or null unless value is the whole address. A short form is not padded
- * here: one missing digit would become another address, and a transfer cannot be taken back.
+ * An address somebody is paid at or named by (a transfer's recipient, an address argument of a
+ * call), or null unless value is the whole address. A short form is not padded here: one missing
+ * digit would become another address, every address is a valid one, and a transfer cannot be
+ * taken back.
  */
-function toRecipient(value: string): string | null {
+function toFullAddress(value: string): string | null {
   return /^0x[0-9a-fA-F]{64}$/.test(value) ? value.toLowerCase() : null;
 }
 
 /**
- * An amount of SUI in MIST, or null when it cannot be taken exactly. The digits come from the
- * shortest decimal form of the number, never from a product: 1.001 * 1e9 is 1000999999.9999999.
- * Past 15 significant digits that form is not sure to be the number that was typed.
+ * An amount of SUI in MIST, "too large" for one that does not fit a u64, or null when it cannot
+ * be taken exactly. The digits come from the shortest decimal form of the number, never from a
+ * product: 1.001 * 1e9 is 1000999999.9999999. Past 15 significant digits that form is not sure
+ * to be the number that was typed.
  */
-function suiToMist(amount: number): bigint | null {
+function suiToMist(amount: number): bigint | "too large" | null {
   // String() writes small and large numbers with an exponent: 1e-9, 1.5e+21.
   const parts = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(String(amount));
   if (!parts) return null;
@@ -208,10 +211,14 @@ function suiToMist(amount: number): bigint | null {
   if (digits.replace(/^0+|0+$/g, "").length > 15) return null;
   // The amount is digits * 10^(exponent - fraction.length) SUI; a MIST is 10^-9 of one.
   const shift = Number(exponent) - fraction.length + 9;
-  // Below zero the amount has a part smaller than 1 MIST; 20 zeros are already past a u64.
-  if (shift < 0 || shift > 20) return null;
+  // Below zero the amount has a part smaller than 1 MIST.
+  if (shift < 0) return null;
+  // (String() writes no number but 0 with only zeros for digits, and 0 without an exponent.)
+  // 20 zeros are already past a u64.
+  if (shift > 20) return "too large";
   const mist = BigInt(digits) * 10n ** BigInt(shift);
-  return mist >= 1n && mist < 1n << 64n ? mist : null;
+  if (mist >= 1n << 64n) return "too large";
+  return mist >= 1n ? mist : null;
 }
 
 const isMoveIdentifier = (name: string) => /^([A-Za-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)$/.test(name);
@@ -271,7 +278,11 @@ const parameterText = ({ reference, body }: SuiClientTypes.OpenSignature) =>
 
 /** Why gas_budget cannot be used, or null. The SDK reports a fraction or a negative only as "Invalid u64". */
 const gasBudgetError = (gas_budget: number) =>
-  Number.isSafeInteger(gas_budget) && gas_budget > 0 ? null : "Error: gas_budget must be a whole number of MIST, 1 or more";
+  Number.isSafeInteger(gas_budget) && gas_budget > 0 ? null
+    // Above this a JSON number no longer says which whole number was meant.
+    : Number.isInteger(gas_budget) && gas_budget > Number.MAX_SAFE_INTEGER
+      ? `Error: gas_budget is too large: at most ${Number.MAX_SAFE_INTEGER} MIST`
+      : "Error: gas_budget must be a whole number of MIST, 1 or more";
 
 const isTxContext = ({ reference, body }: SuiClientTypes.OpenSignature) =>
   reference !== null && body.$kind === "datatype" && structName(body.datatype.typeName) === TX_CONTEXT;
@@ -318,7 +329,10 @@ function encodeArgument(tx: Transaction, { reference, body }: SuiClientTypes.Ope
       return { value: tx.pure.bool(value), shown: `bool ${value}` };
     }
     case "address": {
-      const address = id();
+      // Not id(): an object id with a digit missing names nothing and fails the dry run, an
+      // address with one missing is somebody else's and passes it.
+      const address = toFullAddress(text);
+      if (!address) throw new Error("expected 0x followed by all 64 hex digits (a shorter form is not padded here)");
       return { value: tx.pure.address(address), shown: `address ${address}` };
     }
     case "datatype":
@@ -353,8 +367,14 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
   const real = realDeps();
   // Whatever is not replaced stays real. Deps given under other names, or without both signing
   // steps, would leave this server signing with the keystore while its caller thinks otherwise.
+  // Only a plain object's own enumerable properties are copied below: the methods of a class
+  // instance, or anything inherited, would be left out without a word.
+  const proto = typeof overrides === "object" && overrides !== null ? Object.getPrototypeOf(overrides) : undefined;
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error("wallet deps: has to be a plain object whose own properties are the deps");
+  }
   const given = Object.keys(overrides);
-  if (given.length && !(given.every((name) => name in real) && "sign" in overrides && "submit" in overrides)) {
+  if (given.length && !(given.every((name) => Object.hasOwn(real, name)) && given.includes("sign") && given.includes("submit"))) {
     throw new Error("wallet deps: every name has to be one of WalletDeps, and sign and submit have to be replaced together");
   }
   const deps: WalletDeps = { ...real, ...overrides };
@@ -457,7 +477,7 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       const chain = await verifyNetwork();
       if (!chain.ok) return errorResult(chain.error);
 
-      const to = toRecipient(recipient);
+      const to = toFullAddress(recipient);
       if (!to) {
         return errorResult(
           "Error: recipient must be 0x followed by 64 hex digits. A shorter form is refused: " +
@@ -465,6 +485,9 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         );
       }
       const amountMist = suiToMist(amount);
+      if (amountMist === "too large") {
+        return errorResult("Error: amount is too large: at most 18446744073.709551615 SUI (2^64 - 1 MIST).");
+      }
       if (amountMist === null) {
         return errorResult(
           "Error: amount must be a positive number of SUI with at most 9 decimals and " +
@@ -494,7 +517,7 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       ),
       args: z.array(z.string()).optional().default([]).describe(
         "One string per parameter of the function, in order, without the TxContext. Each is encoded by the parameter's type: " +
-        "object ids and addresses as 0x..., numbers as decimal digits, true or false, and text for strings. " +
+        "object ids as 0x..., addresses as 0x followed by all 64 hex digits, numbers as decimal digits, true or false, and text for strings. " +
         "Vectors, options and by-value generic parameters are not supported"
       ),
       gas_budget: z.number().optional().default(50_000_000).describe("Gas budget in MIST"),
@@ -701,8 +724,12 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
           ...(status === "FAILED_ON_CHAIN" ? { isError: true } : {}),
         };
       } catch (e: any) {
+        // The request may have failed on the way, or the node may have answered what the SDK
+        // cannot read (it throws on an answer without a transaction or a sender): either way
+        // nobody here knows what happened to the transaction.
         return errorResult(
-          `Execution failed: ${e.message}\nThe transaction may still have reached the network: look digest ${digest} up before preparing it again.`
+          `Result unknown: sending failed or the node's answer could not be read (${e.message}).\n` +
+          `The transaction may still have reached the network: look digest ${digest} up before preparing it again. This pending_id is used up.`
         );
       }
     }

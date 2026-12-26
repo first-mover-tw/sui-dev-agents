@@ -11,6 +11,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { bcs } from "@mysten/sui/bcs";
+import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { TransactionDataBuilder } from "@mysten/sui/transactions";
 import { createServer } from "../bundle/server.mjs";
 
@@ -41,7 +42,7 @@ async function connect({ label = "testnet", chain = TESTNET } = {}) {
     label,
     chainIdentifier: async () => { state.chainLookups++; if (chain === null || state.chainError) throw new Error("unreachable"); return chain; },
     activeAddress: () => state.address,
-    dryRun: async (tx) => { state.dryRuns++; state.txs.push(tx.getData()); return { txBytes: Uint8Array.from([7, 7, state.dryRuns]), dryRun: { effects: {} } }; },
+    dryRun: async (tx) => { state.dryRuns++; state.txs.push(tx.getData()); return { txBytes: Uint8Array.from([7, 7, state.dryRuns]), dryRun: state.dryRunAnswer ?? { effects: {} } }; },
     moveFunction: async (pkg, module, name) => {
       state.functionReads.push(`${pkg}::${module}::${name}`);
       if (!state.functions[name]) throw new Error("Function not found");
@@ -52,6 +53,7 @@ async function connect({ label = "testnet", chain = TESTNET } = {}) {
       assert.equal(signature, "SIG");
       state.submitted.push({ bytes: Array.from(bytes), sender: state.signedFor });
       if (state.submitError) throw new Error(state.submitError);
+      if (state.submitWith) return state.submitWith();
       return "submitResult" in state ? state.submitResult : SUCCEEDED;
     },
     now: () => state.now,
@@ -236,7 +238,62 @@ test("a server given deps under other names, or without both signing deps, does 
   assert.throws(() => createServer({ sign: fake.sign }), /wallet deps/);
   assert.throws(() => createServer({ submit: fake.submit }), /wallet deps/);
   assert.throws(() => createServer({ label: "testnet" }), /wallet deps/);
+  // A name every object inherits is not the name of a dep.
+  assert.throws(() => createServer({ ...fake, toString: () => "deps" }), /wallet deps/);
   assert.ok(createServer(fake));
+  // Only own enumerable properties of a plain object replace anything: what these carry would be
+  // dropped, and the server would sign with the keystore.
+  class Deps { async sign() { return "SIG"; } async submit() { return SUCCEEDED; } }
+  assert.throws(() => createServer(new Deps()), /wallet deps/);
+  assert.throws(() => createServer(Object.create(fake)), /wallet deps/);
+  assert.throws(() => createServer(Object.assign(Object.create(fake), { label: "testnet" })), /wallet deps/);
+  assert.throws(() => createServer([fake.sign, fake.submit]), /wallet deps/);
+  const hidden = Object.defineProperty({ submit: fake.submit }, "sign", { value: fake.sign, enumerable: false });
+  assert.throws(() => createServer(hidden), /wallet deps/);
+  assert.ok(createServer(Object.assign(Object.create(null), fake)));
+});
+test("an answer the SDK cannot read is reported as a result nobody knows, with the digest", async () => {
+  // The SDK's own parser, on answers a node could give: no transaction at all, and one without a
+  // sender. It throws on both, so submit throws, and the transaction may well be on chain.
+  const answers = [{}, { transaction: { digest: "D", effects: { status: { success: true } } } }];
+  for (const answer of answers) {
+    const transport = {
+      mergeOptions: (options) => options ?? {},
+      unary: (method) => Promise.resolve({ response: method.O.create(answer) }),
+      serverStreaming() { throw new Error("not used"); },
+      clientStreaming() { throw new Error("not used"); },
+      duplex() { throw new Error("not used"); },
+    };
+    const sdk = new SuiGrpcClient({ network: "testnet", baseUrl: "http://127.0.0.1:1", transport });
+    const submit = () => sdk.core.executeTransaction({ transaction: Uint8Array.from([1]), signatures: [], include: { effects: true } });
+    await assert.rejects(submit, undefined, JSON.stringify(answer));
+
+    const ctx = await connect();
+    const tx = await prepared(ctx);
+    ctx.state.submitWith = submit;
+    const r = await execute(ctx, tx);
+    assert.ok(r.isError, r.text);
+    assert.match(r.text, /^Result unknown: /);
+    assert.doesNotMatch(r.text, /^Execution failed/);
+    assert.match(r.text, /may still have reached the network/);
+    assert.match(r.text, /This pending_id is used up/);
+    assert.ok(r.text.includes(TransactionDataBuilder.getDigestFromBytes(Uint8Array.from([7, 7, 1]))), r.text);
+    ctx.state.submitWith = null;
+    assert.ok((await execute(ctx, tx)).isError);
+    assert.equal(ctx.state.submitted.length, 1);
+  }
+});
+test("bytes in a reply are one base64 string, not a key per byte", async () => {
+  const ctx = await connect();
+  ctx.state.dryRunAnswer = { effects: { bcs: Uint8Array.from([1, 0, 255]) }, view: new Uint8Array(Uint8Array.from([9, 1, 2, 9]).buffer, 1, 2),
+    buffer: Buffer.from("hi"), n: 5n, list: [1, 2] };
+  const { body, text } = await ctx.call("sui_wallet_transfer", TRANSFER);
+  assert.deepEqual(body.dry_run, { effects: { bcs: "AQD/" }, view: "AQI=", buffer: "aGk=", n: "5", list: [1, 2] }, text);
+  // The result of a submit goes the same way.
+  ctx.state.submitResult = { ...SUCCEEDED, raw: Uint8Array.from([255, 255]) };
+  const sent = await execute(ctx, { id: body.pending_id, summary: body.summary });
+  assert.equal(sent.body.result.raw, "//8=", sent.text);
+  assert.equal(sent.body.status, "EXECUTED");
 });
 test("a failure before anything was sent says so", async () => {
   const ctx = await connect();
@@ -403,7 +460,7 @@ test("each parameter type is shown and encoded as itself", async () => {
     [val("u256"), max(256), `u256 ${max(256)}`, bcs.U256, max(256)],
     [val("bool"), "true", "bool true", bcs.Bool, true],
     [val("bool"), "false", "bool false", bcs.Bool, false],
-    [val("address"), "0xAB", `address ${pad("ab")}`, bcs.Address, pad("ab")],
+    [val("address"), "0x" + "AB".repeat(32), `address 0x${"ab".repeat(32)}`, bcs.Address, "0x" + "ab".repeat(32)],
     [struct("0x2::object::ID"), "0x7", `id ${pad("7")}`, bcs.Address, pad("7")],
     [STRING, "1000000", 'string "1000000"', bcs.String, "1000000"],
     [STRING, "0x6", 'string "0x6"', bcs.String, "0x6"],
@@ -431,7 +488,8 @@ test("an argument that is not a value of its parameter's type is refused, by ind
     [val("u8"), "u8", ["256"]], [val("u16"), "u16", ["65536"]], [val("u32"), "u32", ["4294967296"]],
     [val("u128"), "u128", [String(2n ** 128n)]], [val("u256"), "u256", [String(2n ** 256n)]],
     [val("bool"), "bool", ["True", "1", ""]],
-    [val("address"), "address", ["hello", "0xzz", "100", ""]],
+    [val("address"), "address", ["hello", "0xzz", "100", "", "0x2", "0xAB", "0x" + "1".repeat(63), "0x" + "1".repeat(65),
+      "1".repeat(64), "0X" + "1".repeat(64), " 0x" + "1".repeat(64), "0x" + "1".repeat(64) + "\n", "0x" + "g".repeat(64)]],
     [struct("0x2::object::ID"), "::object::ID", ["hello", ""]],
     [CLOCK, "::clock::Clock", ["hello", "0x", "0x" + "1".repeat(65)]],
     [STRING, "::string::String", ["a\ud800"]],
@@ -454,6 +512,24 @@ test("an argument that is not a value of its parameter's type is refused, by ind
   const ctx = await connect();
   const second = await ctx.call("sui_wallet_call", { ...CALL, function_name: "pay", args: ["1", "hello"] });
   assert.match(second.text, /args\[1\]/);
+});
+test("an address argument has to be the whole address; ids of objects may still be short", async () => {
+  // Any 32 bytes are an address: a padded short form would pass the dry run and pay somebody else.
+  const short = await callOne(val("address"), "0x" + "2".repeat(63));
+  assert.ok(short.r.isError);
+  assert.match(short.r.text, /all 64 hex digits/);
+  assert.ok(!short.r.text.includes("2".repeat(63)), "the error repeats the argument");
+  assert.equal(short.r.body?.pending_id, undefined);
+  assert.equal(short.ctx.state.dryRuns, 0);
+  const full = await callOne(val("address"), "0x" + "2".repeat(64));
+  assert.deepEqual(full.r.body.args, [`address 0x${"2".repeat(64)}`]);
+  assert.ok(!(await execute(full.ctx, { id: full.r.body.pending_id, summary: full.r.body.summary })).isError);
+  // An object id with a digit missing names no object, and the dry run says so.
+  for (const type of [CLOCK, struct("0x2::coin::Coin"), struct("0x2::object::ID")]) {
+    assert.ok(!(await callOne(type, "0x6")).r.isError);
+  }
+  const ctx = await connect();
+  assert.ok(!(await ctx.call("sui_wallet_call", { ...CALL, type_args: [], package_id: "0x2" })).isError);
 });
 test("a refused argument names a reference parameter as one", async () => {
   // A function that takes &String wants an object, not text: without the & the refusal reads as a riddle.
@@ -483,6 +559,32 @@ test("a gas budget that is not a whole positive number of MIST is refused before
   }
   const ctx = await connect();
   assert.ok(!(await ctx.call("sui_wallet_call", { ...CALL, gas_budget: 1 })).isError);
+  assert.ok(!(await ctx.call("sui_wallet_call", { ...CALL, gas_budget: Number.MAX_SAFE_INTEGER })).isError);
+});
+test("a gas budget or an amount past what the type holds is refused as too large, with the limit", async () => {
+  const ctx = await connect();
+  for (const gas_budget of [2 ** 53, 1e21]) {
+    for (const [tool, args] of [["sui_wallet_call", CALL], ["sui_wallet_publish", { package_path: "/nonexistent" }]]) {
+      const r = await ctx.call(tool, { ...args, gas_budget });
+      assert.match(r.text, /gas_budget is too large: at most 9007199254740991 MIST/, `${tool} ${gas_budget}`);
+    }
+  }
+  for (const gas_budget of [1.5, -1, 0, -(2 ** 60)]) {
+    const r = await ctx.call("sui_wallet_call", { ...CALL, gas_budget });
+    assert.ok(r.isError && !/too large/.test(r.text), `${gas_budget}: ${r.text}`);
+  }
+  for (const amount of [18446744073.71, 2e10, 1e20, 1e21, 1e300]) {
+    const r = await ctx.call("sui_wallet_transfer", { ...TRANSFER, amount });
+    assert.match(r.text, /amount is too large: at most 18446744073\.709551615 SUI/, `${amount}`);
+  }
+  // Too small, too fine or not sure to be the number typed: not "too large".
+  for (const amount of [0, -1, 1e-10, 1.0000000001, 0.1 + 0.2, 1234567890.987654321]) {
+    const r = await ctx.call("sui_wallet_transfer", { ...TRANSFER, amount });
+    assert.ok(r.isError && !/too large/.test(r.text), `${amount}: ${r.text}`);
+  }
+  assert.equal(ctx.state.dryRuns, 0);
+  // The largest amount with 15 digits that fits.
+  assert.ok(!(await ctx.call("sui_wallet_transfer", { ...TRANSFER, amount: 18446744073.7095 })).isError);
 });
 test("the number of arguments has to match the parameters, TxContext left out", async () => {
   const ctx = await connect();
@@ -677,4 +779,16 @@ test("a long line on mainnet is cut at its end, and a name that would push the s
   assert.ok(refused.isError);
   assert.match(refused.text, /too long/);
   assert.equal(here.state.dryRuns, 0);
+
+  // The line itself: 540 characters before the lists are kept whole, 541 are refused.
+  const fixed = (module) => `${LEAD}call ${pad("2")}::${module}::timestamp_ms gas_budget=50000000 from ${ADDR} on mainnet`;
+  const atLimit = "m".repeat(540 - fixed("").length);
+  assert.equal(fixed(atLimit).length, 540);
+  const edge = await connect(ON_MAINNET);
+  const kept = await edge.call("sui_wallet_call", { ...CALL, module: atLimit });
+  // (With the lists the line is past 600, so it is cut: right after the part that is always kept.)
+  assert.ok(kept.body?.summary.startsWith(fixed(atLimit) + " ...(cut "), kept.text);
+  const over = await edge.call("sui_wallet_call", { ...CALL, module: atLimit + "m" });
+  assert.ok(over.isError && /too long/.test(over.text), over.text);
+  assert.equal(edge.state.dryRuns, 1);
 });
