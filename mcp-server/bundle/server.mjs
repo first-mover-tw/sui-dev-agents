@@ -66050,7 +66050,7 @@ function transactionSummary(facts, signer, network) {
       variable = ` path=${J(facts.package_path)}`;
       break;
   }
-  fixed = printable(fixed);
+  fixed = printable((network === "mainnet" ? "MAINNET (real funds): " : "") + fixed);
   if (fixed.length > SUMMARY_KEPT) throw new Error("the module or function name is too long to show in full for approval");
   const line = fixed + printable(variable);
   if (line.length <= SUMMARY_MAX) return line;

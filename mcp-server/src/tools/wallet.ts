@@ -151,6 +151,9 @@ const printable = (text: string) =>
  * ASCII: other characters become \u{hex}, and a long line is cut and ends with a digest of all
  * of it, so two transactions that differ behind the cut do not get the same line. Text of any
  * length comes last, so that the cut never takes the target, the signer or the network.
+ *
+ * On mainnet the line starts by saying so. Claude Code shows a tool's arguments when it asks, and
+ * this line is one of them; what a hook adds to the question is not always shown.
  */
 export function transactionSummary(facts: TxFacts, signer: string, network: SuiNetwork): string {
   const J = JSON.stringify;
@@ -170,7 +173,7 @@ export function transactionSummary(facts: TxFacts, signer: string, network: SuiN
       variable = ` path=${J(facts.package_path)}`;
       break;
   }
-  fixed = printable(fixed);
+  fixed = printable((network === "mainnet" ? "MAINNET (real funds): " : "") + fixed);
   if (fixed.length > SUMMARY_KEPT) throw new Error("the module or function name is too long to show in full for approval");
   const line = fixed + printable(variable);
   if (line.length <= SUMMARY_MAX) return line;
