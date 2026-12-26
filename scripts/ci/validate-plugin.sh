@@ -127,6 +127,14 @@ elif FM_OUT=$(PLUGIN_ROOT="$PLUGIN_ROOT" ruby -ryaml -rdate -e '
       bad += 1
       puts "#{rel}: `#{key}` is missing or is not a string"
     end
+    # A skill is invoked by its directory name; a different `name` makes two names for one skill.
+    if path.end_with?("/SKILL.md") && fm["name"].is_a?(String)
+      dir = File.basename(File.dirname(path))
+      if fm["name"] != dir
+        bad += 1
+        puts "#{rel}: `name` is #{fm["name"]} but the directory is #{dir}"
+      end
+    end
   end
   puts "#{ARGV.size} files" if bad.zero?
   exit(bad.zero? ? 0 : 1)
