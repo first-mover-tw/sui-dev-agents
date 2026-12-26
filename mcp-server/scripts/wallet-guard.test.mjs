@@ -11,6 +11,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { bcs } from "@mysten/sui/bcs";
+import { TransactionDataBuilder } from "@mysten/sui/transactions";
 import { createServer } from "../bundle/server.mjs";
 
 // A server that ignores injected deps would sign with the real wallet. Stop before any call.
@@ -32,7 +33,8 @@ const STRING = struct("0x1::string::String");
 const CTX = ref("0x2::tx_context::TxContext", "mutable");
 const FUNCTIONS = { timestamp_ms: [CLOCK], text: [STRING], noted: [CLOCK, STRING], pay: [val("u64"), CLOCK] };
 // What the SDK's executeTransaction returns (types.d.mts: TransactionResult, ExecutionStatus).
-const SUCCEEDED = { $kind: "Transaction", Transaction: { digest: "D", status: { success: true, error: null } } };
+const ok = { success: true, error: null };
+const SUCCEEDED = { $kind: "Transaction", Transaction: { digest: "D", status: ok, effects: { status: ok } } };
 async function connect({ label = "testnet", chain = TESTNET } = {}) {
   const state = { dryRuns: 0, submitted: [], chainLookups: 0, now: 1_000_000, address: ADDR, n: 0, txs: [], functions: { ...FUNCTIONS }, functionReads: [] };
   const server = createServer({
@@ -177,26 +179,34 @@ test("a transaction whose submission failed is not sent again", async () => {
   const failed = await execute(ctx, tx);
   assert.ok(failed.isError);
   assert.match(failed.text, /may still have reached the network/);
+  assert.ok(failed.text.includes(TransactionDataBuilder.getDigestFromBytes(Uint8Array.from([7, 7, 1]))), failed.text);
   ctx.state.submitError = null;
   assert.match((await execute(ctx, tx)).text, /pending_id/);
   assert.equal(ctx.state.submitted.length, 1);
 });
 
 test("execute says EXECUTED only for a transaction the chain reports as succeeded", async () => {
-  const failed = { success: false, error: { message: "MoveAbort" } };
+  const abort = { success: false, error: { message: "MoveAbort" } };
+  // What the SDK makes of an answer without effects (grpc/core.mjs): a failure it has not seen.
+  const unseen = { success: false, error: { $kind: "Unknown", message: "Transaction failed", Unknown: null } };
+  const digest = TransactionDataBuilder.getDigestFromBytes(Uint8Array.from([7, 7, 1]));
   for (const [result, status, isError] of [
     [SUCCEEDED, "EXECUTED", false],
-    [{ $kind: "Transaction", Transaction: { digest: "D", effects: { status: { success: true, error: null } } } }, "EXECUTED", false],
-    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: failed } }, "FAILED_ON_CHAIN", true],
-    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D" } }, "FAILED_ON_CHAIN", true],
-    // The two fields disagree: the worse one counts.
-    [{ $kind: "Transaction", Transaction: { digest: "D", status: { success: false, error: null } } }, "FAILED_ON_CHAIN", true],
-    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: { success: true, error: null } } }, "FAILED_ON_CHAIN", true],
-    [{ $kind: "Transaction", Transaction: { digest: "D", status: { success: true }, effects: { status: failed } } }, "FAILED_ON_CHAIN", true],
-    // Nothing says how it went.
+    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: abort, effects: { status: abort } } }, "FAILED_ON_CHAIN", true],
+    // The effects are what the node said; where they and the rest disagree, a failure in them counts.
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: ok, effects: { status: abort } } }, "FAILED_ON_CHAIN", true],
+    // No effects: nobody saw it fail, and nobody saw it succeed.
+    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: unseen, effects: null } }, "SUBMITTED", false],
+    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: unseen } }, "SUBMITTED", false],
+    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D" } }, "SUBMITTED", false],
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: ok } }, "SUBMITTED", false],
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: ok, effects: null } }, "SUBMITTED", false],
+    // Effects that say success under a result that says failure: neither is believed.
+    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: unseen, effects: { status: ok } } }, "SUBMITTED", false],
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: unseen, effects: { status: ok } } }, "SUBMITTED", false],
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: ok, effects: { status: { success: "true" } } } }, "SUBMITTED", false],
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: ok, effects: { status: {} } } }, "SUBMITTED", false],
     [{ digest: "D" }, "SUBMITTED", false], [null, "SUBMITTED", false], ["ok", "SUBMITTED", false],
-    [{ $kind: "Transaction", Transaction: { digest: "D" } }, "SUBMITTED", false],
-    [{ $kind: "Transaction", Transaction: { digest: "D", status: { success: "true" } } }, "SUBMITTED", false],
   ]) {
     const ctx = await connect();
     const tx = await prepared(ctx);
@@ -205,17 +215,28 @@ test("execute says EXECUTED only for a transaction the chain reports as succeede
     const label = `${JSON.stringify(result)} -> ${r.text.slice(0, 160)}`;
     assert.equal(r.body?.status, status, label);
     assert.equal(r.isError, isError, label);
-    if (status === "FAILED_ON_CHAIN") assert.match(r.text, /gas was charged/, label);
-    if (status === "SUBMITTED") assert.match(r.text, /digest/, label);
-    if (result && typeof result === "object") assert.ok(r.text.includes('"D"'), label);
+    // Computed from the bytes that were signed, so it is there even when the answer holds nothing.
+    assert.equal(r.body.digest, digest, label);
+    if (status === "FAILED_ON_CHAIN") assert.match(r.body.note, /gas was charged/, label);
+    if (status === "SUBMITTED") assert.match(r.body.note, /does not say/, label);
+    if (status === "EXECUTED") assert.equal(r.body.note, undefined, label);
     assert.equal(ctx.state.submitted.length, 1, label);
     assert.match((await execute(ctx, tx)).text, /pending_id/, label);
     assert.equal(ctx.state.submitted.length, 1, label);
   }
   const ctx = await connect();
   const tx = await prepared(ctx);
-  ctx.state.submitResult = { $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: failed } };
-  assert.match((await execute(ctx, tx)).text, /MoveAbort/);
+  ctx.state.submitResult = { $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: abort, effects: { status: abort } } };
+  assert.match(JSON.stringify((await execute(ctx, tx)).body.error), /MoveAbort/);
+});
+test("a server given deps under other names, or without both signing deps, does not start", () => {
+  // Deps that are not replaced stay real: a test written for other names would reach the keystore.
+  const fake = { sign: async () => "SIG", submit: async () => SUCCEEDED };
+  assert.throws(() => createServer({ ...fake, signAndSubmit: async () => SUCCEEDED }), /wallet deps/);
+  assert.throws(() => createServer({ sign: fake.sign }), /wallet deps/);
+  assert.throws(() => createServer({ submit: fake.submit }), /wallet deps/);
+  assert.throws(() => createServer({ label: "testnet" }), /wallet deps/);
+  assert.ok(createServer(fake));
 });
 test("a failure before anything was sent says so", async () => {
   const ctx = await connect();
@@ -508,7 +529,8 @@ test("a type argument that is not a type with hex addresses is refused", async (
     "0x::m::T", "0xzz::m::T", "0x2::sui", "0x2::a::b::c", "0x2::sui::SUI junk", "0x2::su i::SUI", "", "u7", "vector<>",
     // The SDK's parser stops at what it understands and drops the rest.
     "0x2::sui::SUI<u8", "0x2::sui::SUI<u8> junk", "0x2::coin::Coin<u8>junk", "0x2::coin::Coin<0x2::sui::SUI<u8>",
-    "0x2::coin::Coin<u8>>", "0x2::coin::Coin<u8><u16>", "vector<0x2::sui::SUI<u8>"]) {
+    "0x2::coin::Coin<u8>>", "0x2::coin::Coin<u8><u16>", "vector<0x2::sui::SUI<u8>", "0x2::sui::SUI>>>", "0x2::coin::Coin<>",
+    "0x2::coin::Coin<u8>,u8", "0x2::coin::Coin<\nu8>"]) {
     const r = await ctx.call("sui_wallet_call", { ...CALL, type_args: ["u8", bad] });
     assert.ok(r.isError, bad);
     assert.match(r.text, /type_args\[1\]/, bad);

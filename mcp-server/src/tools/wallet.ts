@@ -5,7 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TypeTagSerializer } from "@mysten/sui/bcs";
 import type { TypeTag } from "@mysten/sui/bcs";
 import type { SuiClientTypes } from "@mysten/sui/client";
-import { Transaction } from "@mysten/sui/transactions";
+import { Transaction, TransactionDataBuilder } from "@mysten/sui/transactions";
 import {
   fromBase64, isValidSuiAddress, MOVE_STDLIB_ADDRESS, normalizeSuiAddress, SUI_FRAMEWORK_ADDRESS,
 } from "@mysten/sui/utils";
@@ -74,19 +74,19 @@ function submit(txBytes: Uint8Array, signature: string) {
 }
 
 /**
- * How a submitted transaction went, read from what the node answered. EXECUTED only when the
- * answer says it succeeded and nothing in it says otherwise; SUBMITTED when it does not say.
+ * How a submitted transaction went, by the effects in the node's answer and nothing else. The
+ * SDK calls an answer without effects a FailedTransaction with status.success false, so neither
+ * of those says that the chain refused it. EXECUTED: the effects report success and the rest of
+ * the answer agrees. FAILED_ON_CHAIN: the effects report a failure. SUBMITTED: no effects, or an
+ * answer that contradicts itself.
  */
 export function outcome(result: unknown): { status: "EXECUTED" | "FAILED_ON_CHAIN" | "SUBMITTED"; error: unknown } {
   const answer = (typeof result === "object" && result !== null ? result : {}) as Record<string, any>;
   const tx = answer.Transaction ?? answer.FailedTransaction;
-  const statuses = [tx?.status, tx?.effects?.status].filter((status) => status != null);
-  const failed = statuses.find((status) => status.success === false);
-  if (answer.$kind === "FailedTransaction" || failed) {
-    return { status: "FAILED_ON_CHAIN", error: (failed ?? statuses[0])?.error ?? null };
-  }
-  const succeeded = statuses.length > 0 && statuses.every((status) => status.success === true);
-  return { status: answer.$kind === "Transaction" && succeeded ? "EXECUTED" : "SUBMITTED", error: null };
+  const seen = tx?.effects?.status;
+  if (seen?.success === false) return { status: "FAILED_ON_CHAIN", error: seen.error ?? null };
+  const agreed = answer.$kind === "Transaction" && tx?.status?.success === true;
+  return { status: seen?.success === true && agreed ? "EXECUTED" : "SUBMITTED", error: null };
 }
 
 function realDeps(): WalletDeps {
@@ -347,7 +347,14 @@ function errorResult(text: string) {
 }
 
 export function registerWalletTools(server: McpServer, overrides: Partial<WalletDeps> = {}) {
-  const deps: WalletDeps = { ...realDeps(), ...overrides };
+  const real = realDeps();
+  // Whatever is not replaced stays real. Deps given under other names, or without both signing
+  // steps, would leave this server signing with the keystore while its caller thinks otherwise.
+  const given = Object.keys(overrides);
+  if (given.length && !(given.every((name) => name in real) && "sign" in overrides && "submit" in overrides)) {
+    throw new Error("wallet deps: every name has to be one of WalletDeps, and sign and submit have to be replaced together");
+  }
+  const deps: WalletDeps = { ...real, ...overrides };
   const store = new PendingStore();
   let verified: VerifiedChain | null = null;
 
@@ -657,6 +664,8 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         );
       }
 
+      // From the bytes that are signed, so it can be looked up whatever the node answers.
+      const digest = TransactionDataBuilder.getDigestFromBytes(pending.txBytes);
       let signature: string;
       try {
         signature = await deps.sign(pending.txBytes, pending.signer);
@@ -675,14 +684,14 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
             note: "The transaction reached the chain and failed there: gas was charged and nothing else changed. This pending_id is used up.",
           },
           SUBMITTED: {
-            note: "The node's answer does not say whether the transaction succeeded. Look its digest up before preparing it again.",
+            note: "The node's answer does not say whether the transaction succeeded or failed. Look the digest up before preparing it again.",
           },
         };
         return {
           content: [{
             type: "text" as const,
             text: safeStringify({
-              action: ACTIONS[pending.kind], status, pending_id: pending.id,
+              action: ACTIONS[pending.kind], status, pending_id: pending.id, digest,
               network: chain.network, chain_id: chain.chainId, ...notes[status], result,
             }),
           }],
@@ -690,7 +699,7 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         };
       } catch (e: any) {
         return errorResult(
-          `Execution failed: ${e.message}\nThe transaction may still have reached the network: check the wallet before preparing it again.`
+          `Execution failed: ${e.message}\nThe transaction may still have reached the network: look digest ${digest} up before preparing it again.`
         );
       }
     }

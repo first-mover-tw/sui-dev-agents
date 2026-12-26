@@ -65992,13 +65992,10 @@ function submit(txBytes, signature) {
 function outcome(result) {
   const answer = typeof result === "object" && result !== null ? result : {};
   const tx = answer.Transaction ?? answer.FailedTransaction;
-  const statuses = [tx?.status, tx?.effects?.status].filter((status) => status != null);
-  const failed = statuses.find((status) => status.success === false);
-  if (answer.$kind === "FailedTransaction" || failed) {
-    return { status: "FAILED_ON_CHAIN", error: (failed ?? statuses[0])?.error ?? null };
-  }
-  const succeeded = statuses.length > 0 && statuses.every((status) => status.success === true);
-  return { status: answer.$kind === "Transaction" && succeeded ? "EXECUTED" : "SUBMITTED", error: null };
+  const seen = tx?.effects?.status;
+  if (seen?.success === false) return { status: "FAILED_ON_CHAIN", error: seen.error ?? null };
+  const agreed = answer.$kind === "Transaction" && tx?.status?.success === true;
+  return { status: seen?.success === true && agreed ? "EXECUTED" : "SUBMITTED", error: null };
 }
 function realDeps() {
   return {
@@ -66180,7 +66177,12 @@ function errorResult(text) {
   return { content: [{ type: "text", text }], isError: true };
 }
 function registerWalletTools(server, overrides = {}) {
-  const deps = { ...realDeps(), ...overrides };
+  const real = realDeps();
+  const given = Object.keys(overrides);
+  if (given.length && !(given.every((name) => name in real) && "sign" in overrides && "submit" in overrides)) {
+    throw new Error("wallet deps: every name has to be one of WalletDeps, and sign and submit have to be replaced together");
+  }
+  const deps = { ...real, ...overrides };
   const store = new PendingStore();
   let verified = null;
   async function verifyNetwork() {
@@ -66460,6 +66462,7 @@ function registerWalletTools(server, overrides = {}) {
           `This transaction was simulated for ${pending.signer}, but the active address is now ${address ?? "not set"}. Nothing was signed; run the dry run again.`
         );
       }
+      const digest = TransactionDataBuilder.getDigestFromBytes(pending.txBytes);
       let signature;
       try {
         signature = await deps.sign(pending.txBytes, pending.signer);
@@ -66479,7 +66482,7 @@ Nothing was sent. This pending_id is used up: run the dry run again.`
             note: "The transaction reached the chain and failed there: gas was charged and nothing else changed. This pending_id is used up."
           },
           SUBMITTED: {
-            note: "The node's answer does not say whether the transaction succeeded. Look its digest up before preparing it again."
+            note: "The node's answer does not say whether the transaction succeeded or failed. Look the digest up before preparing it again."
           }
         };
         return {
@@ -66489,6 +66492,7 @@ Nothing was sent. This pending_id is used up: run the dry run again.`
               action: ACTIONS[pending.kind],
               status,
               pending_id: pending.id,
+              digest,
               network: chain2.network,
               chain_id: chain2.chainId,
               ...notes[status],
@@ -66500,7 +66504,7 @@ Nothing was sent. This pending_id is used up: run the dry run again.`
       } catch (e) {
         return errorResult(
           `Execution failed: ${e.message}
-The transaction may still have reached the network: check the wallet before preparing it again.`
+The transaction may still have reached the network: look digest ${digest} up before preparing it again.`
         );
       }
     }
