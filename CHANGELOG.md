@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.21.3] - 2026-12-26
+
+### Fixed
+- **`sui_wallet_call` padded a short `address` argument.** For a parameter of type `address` (often the recipient), `0x2222` or an address one digit short was padded with zeros; every address is a valid one, so the dry run passed and the padded form was what the summary showed. Such an argument now has to be `0x` followed by all 64 hex digits. Object ids, `ID` arguments, `package_id` and type arguments still take short forms (`0x2`, `0x6`).
+- **Bytes in a tool's answer were written as an object with a key per byte.** The `effects.bcs` of every wallet dry run alone was several hundred lines. A byte array is now one base64 string, in every tool of the server.
+- **A script that changes the CLI's environment ran without a question.** `tx-approval-guard` read a script file only for commands that sign, so a subagent could run a script holding `sui client switch --env mainnet` and leave the CLI on mainnet for every later command. A script that signs nothing and runs `sui client switch`, `new-env` or `remove-env` is now asked about in the main conversation and refused in a subagent. Where it switches to is not read: a script that switches to testnet is asked about too.
+- When `sui_wallet_execute` could not send, or could not read the node's answer, the message began with the JavaScript error (`Cannot read properties of undefined`). It now begins with `Result unknown`, and says that the `pending_id` is used up; the digest to look up is given as before.
+- `sui_wallet_transfer` and the `gas_budget` of `sui_wallet_call` and `sui_wallet_publish` say when a number is too large, and what the limit is.
+- The deps a test passes to the MCP server have to be a plain object: methods of a class instance or inherited properties were ignored without a word, and the server kept signing with the keystore.
+- `skills/sui-deployer/references/examples.md`: the deployment script stopped after a successful publish without printing or saving the package id (its `jq` filter failed on the entry that has no `objectType`). It now saves the raw result before parsing it, tests the build it publishes, and defaults to testnet.
+- `skills/sui-deployer/SKILL.md` and `commands/deploy.md`: on devnet and localnet `sui client publish` refuses a package with no such entry under `[environments]` (sui 1.86.1); the steps now use `sui client test-publish --build-env testnet`. The testnet stage tests with `--build-env testnet`.
+- `docs/QUICKSTART.md`, `docs/GUIDE.md` and `docs/ARCHITECTURE.md` named skill files `skill.md` (they are `SKILL.md`) and agents `agents/*/prompt.md` (they are `agents/*.md`).
+
 ## [2.21.2] - 2026-12-26
 
 ### Fixed
