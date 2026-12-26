@@ -402,7 +402,7 @@ SUI_ENV_HARMLESS_FLAGS='--help|-h'
 
 # Script files the command runs.
 check_script() {
-  local cwd list line kind path rc=0 ran count=0 deploys='([Dd][Ee][Pp][Ll][Oo][Yy]|[Pp][Uu][Bb][Ll][Ii][Ss][Hh]|[Uu][Pp][Gg][Rr][Aa][Dd][Ee]|[Mm][Aa][Ii][Nn][Nn][Ee][Tt])[^/]*$'
+  local cwd list line kind path rc=0 ran count=0 switches="" deploys='([Dd][Ee][Pp][Ll][Oo][Yy]|[Pp][Uu][Bb][Ll][Ii][Ss][Hh]|[Uu][Pp][Gg][Rr][Aa][Dd][Ee]|[Mm][Aa][Ii][Nn][Nn][Ee][Tt])[^/]*$'
   script_possible "$cmd" || return 0
   if ! cwd=$(hook_field '.cwd'); then
     check_unreadable
@@ -445,14 +445,18 @@ check_script() {
         return 0
         ;;
       1)
-        # It signs nothing. Read once more, by the same rules, for a change of environment.
+        # It signs nothing. Read once more, by the same rules, for a change of environment,
+        # unless the first reading used up the time: a second one as slow would not end in it.
+        if ((SECONDS - SUI_STARTED_AT >= MAX_SCRIPT_SECS)); then
+          decide_script many "$path"
+          return 0
+        fi
         rc=0
         script_signs "$path" "$SUI_ENV_SUBCOMMANDS" "$SUI_ENV_HARMLESS_FLAGS" "$ran" </dev/null || rc=$?
         case $rc in
-          0)
-            decide_script switches "$path"
-            return 0
-            ;;
+          # Kept, not decided: a script after this one may sign, and that is the stricter thing
+          # to say (only the first is named).
+          0) [[ -n "$switches" ]] || switches=$path ;;
           1) ;;
           # (Readable a moment ago: whatever happened in between, it cannot be told.)
           *)
@@ -473,6 +477,7 @@ check_script() {
         ;;
     esac
   done <<<"$list"
+  [[ -z "$switches" ]] || decide_script switches "$switches"
 }
 
 # A description can make jq refuse the whole input (a lone surrogate, very deep nesting), and
