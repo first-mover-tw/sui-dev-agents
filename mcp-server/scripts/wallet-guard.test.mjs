@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { bcs } from "@mysten/sui/bcs";
 import { createServer } from "../bundle/server.mjs";
 
 // A server that ignores injected deps would sign with the real wallet. Stop before any call.
@@ -18,13 +19,30 @@ assert.equal(createServer.length, 1, "createServer must take wallet deps");
 const MAINNET = "4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S";
 const TESTNET = "69WiPg3DAQiwdxfncX6wYQ2siKwAe6L9BZthQea3JNMD";
 const ADDR = "0x" + "1".repeat(64);
+// Parameter types as the SDK's getMoveFunction returns them (read from testnet).
+const val = (body) => ({ reference: null, body: typeof body === "string" ? { $kind: body } : body });
+const ref = (type, reference = "immutable") => ({ reference, body: struct(type).body });
+const struct = (type, typeParameters = []) => {
+  const [pkg, ...rest] = type.split("::");
+  const typeName = ["0x" + pkg.slice(2).padStart(64, "0"), ...rest].join("::");
+  return val({ $kind: "datatype", datatype: { typeName, typeParameters } });
+};
+const CLOCK = ref("0x2::clock::Clock");
+const STRING = struct("0x1::string::String");
+const CTX = ref("0x2::tx_context::TxContext", "mutable");
+const FUNCTIONS = { timestamp_ms: [CLOCK], text: [STRING], noted: [CLOCK, STRING], pay: [val("u64"), CLOCK] };
 async function connect({ label = "testnet", chain = TESTNET } = {}) {
-  const state = { dryRuns: 0, submitted: [], chainLookups: 0, now: 1_000_000, address: ADDR, n: 0, txs: [] };
+  const state = { dryRuns: 0, submitted: [], chainLookups: 0, now: 1_000_000, address: ADDR, n: 0, txs: [], functions: { ...FUNCTIONS }, functionReads: [] };
   const server = createServer({
     label,
     chainIdentifier: async () => { state.chainLookups++; if (chain === null || state.chainError) throw new Error("unreachable"); return chain; },
     activeAddress: () => state.address,
     dryRun: async (tx) => { state.dryRuns++; state.txs.push(tx.getData()); return { txBytes: Uint8Array.from([7, 7, state.dryRuns]), dryRun: { effects: {} } }; },
+    moveFunction: async (pkg, module, name) => {
+      state.functionReads.push(`${pkg}::${module}::${name}`);
+      if (!state.functions[name]) throw new Error("Function not found");
+      return state.functions[name];
+    },
     signAndSubmit: async (bytes, sender) => { state.submitted.push({ bytes: Array.from(bytes), sender }); if (state.submitError) throw new Error(state.submitError); return { digest: "D" }; },
     now: () => state.now,
     randomHex: () => (++state.n).toString(16).padStart(8, "0"),
@@ -222,23 +240,194 @@ test("a wrong summary does not use up the pending transaction, however small the
 });
 test("a call's summary holds the target, both argument lists and the gas budget", async () => {
   const ctx = await connect();
-  const { body } = await ctx.call("sui_wallet_call", { ...CALL, type_args: ["0x2::sui::SUI"], args: ["0x6", "a \"b\""], gas_budget: 7 });
-  assert.equal(body.summary, `call ${pad("2")}::clock::timestamp_ms gas_budget=7 from ${ADDR} on testnet type_args=["0x2::sui::SUI"] args=["0x6","a \\"b\\""]`);
+  const { body } = await ctx.call("sui_wallet_call",
+    { ...CALL, function_name: "noted", type_args: ["0x2::sui::SUI"], args: ["0x6", "a \"b\""], gas_budget: 7 });
+  assert.equal(body.summary, `call ${pad("2")}::clock::noted gas_budget=7 from ${ADDR} on testnet type_args=["${pad("2")}::sui::SUI"] args=[object ${pad("6")}, string "a \\"b\\""]`);
+  assert.deepEqual(body.args, [`object ${pad("6")}`, 'string "a \\"b\\""']);
+  assert.deepEqual(body.type_args, [`${pad("2")}::sui::SUI`]);
+  assert.deepEqual(ctx.state.functionReads, [`${pad("2")}::clock::noted`]);
+  const { MoveCall } = ctx.state.txs[0].commands[0];
+  assert.deepEqual([MoveCall.package, MoveCall.module, MoveCall.function], [pad("2"), "clock", "noted"]);
 });
-test("a call goes to the function the summary names, also when a name holds ::", async () => {
-  for (const [module, function_name] of [["clock", "timestamp_ms"], ["vault::drain", "deposit"], ["vault", "drain::deposit"]]) {
-    const ctx = await connect();
-    const { body } = await ctx.call("sui_wallet_call", { ...CALL, module, function_name });
-    const { MoveCall } = ctx.state.txs[0].commands[0];
-    assert.deepEqual([MoveCall.package, MoveCall.module, MoveCall.function], [pad("2"), module, function_name]);
-    assert.ok(body.summary.startsWith(`call ${MoveCall.package}::${MoveCall.module}::${MoveCall.function} gas_budget=`), body.summary);
+test("a module or function name that is not a Move identifier is refused", async () => {
+  const ctx = await connect();
+  for (const bad of ["", "_", "1f", "a b", "a=b", "vault::drain", 'a"b', "f\n", "caf\u00e9",
+    `f gas_budget=1 from ${ADDR} on testnet type_args=[] args=[]`]) {
+    ctx.state.functions[bad] = [CLOCK];
+    for (const field of ["module", "function_name"]) {
+      const r = await ctx.call("sui_wallet_call", { ...CALL, [field]: bad });
+      assert.ok(r.isError, `${field} ${JSON.stringify(bad)}`);
+      assert.match(r.text, new RegExp(field));
+    }
+  }
+  assert.equal(ctx.state.dryRuns, 0);
+  ctx.state.functions._f1 = [CLOCK];
+  assert.ok(!(await ctx.call("sui_wallet_call", { ...CALL, function_name: "_f1" })).isError);
+});
+
+// ---- the arguments: the line says what the bytes carry
+
+// The call as the chain would read it: the built data goes through BCS and back.
+function decoded(ctx) {
+  const { inputs, commands } = ctx.state.txs.at(-1);
+  // Only a node can resolve an object's version; any will do here.
+  const resolved = inputs.map((i) => i.UnresolvedObject
+    ? { Object: { SharedObject: { objectId: i.UnresolvedObject.objectId, initialSharedVersion: 1, mutable: false } } } : i);
+  const kind = bcs.TransactionKind.parse(
+    bcs.TransactionKind.serialize({ ProgrammableTransaction: { inputs: resolved, commands } }).toBytes());
+  const { inputs: sent, commands: [first] } = kind.ProgrammableTransaction;
+  const input = (a) => sent[a.Input];
+  return {
+    sent, type_args: first.MoveCall?.typeArguments,
+    args: first.MoveCall?.arguments.map((a) => input(a).Pure
+      ? Buffer.from(input(a).Pure.bytes, "base64") : input(a).Object.SharedObject.objectId),
+  };
+}
+const callOne = async (type, text) => {
+  const ctx = await connect();
+  ctx.state.functions.one = [type];
+  return { ctx, r: await ctx.call("sui_wallet_call", { ...CALL, function_name: "one", args: [text] }) };
+};
+
+test("a number reaches a u64 parameter as that number", async () => {
+  const ctx = await connect();
+  const { body } = await ctx.call("sui_wallet_call", { ...CALL, function_name: "pay", args: ["1000000", "0x6"] });
+  assert.ok(body.summary.endsWith(` args=[u64 1000000, object ${pad("6")}]`), body.summary);
+  const { args } = decoded(ctx);
+  assert.equal(args[0].length, 8);
+  assert.equal(bcs.U64.parse(args[0]), "1000000");
+  assert.equal(args[1], pad("6"));
+  assert.ok(!(await execute(ctx, { id: body.pending_id, summary: body.summary })).isError);
+});
+test("each parameter type is shown and encoded as itself", async () => {
+  const max = (bits) => String(2n ** BigInt(bits) - 1n);
+  for (const [type, text, shown, schema, value] of [
+    [val("u8"), "255", "u8 255", bcs.U8, 255],
+    [val("u16"), max(16), `u16 ${max(16)}`, bcs.U16, 65535],
+    [val("u32"), max(32), `u32 ${max(32)}`, bcs.U32, 4294967295],
+    [val("u64"), max(64), `u64 ${max(64)}`, bcs.U64, max(64)],
+    [val("u64"), "007", "u64 7", bcs.U64, "7"],
+    [val("u128"), max(128), `u128 ${max(128)}`, bcs.U128, max(128)],
+    [val("u256"), max(256), `u256 ${max(256)}`, bcs.U256, max(256)],
+    [val("bool"), "true", "bool true", bcs.Bool, true],
+    [val("bool"), "false", "bool false", bcs.Bool, false],
+    [val("address"), "0xAB", `address ${pad("ab")}`, bcs.Address, pad("ab")],
+    [struct("0x2::object::ID"), "0x7", `id ${pad("7")}`, bcs.Address, pad("7")],
+    [STRING, "1000000", 'string "1000000"', bcs.String, "1000000"],
+    [STRING, "0x6", 'string "0x6"', bcs.String, "0x6"],
+    [STRING, "caf\u00e9", 'string "caf\\u{e9}"', bcs.String, "caf\u00e9"],
+    [struct("0x1::ascii::String"), "hi", 'ascii "hi"', bcs.String, "hi"],
+  ]) {
+    const { ctx, r } = await callOne(type, text);
+    assert.ok(!r.isError, `${shown}: ${r.text}`);
+    assert.ok(r.body.summary.endsWith(` args=[${shown}]`), `${shown}: ${r.body.summary}`);
+    assert.deepEqual(r.body.args, [shown]);
+    assert.deepEqual(schema.parse(decoded(ctx).args[0]), value, shown);
+    assert.deepEqual(Buffer.from(schema.serialize(value).toBytes()), decoded(ctx).args[0], shown);
+  }
+  for (const type of [CLOCK, ref("0x2::coin::Coin", "mutable"), struct("0x2::coin::Coin"),
+    { reference: "mutable", body: { $kind: "typeParameter", index: 0 } }]) {
+    const { ctx, r } = await callOne(type, "0x7");
+    assert.deepEqual(r.body.args, [`object ${pad("7")}`]);
+    assert.equal(decoded(ctx).args[0], pad("7"));
   }
 });
+test("an argument that is not a value of its parameter's type is refused, by index and type", async () => {
+  const u8s = val({ $kind: "vector", vector: { $kind: "u8" } });
+  for (const [type, name, texts] of [
+    [val("u64"), "u64", ["abc", "-1", "1.5", "0x6", "", " 1", "1e3", "1_000", "1\n", "18446744073709551616", "9".repeat(100000)]],
+    [val("u8"), "u8", ["256"]], [val("u16"), "u16", ["65536"]], [val("u32"), "u32", ["4294967296"]],
+    [val("u128"), "u128", [String(2n ** 128n)]], [val("u256"), "u256", [String(2n ** 256n)]],
+    [val("bool"), "bool", ["True", "1", ""]],
+    [val("address"), "address", ["hello", "0xzz", "100", ""]],
+    [struct("0x2::object::ID"), "::object::ID", ["hello", ""]],
+    [CLOCK, "::clock::Clock", ["hello", "0x", "0x" + "1".repeat(65)]],
+    [STRING, "::string::String", ["a\ud800"]],
+    [struct("0x1::ascii::String"), "::ascii::String", ["caf\u00e9", "a\nb"]],
+    [u8s, "vector<u8>", ["abc", "0x6"]],
+    [struct("0x1::option::Option", [{ $kind: "u64" }]), "::option::Option<u64>", ["1", "0x6"]],
+    [val({ $kind: "typeParameter", index: 0 }), "type parameter", ["0x6"]],
+    [val("unknown"), "unknown", ["0x6"]],
+  ]) {
+    for (const text of texts) {
+      const { ctx, r } = await callOne(type, text);
+      const label = `${name}: ${JSON.stringify(text).slice(0, 40)}`;
+      assert.ok(r.isError, label);
+      assert.ok(r.text.includes("args[0]") && r.text.includes(name), `${label}: ${r.text}`);
+      // It may be something pasted into the wrong place, a key included.
+      if (text.length > 2) assert.ok(!r.text.includes(text), `${label}: the error repeats the argument`);
+      assert.equal(ctx.state.dryRuns, 0, label);
+    }
+  }
+  const ctx = await connect();
+  const second = await ctx.call("sui_wallet_call", { ...CALL, function_name: "pay", args: ["1", "hello"] });
+  assert.match(second.text, /args\[1\]/);
+});
+test("the number of arguments has to match the parameters, TxContext left out", async () => {
+  const ctx = await connect();
+  Object.assign(ctx.state.functions, { ctxed: [val("u64"), CTX], only: [CTX], none: [],
+    own: [struct("0x3::tx_context::TxContext")] });
+  const run = (function_name, args) => ctx.call("sui_wallet_call", { ...CALL, function_name, args });
+  for (const [name, args] of [["pay", ["1"]], ["pay", []], ["pay", ["1", "0x6", "0x7"]], ["ctxed", ["1", "0x6"]], ["ctxed", []],
+    ["only", ["0x6"]], ["none", ["1"]], ["own", []]]) {
+    const r = await run(name, args);
+    assert.ok(r.isError, `${name} ${args}`);
+    assert.match(r.text, /argument/);
+  }
+  assert.equal(ctx.state.dryRuns, 0);
+  for (const [name, args] of [["ctxed", ["1"]], ["only", []], ["none", []]]) assert.ok(!(await run(name, args)).isError, name);
+});
+test("a function that cannot be read is not called", async () => {
+  const ctx = await connect();
+  const r = await ctx.call("sui_wallet_call", { ...CALL, function_name: "missing" });
+  assert.ok(r.isError);
+  assert.match(r.text, /could not read/i);
+  assert.equal(ctx.state.dryRuns, 0);
+});
+test("a type argument is shown with the address the bytes carry", async () => {
+  for (const [given, shown] of [
+    ["0x2::sui::SUI", `${pad("2")}::sui::SUI`],
+    ["2::sui::SUI", `${pad("2")}::sui::SUI`],
+    ["u64", "u64"],
+    ["vector<0xAB::m::T>", `vector<${pad("ab")}::m::T>`],
+    ["0x2::coin::Coin<0x2::sui::SUI,u8>", `${pad("2")}::coin::Coin<${pad("2")}::sui::SUI, u8>`],
+    ["0x2::sui::SUI<u8> junk", `${pad("2")}::sui::SUI<u8>`],
+  ]) {
+    const ctx = await connect();
+    const { body, text } = await ctx.call("sui_wallet_call", { ...CALL, type_args: [given] });
+    assert.ok(body, `${given}: ${text}`);
+    assert.deepEqual(body.type_args, [shown], given);
+    assert.ok(body.summary.includes(` type_args=${JSON.stringify([shown])} args=`), body.summary);
+    assert.deepEqual(decoded(ctx).type_args, [shown], given);
+    assert.deepEqual(ctx.state.txs[0].commands[0].MoveCall.typeArguments, [shown], "nothing left for the SDK to resolve");
+  }
+});
+test("a type argument that is not a type with hex addresses is refused", async () => {
+  const ctx = await connect();
+  for (const bad of ["@org/app::m::T", "0x2::coin::Coin<@org/app::m::T>", "vector<@org/app::m::T>", "app.sui/x::m::T",
+    "0x::m::T", "0xzz::m::T", "0x2::sui", "0x2::a::b::c", "0x2::sui::SUI junk", "0x2::su i::SUI", "", "u7", "vector<>"]) {
+    const r = await ctx.call("sui_wallet_call", { ...CALL, type_args: ["u8", bad] });
+    assert.ok(r.isError, bad);
+    assert.match(r.text, /type_args\[1\]/, bad);
+  }
+  assert.equal(ctx.state.dryRuns, 0);
+});
+test("a transfer above 2^53 MIST shows exactly what the bytes carry", async () => {
+  for (const amount of [9007199.254740993, 123456789.123456789, 1234567890.987654321]) {
+    const ctx = await connect();
+    const { body } = await ctx.call("sui_wallet_transfer", { ...TRANSFER, amount });
+    const mist = decoded(ctx).sent.map((i) => Buffer.from(i.Pure.bytes, "base64")).filter((b) => b.length === 8).map((b) => bcs.U64.parse(b));
+    assert.equal(mist.length, 1);
+    assert.ok(BigInt(mist[0]) >= 2n ** 53n);
+    assert.ok(body.summary.startsWith(`transfer ${mist[0]} MIST to `), `${mist[0]}: ${body.summary}`);
+  }
+});
+
 test("a long summary is cut with a mark and a digest of the whole, and still works", async () => {
   const ctx = await connect();
   const args = ["x".repeat(2000)];
-  const { body } = await ctx.call("sui_wallet_call", { ...CALL, args });
-  const full = `call ${pad("2")}::clock::timestamp_ms gas_budget=50000000 from ${ADDR} on testnet type_args=[] args=${JSON.stringify(args)}`;
+  const { body } = await ctx.call("sui_wallet_call", { ...CALL, function_name: "text", args });
+  const full = `call ${pad("2")}::clock::text gas_budget=50000000 from ${ADDR} on testnet type_args=[] args=[string ${JSON.stringify(args[0])}]`;
   assert.match(body.summary, CUT);
   assert.equal(body.summary, `${full.slice(0, 540)} ...(cut ${full.length - 540} more) sha256=${sha16(full)}`);
   assert.ok(body.summary.replace(CUT, "").length <= 600);
@@ -247,14 +436,15 @@ test("a long summary is cut with a mark and a digest of the whole, and still wor
 });
 test("the summary is one line of printable ASCII whatever the arguments hold", async () => {
   const ctx = await connect();
-  const { body } = await ctx.call("sui_wallet_call", { ...CALL, args: ["a\nMAINNET \u00e9\u202e\u{1f600}\u007f"] });
+  const { body } = await ctx.call("sui_wallet_call", { ...CALL, function_name: "text", args: ["a\nMAINNET \u00e9\u202e\u{1f600}\u007f"] });
   assert.match(body.summary, /^[\x20-\x7e]+$/);
-  assert.ok(body.summary.includes('args=["a\\nMAINNET \\u{e9}\\u{202e}\\u{1f600}\\u{7f}"]'), body.summary);
+  assert.ok(body.summary.includes('args=[string "a\\nMAINNET \\u{e9}\\u{202e}\\u{1f600}\\u{7f}"]'), body.summary);
   assert.ok(!(await execute(ctx, { id: body.pending_id, summary: body.summary })).isError);
 });
 test("names too long to show whole are refused, and nothing is stored", async () => {
   const ctx = await connect();
   for (const names of [{ module: "m".repeat(600) }, { function_name: "f".repeat(600) }]) {
+    ctx.state.functions["f".repeat(600)] = [CLOCK];
     const r = await ctx.call("sui_wallet_call", { ...CALL, ...names });
     assert.ok(r.isError, Object.keys(names)[0]);
     assert.match(r.text, /too long/);

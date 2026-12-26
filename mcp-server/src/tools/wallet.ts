@@ -2,8 +2,13 @@ import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { TypeTagSerializer } from "@mysten/sui/bcs";
+import type { TypeTag } from "@mysten/sui/bcs";
+import type { SuiClientTypes } from "@mysten/sui/client";
 import { Transaction } from "@mysten/sui/transactions";
-import { fromBase64, isValidSuiAddress, normalizeSuiAddress } from "@mysten/sui/utils";
+import {
+  fromBase64, isValidSuiAddress, MOVE_STDLIB_ADDRESS, normalizeSuiAddress, SUI_FRAMEWORK_ADDRESS,
+} from "@mysten/sui/utils";
 import { getSuiClient, getNetwork, getActiveAddress, getActiveKeypair, safeStringify } from "../client.js";
 import type { SuiNetwork } from "../client.js";
 import { classifyChain } from "../network-guard.js";
@@ -16,6 +21,8 @@ export interface WalletDeps {
   label: SuiNetwork;
   chainIdentifier(): Promise<string>;
   activeAddress(): string | null;
+  /** The parameter types of a Move function, as the node reports them. */
+  moveFunction(packageId: string, module: string, name: string): Promise<SuiClientTypes.OpenSignature[]>;
   dryRun(tx: Transaction, sender: string): Promise<{ txBytes: Uint8Array; dryRun: unknown }>;
   signAndSubmit(txBytes: Uint8Array, sender: string): Promise<unknown>;
   now(): number;
@@ -26,6 +33,13 @@ async function readChainIdentifier(): Promise<string> {
   // Not core.getChainIdentifier: the client caches that answer, a wrong one included.
   const { response } = await getSuiClient().ledgerService.getServiceInfo({});
   return response.chainId ?? "";
+}
+
+async function readMoveFunction(packageId: string, moduleName: string, name: string) {
+  const { function: fn } = await getSuiClient().core.getMoveFunction({ packageId, moduleName, name });
+  // The client reports an answer without a function as one that takes no parameters.
+  if (!fn.name) throw new Error("the node returned no function");
+  return fn.parameters;
 }
 
 async function buildAndDryRun(tx: Transaction, sender: string) {
@@ -58,6 +72,7 @@ function realDeps(): WalletDeps {
     label: getNetwork(),
     chainIdentifier: readChainIdentifier,
     activeAddress: getActiveAddress,
+    moveFunction: readMoveFunction,
     dryRun: buildAndDryRun,
     signAndSubmit,
     now: Date.now,
@@ -71,7 +86,10 @@ const ACTIONS: Record<PendingTx["kind"], string> = {
   publish: "PUBLISH_PACKAGE",
 };
 
-/** What a dry run was asked for, in the values the transaction was built from. */
+/**
+ * What a dry run was asked for, in the values the transaction was built from. For a call,
+ * type_args are canonical type tags and args the shown forms encodeArgument returns.
+ */
 export type TxFacts =
   | { kind: "transfer"; amountMist: bigint; recipient: string }
   | { kind: "call"; package: string; module: string; function: string; type_args: string[]; args: string[]; gas_budget: number }
@@ -122,7 +140,7 @@ export function transactionSummary(facts: TxFacts, signer: string, network: SuiN
       break;
     case "call":
       fixed = `call ${facts.package}::${facts.module}::${facts.function} gas_budget=${facts.gas_budget} ${where}`;
-      variable = ` type_args=${J(facts.type_args)} args=${J(facts.args)}`;
+      variable = ` type_args=${J(facts.type_args)} args=[${facts.args.join(", ")}]`;
       break;
     case "publish":
       fixed = `publish modules=${facts.modules.length} deps=${facts.dependencies.length} sha256=${publishDigest(facts.modules, facts.dependencies)} gas_budget=${facts.gas_budget} ${where}`;
@@ -140,6 +158,122 @@ export function transactionSummary(facts: TxFacts, signer: string, network: SuiN
 function toAddress(value: string): string | null {
   const address = normalizeSuiAddress(value);
   return /^(0x)?$/i.test(value) || !isValidSuiAddress(address) ? null : address;
+}
+
+const isMoveIdentifier = (name: string) => /^([A-Za-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)$/.test(name);
+
+/**
+ * A type argument as the bytes will carry it. Throws unless every address in it is hex: the SDK
+ * would look a Move Registry name up while building, and nobody would see the address it got.
+ */
+function canonicalTypeTag(text: string): string {
+  const withAddresses = (tag: TypeTag): TypeTag => {
+    if ("vector" in tag) return { vector: withAddresses(tag.vector) };
+    if (!("struct" in tag)) return tag;
+    const { module, name, typeParams } = tag.struct;
+    const address = toAddress(tag.struct.address);
+    // The SDK takes any text for a name.
+    if (!address || !isMoveIdentifier(module) || !isMoveIdentifier(name)) throw new Error("not a type tag");
+    return { struct: { address, module, name, typeParams: typeParams.map(withAddresses) } };
+  };
+  return TypeTagSerializer.tagToString(withAddresses(TypeTagSerializer.parseFromStr(text)));
+}
+
+const TX_CONTEXT = `${SUI_FRAMEWORK_ADDRESS}::tx_context::TxContext`;
+const OBJECT_ID = `${SUI_FRAMEWORK_ADDRESS}::object::ID`;
+const STRING = `${MOVE_STDLIB_ADDRESS}::string::String`;
+const ASCII_STRING = `${MOVE_STDLIB_ADDRESS}::ascii::String`;
+const OPTION = `${MOVE_STDLIB_ADDRESS}::option::Option`;
+
+/** The name of a struct type, its address padded like the constants above. */
+function structName(typeName: string): string {
+  const [address, ...rest] = typeName.split("::");
+  return [normalizeSuiAddress(address), ...rest].join("::");
+}
+
+function typeText(body: SuiClientTypes.OpenSignatureBody): string {
+  switch (body.$kind) {
+    case "vector":
+      return `vector<${typeText(body.vector)}>`;
+    case "datatype": {
+      const { typeName, typeParameters } = body.datatype;
+      return structName(typeName) + (typeParameters.length ? `<${typeParameters.map(typeText).join(", ")}>` : "");
+    }
+    case "typeParameter":
+      return `type parameter T${body.index}`;
+    default:
+      return body.$kind;
+  }
+}
+
+const isTxContext = ({ reference, body }: SuiClientTypes.OpenSignature) =>
+  reference !== null && body.$kind === "datatype" && structName(body.datatype.typeName) === TX_CONTEXT;
+
+/**
+ * Turns the text of one argument into the value its parameter takes, and that value into the form
+ * shown to the person approving. Both come from the parsed value, never from the text. Throws
+ * when the text is not a value of the type; the text itself stays out of the error.
+ */
+function encodeArgument(tx: Transaction, { reference, body }: SuiClientTypes.OpenSignature, text: string) {
+  const id = () => {
+    const address = /^0x/i.test(text) ? toAddress(text) : null;
+    if (!address) throw new Error("expected 0x followed by up to 64 hex digits");
+    return address;
+  };
+  const uint = (bits: number) => {
+    // 78 digits hold the largest u256; BigInt takes long to read much longer text.
+    const value = /^[0-9]{1,78}$/.test(text) ? BigInt(text) : -1n;
+    if (value < 0n || value >= 1n << BigInt(bits)) throw new Error("expected decimal digits within the range of the type");
+    return value;
+  };
+  const object = () => {
+    const objectId = id();
+    return { value: tx.object(objectId), shown: `object ${objectId}` };
+  };
+  if (reference !== null) return object();
+
+  switch (body.$kind) {
+    case "u8":
+    case "u16":
+    case "u32": {
+      const value = Number(uint(Number(body.$kind.slice(1))));
+      return { value: tx.pure[body.$kind](value), shown: `${body.$kind} ${value}` };
+    }
+    case "u64":
+    case "u128":
+    case "u256": {
+      const value = uint(Number(body.$kind.slice(1)));
+      return { value: tx.pure[body.$kind](value), shown: `${body.$kind} ${value}` };
+    }
+    case "bool": {
+      if (text !== "true" && text !== "false") throw new Error("expected true or false");
+      const value = text === "true";
+      return { value: tx.pure.bool(value), shown: `bool ${value}` };
+    }
+    case "address": {
+      const address = id();
+      return { value: tx.pure.address(address), shown: `address ${address}` };
+    }
+    case "datatype":
+      switch (structName(body.datatype.typeName)) {
+        case OBJECT_ID: {
+          const objectId = id();
+          return { value: tx.pure.id(objectId), shown: `id ${objectId}` };
+        }
+        case STRING:
+          // A lone surrogate has no UTF-8 form: the encoder would send another character.
+          if (/\p{Surrogate}/u.test(text)) throw new Error("expected well-formed Unicode text");
+          return { value: tx.pure.string(text), shown: `string ${printable(JSON.stringify(text))}` };
+        case ASCII_STRING:
+          if (!/^[\x20-\x7e]*$/.test(text)) throw new Error("expected printable ASCII text");
+          return { value: tx.pure.string(text), shown: `ascii ${JSON.stringify(text)}` };
+        case OPTION:
+          break;
+        default:
+          return object();
+      }
+  }
+  throw new Error("this tool does not encode values of this type");
 }
 
 type VerifiedChain = Extract<ChainCheck, { ok: true }>;
@@ -270,11 +404,19 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       package_id: z.string().describe("Package ID"),
       module: z.string().describe("Module name"),
       function_name: z.string().describe("Function name"),
-      type_args: z.array(z.string()).optional().default([]).describe("Type arguments"),
-      args: z.array(z.string()).optional().default([]).describe("Function arguments"),
+      type_args: z.array(z.string()).optional().default([]).describe(
+        "Type arguments as type tags, e.g. 0x2::sui::SUI. Addresses in hex; Move Registry names (@org/app) are refused"
+      ),
+      args: z.array(z.string()).optional().default([]).describe(
+        "One string per parameter of the function, in order, without the TxContext. Each is encoded by the parameter's type: " +
+        "object ids and addresses as 0x..., numbers as decimal digits, true or false, and text for strings. " +
+        "Vectors, options and by-value generic parameters are not supported"
+      ),
       gas_budget: z.number().optional().default(50_000_000).describe("Gas budget in MIST"),
     },
     async ({ package_id, module, function_name, type_args, args, gas_budget }) => {
+      if (!isMoveIdentifier(module)) return errorResult("Error: module is not a Move identifier");
+      if (!isMoveIdentifier(function_name)) return errorResult("Error: function_name is not a Move identifier");
       const address = deps.activeAddress();
       if (!address) {
         return errorResult("Error: No active wallet");
@@ -286,21 +428,51 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       if (!packageAddress) return errorResult("Error: package_id is not a package address");
 
       const target = `${packageAddress}::${module}::${function_name}`;
+      const typeArguments: string[] = [];
+      for (const [i, text] of type_args.entries()) {
+        try {
+          typeArguments.push(canonicalTypeTag(text));
+        } catch {
+          return errorResult(`Error: type_args[${i}] is not a type tag with hex addresses, such as 0x2::sui::SUI`);
+        }
+      }
+
+      let parameters: SuiClientTypes.OpenSignature[];
+      try {
+        parameters = await deps.moveFunction(packageAddress, module, function_name);
+      } catch (e: any) {
+        return errorResult(`Error: could not read ${target} from the node (${e.message})`);
+      }
+      const last = parameters.at(-1);
+      if (last && isTxContext(last)) parameters = parameters.slice(0, -1);
+      if (args.length !== parameters.length) {
+        return errorResult(`Error: ${target} takes ${parameters.length} argument(s), not ${args.length}`);
+      }
+
       const tx = new Transaction();
       tx.setGasBudget(gas_budget);
+      const encoded: ReturnType<typeof encodeArgument>[] = [];
+      for (const [i, parameter] of parameters.entries()) {
+        try {
+          encoded.push(encodeArgument(tx, parameter, args[i]));
+        } catch (e: any) {
+          return errorResult(`Error: args[${i}] cannot be passed as ${printable(typeText(parameter.body))}: ${e.message}`);
+        }
+      }
+      const shownArgs = encoded.map(({ shown }) => shown);
       // In parts, not as target: the SDK splits a target on "::" and drops what is left over, so a
       // name holding "::" would call another function than the summary says.
       tx.moveCall({
         package: packageAddress,
         module,
         function: function_name,
-        typeArguments: type_args,
-        arguments: args.map((a) => a.startsWith("0x") ? tx.object(a) : tx.pure.string(a)),
+        typeArguments,
+        arguments: encoded.map(({ value }) => value),
       });
 
       return prepare(
-        { kind: "call", package: packageAddress, module, function: function_name, type_args, args, gas_budget },
-        tx, address, chain, { target, type_args, args, gas_budget }
+        { kind: "call", package: packageAddress, module, function: function_name, type_args: typeArguments, args: shownArgs, gas_budget },
+        tx, address, chain, { target, type_args: typeArguments, args: shownArgs, gas_budget }
       );
     }
   );
