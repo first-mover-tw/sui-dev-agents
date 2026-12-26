@@ -160,6 +160,34 @@ function toAddress(value: string): string | null {
   return /^(0x)?$/i.test(value) || !isValidSuiAddress(address) ? null : address;
 }
 
+/**
+ * Where a transfer pays, or null unless value is the whole address. A short form is not padded
+ * here: one missing digit would become another address, and a transfer cannot be taken back.
+ */
+function toRecipient(value: string): string | null {
+  return /^0x[0-9a-fA-F]{64}$/.test(value) ? value.toLowerCase() : null;
+}
+
+/**
+ * An amount of SUI in MIST, or null when it cannot be taken exactly. The digits come from the
+ * shortest decimal form of the number, never from a product: 1.001 * 1e9 is 1000999999.9999999.
+ * Past 15 significant digits that form is not sure to be the number that was typed.
+ */
+function suiToMist(amount: number): bigint | null {
+  // String() writes small and large numbers with an exponent: 1e-9, 1.5e+21.
+  const parts = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(String(amount));
+  if (!parts) return null;
+  const [, whole, fraction = "", exponent = "0"] = parts;
+  const digits = whole + fraction;
+  if (digits.replace(/^0+|0+$/g, "").length > 15) return null;
+  // The amount is digits * 10^(exponent - fraction.length) SUI; a MIST is 10^-9 of one.
+  const shift = Number(exponent) - fraction.length + 9;
+  // Below zero the amount has a part smaller than 1 MIST; 20 zeros are already past a u64.
+  if (shift < 0 || shift > 20) return null;
+  const mist = BigInt(digits) * 10n ** BigInt(shift);
+  return mist >= 1n && mist < 1n << 64n ? mist : null;
+}
+
 const isMoveIdentifier = (name: string) => /^([A-Za-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)$/.test(name);
 
 /**
@@ -372,8 +400,8 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
     "sui_wallet_transfer",
     "Dry-run a SUI transfer to a recipient. Signs nothing: returns the simulation and a pending_id that sui_wallet_execute sends.",
     {
-      recipient: z.string().describe("Recipient SUI address"),
-      amount: z.number().describe("Amount in SUI (e.g. 1.5)"),
+      recipient: z.string().describe("Recipient SUI address: 0x followed by all 64 hex digits"),
+      amount: z.number().describe("Amount in SUI (e.g. 1.5), with at most 9 decimals and 15 significant digits"),
     },
     async ({ recipient, amount }) => {
       const address = deps.activeAddress();
@@ -383,10 +411,21 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
       const chain = await verifyNetwork();
       if (!chain.ok) return errorResult(chain.error);
 
-      const to = toAddress(recipient);
-      if (!to) return errorResult("Error: recipient is not a Sui address");
+      const to = toRecipient(recipient);
+      if (!to) {
+        return errorResult(
+          "Error: recipient must be 0x followed by 64 hex digits. A shorter form is refused: " +
+          "a missing digit would be padded into another address."
+        );
+      }
+      const amountMist = suiToMist(amount);
+      if (amountMist === null) {
+        return errorResult(
+          "Error: amount must be a positive number of SUI with at most 9 decimals and " +
+          "15 significant digits (1 MIST is 0.000000001 SUI)."
+        );
+      }
 
-      const amountMist = BigInt(Math.floor(amount * 1e9));
       const tx = new Transaction();
       const [coin] = tx.splitCoins(tx.gas, [amountMist]);
       tx.transferObjects([coin], to);

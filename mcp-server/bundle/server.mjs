@@ -66048,6 +66048,20 @@ function toAddress(value) {
   const address = normalizeSuiAddress(value);
   return /^(0x)?$/i.test(value) || !isValidSuiAddress(address) ? null : address;
 }
+function toRecipient(value) {
+  return /^0x[0-9a-fA-F]{64}$/.test(value) ? value.toLowerCase() : null;
+}
+function suiToMist(amount) {
+  const parts = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(String(amount));
+  if (!parts) return null;
+  const [, whole, fraction = "", exponent = "0"] = parts;
+  const digits = whole + fraction;
+  if (digits.replace(/^0+|0+$/g, "").length > 15) return null;
+  const shift = Number(exponent) - fraction.length + 9;
+  if (shift < 0 || shift > 20) return null;
+  const mist = BigInt(digits) * 10n ** BigInt(shift);
+  return mist >= 1n && mist < 1n << 64n ? mist : null;
+}
 var isMoveIdentifier = (name) => /^([A-Za-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)$/.test(name);
 function canonicalTypeTag(text) {
   const withAddresses = (tag) => {
@@ -66231,8 +66245,8 @@ function registerWalletTools(server, overrides = {}) {
     "sui_wallet_transfer",
     "Dry-run a SUI transfer to a recipient. Signs nothing: returns the simulation and a pending_id that sui_wallet_execute sends.",
     {
-      recipient: external_exports.string().describe("Recipient SUI address"),
-      amount: external_exports.number().describe("Amount in SUI (e.g. 1.5)")
+      recipient: external_exports.string().describe("Recipient SUI address: 0x followed by all 64 hex digits"),
+      amount: external_exports.number().describe("Amount in SUI (e.g. 1.5), with at most 9 decimals and 15 significant digits")
     },
     async ({ recipient, amount }) => {
       const address = deps.activeAddress();
@@ -66241,9 +66255,18 @@ function registerWalletTools(server, overrides = {}) {
       }
       const chain2 = await verifyNetwork();
       if (!chain2.ok) return errorResult(chain2.error);
-      const to = toAddress(recipient);
-      if (!to) return errorResult("Error: recipient is not a Sui address");
-      const amountMist = BigInt(Math.floor(amount * 1e9));
+      const to = toRecipient(recipient);
+      if (!to) {
+        return errorResult(
+          "Error: recipient must be 0x followed by 64 hex digits. A shorter form is refused: a missing digit would be padded into another address."
+        );
+      }
+      const amountMist = suiToMist(amount);
+      if (amountMist === null) {
+        return errorResult(
+          "Error: amount must be a positive number of SUI with at most 9 decimals and 15 significant digits (1 MIST is 0.000000001 SUI)."
+        );
+      }
       const tx = new Transaction2();
       const [coin] = tx.splitCoins(tx.gas, [amountMist]);
       tx.transferObjects([coin], to);

@@ -186,15 +186,26 @@ test("a transfer's summary names the amount, the recipient, the signer and the n
   assert.equal(body.summary, `transfer 100000000 MIST to ${TRANSFER.recipient} from ${ADDR} on testnet`);
   assert.equal(body.to, TRANSFER.recipient);
 });
-test("a short recipient is shown as the padded address the transaction pays", async () => {
-  for (const recipient of ["0x2222", "2222", "0X2222"]) {
-    const ctx = await connect();
-    const { body } = await ctx.call("sui_wallet_transfer", { recipient, amount: 0.1 });
-    assert.equal(body.summary, `transfer 100000000 MIST to ${pad("2222")} from ${ADDR} on testnet`, recipient);
-    assert.equal(body.to, pad("2222"), recipient);
-    const paid = ctx.state.txs[0].inputs.map((i) => Buffer.from(i.Pure.bytes, "base64").toString("hex"));
-    assert.ok(paid.includes(pad("2222").slice(2)), `${recipient}: ${paid}`);
+test("a recipient that is not the full 64-digit address is refused", async () => {
+  // One digit short would be padded into another address, and a transfer cannot be undone.
+  const ctx = await connect();
+  for (const recipient of ["0x2222", "2222", "0X" + "2".repeat(64), "2".repeat(64), "0x" + "2".repeat(63)]) {
+    const r = await ctx.call("sui_wallet_transfer", { recipient, amount: 0.1 });
+    assert.ok(r.isError, recipient);
+    assert.match(r.text, /recipient/, recipient);
+    assert.match(r.text, /64 hex/, recipient);
+    assert.ok(!r.text.includes(recipient), `${recipient}: the error repeats the recipient`);
   }
+  assert.equal(ctx.state.dryRuns, 0);
+});
+test("a full recipient in upper-case hex is paid and shown in lower case", async () => {
+  const ctx = await connect();
+  const lower = "0x" + "ab".repeat(32);
+  const { body } = await ctx.call("sui_wallet_transfer", { recipient: "0x" + "AB".repeat(32), amount: 0.1 });
+  assert.equal(body.summary, `transfer 100000000 MIST to ${lower} from ${ADDR} on testnet`);
+  assert.equal(body.to, lower);
+  const paid = ctx.state.txs[0].inputs.map((i) => Buffer.from(i.Pure.bytes, "base64").toString("hex"));
+  assert.ok(paid.includes(lower.slice(2)), `${paid}`);
 });
 test("an address that is not one is refused before anything is simulated", async () => {
   const ctx = await connect();
@@ -412,17 +423,30 @@ test("a type argument that is not a type with hex addresses is refused", async (
   }
   assert.equal(ctx.state.dryRuns, 0);
 });
-test("a transfer above 2^53 MIST shows exactly what the bytes carry", async () => {
-  for (const amount of [9007199.254740993, 123456789.123456789, 1234567890.987654321]) {
+test("an amount becomes exactly that many MIST", async () => {
+  // 1.001 * 1e9 is 1000999999.9999999 in floating point: the MIST are read from the decimal digits instead.
+  for (const [amount, mist] of [[1.001, 1001000000n], [0.1, 100000000n], [1.000000001, 1000000001n], [0.000000001, 1n],
+    [0.0000001, 100n], [0.0000015, 1500n], [18446744073.7095, 18446744073709500000n],
+    [10000000, 10000000000000000n], [90071992.5474099, 90071992547409900n], [123456789.123456, 123456789123456000n]]) {
     const ctx = await connect();
-    const { body } = await ctx.call("sui_wallet_transfer", { ...TRANSFER, amount });
-    const mist = decoded(ctx).sent.map((i) => Buffer.from(i.Pure.bytes, "base64")).filter((b) => b.length === 8).map((b) => bcs.U64.parse(b));
-    assert.equal(mist.length, 1);
-    assert.ok(BigInt(mist[0]) >= 2n ** 53n);
-    assert.ok(body.summary.startsWith(`transfer ${mist[0]} MIST to `), `${mist[0]}: ${body.summary}`);
+    const { body, text } = await ctx.call("sui_wallet_transfer", { ...TRANSFER, amount });
+    assert.ok(body, `${amount}: ${text}`);
+    const sent = decoded(ctx).sent.map((i) => Buffer.from(i.Pure.bytes, "base64")).filter((b) => b.length === 8).map((b) => bcs.U64.parse(b));
+    assert.deepEqual(sent, [String(mist)], `${amount}`);
+    assert.ok(body.summary.startsWith(`transfer ${mist} MIST to `), `${amount}: ${body.summary}`);
   }
 });
-
+test("an amount that cannot be taken exactly is refused", async () => {
+  // Past 15 significant digits a JSON number is not sure to be the number that was typed.
+  const ctx = await connect();
+  for (const amount of [0, -1, 1e-10, 0.0000000001, 1.5e-9, 1.0000000001, 18446744073.8, 0.1 + 0.2, 9007199.254740993, 123456789.123456789,
+    1234567890.987654321, 1e20, 1e21, 2e10]) {
+    const r = await ctx.call("sui_wallet_transfer", { ...TRANSFER, amount });
+    assert.ok(r.isError, `${amount}: ${r.text.slice(0, 120)}`);
+    assert.match(r.text, /amount/, `${amount}`);
+  }
+  assert.equal(ctx.state.dryRuns, 0);
+});
 test("a long summary is cut with a mark and a digest of the whole, and still works", async () => {
   const ctx = await connect();
   const args = ["x".repeat(2000)];
