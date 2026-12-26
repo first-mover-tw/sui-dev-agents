@@ -24,7 +24,9 @@ export interface WalletDeps {
   /** The parameter types of a Move function, as the node reports them. */
   moveFunction(packageId: string, module: string, name: string): Promise<SuiClientTypes.OpenSignature[]>;
   dryRun(tx: Transaction, sender: string): Promise<{ txBytes: Uint8Array; dryRun: unknown }>;
-  signAndSubmit(txBytes: Uint8Array, sender: string): Promise<unknown>;
+  /** The sender's signature over txBytes. Sends nothing; throws when the sender's key cannot be used. */
+  sign(txBytes: Uint8Array, sender: string): Promise<string>;
+  submit(txBytes: Uint8Array, signature: string): Promise<unknown>;
   now(): number;
   randomHex(): string;
 }
@@ -56,15 +58,35 @@ async function buildAndDryRun(tx: Transaction, sender: string) {
 }
 
 /** Signs the given bytes as they are: nothing is rebuilt or resolved again. */
-async function signAndSubmit(txBytes: Uint8Array, sender: string) {
+async function sign(txBytes: Uint8Array, sender: string) {
   const keypair = getActiveKeypair();
   if (!keypair || keypair.toSuiAddress() !== sender) throw new Error(`Cannot load keypair for ${sender}`);
   const { signature } = await keypair.signTransaction(txBytes);
+  return signature;
+}
+
+function submit(txBytes: Uint8Array, signature: string) {
   return getSuiClient().core.executeTransaction({
     transaction: txBytes,
     signatures: [signature],
     include: { effects: true },
   });
+}
+
+/**
+ * How a submitted transaction went, read from what the node answered. EXECUTED only when the
+ * answer says it succeeded and nothing in it says otherwise; SUBMITTED when it does not say.
+ */
+export function outcome(result: unknown): { status: "EXECUTED" | "FAILED_ON_CHAIN" | "SUBMITTED"; error: unknown } {
+  const answer = (typeof result === "object" && result !== null ? result : {}) as Record<string, any>;
+  const tx = answer.Transaction ?? answer.FailedTransaction;
+  const statuses = [tx?.status, tx?.effects?.status].filter((status) => status != null);
+  const failed = statuses.find((status) => status.success === false);
+  if (answer.$kind === "FailedTransaction" || failed) {
+    return { status: "FAILED_ON_CHAIN", error: (failed ?? statuses[0])?.error ?? null };
+  }
+  const succeeded = statuses.length > 0 && statuses.every((status) => status.success === true);
+  return { status: answer.$kind === "Transaction" && succeeded ? "EXECUTED" : "SUBMITTED", error: null };
 }
 
 function realDeps(): WalletDeps {
@@ -74,7 +96,8 @@ function realDeps(): WalletDeps {
     activeAddress: getActiveAddress,
     moveFunction: readMoveFunction,
     dryRun: buildAndDryRun,
-    signAndSubmit,
+    sign,
+    submit,
     now: Date.now,
     randomHex: () => randomBytes(4).toString("hex"),
   };
@@ -617,16 +640,36 @@ export function registerWalletTools(server: McpServer, overrides: Partial<Wallet
         );
       }
 
+      let signature: string;
       try {
-        const result = await deps.signAndSubmit(pending.txBytes, pending.signer);
+        signature = await deps.sign(pending.txBytes, pending.signer);
+      } catch (e: any) {
+        return errorResult(
+          `Execution failed before anything was sent: ${e.message}\nNothing was sent. This pending_id is used up: run the dry run again.`
+        );
+      }
+      try {
+        const result = await deps.submit(pending.txBytes, signature);
+        const { status, error } = outcome(result);
+        const notes = {
+          EXECUTED: {},
+          FAILED_ON_CHAIN: {
+            error,
+            note: "The transaction reached the chain and failed there: gas was charged and nothing else changed. This pending_id is used up.",
+          },
+          SUBMITTED: {
+            note: "The node's answer does not say whether the transaction succeeded. Look its digest up before preparing it again.",
+          },
+        };
         return {
           content: [{
             type: "text" as const,
             text: safeStringify({
-              action: ACTIONS[pending.kind], status: "EXECUTED", pending_id: pending.id,
-              network: chain.network, chain_id: chain.chainId, result,
+              action: ACTIONS[pending.kind], status, pending_id: pending.id,
+              network: chain.network, chain_id: chain.chainId, ...notes[status], result,
             }),
           }],
+          ...(status === "FAILED_ON_CHAIN" ? { isError: true } : {}),
         };
       } catch (e: any) {
         return errorResult(

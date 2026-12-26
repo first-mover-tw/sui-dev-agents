@@ -31,6 +31,8 @@ const CLOCK = ref("0x2::clock::Clock");
 const STRING = struct("0x1::string::String");
 const CTX = ref("0x2::tx_context::TxContext", "mutable");
 const FUNCTIONS = { timestamp_ms: [CLOCK], text: [STRING], noted: [CLOCK, STRING], pay: [val("u64"), CLOCK] };
+// What the SDK's executeTransaction returns (types.d.mts: TransactionResult, ExecutionStatus).
+const SUCCEEDED = { $kind: "Transaction", Transaction: { digest: "D", status: { success: true, error: null } } };
 async function connect({ label = "testnet", chain = TESTNET } = {}) {
   const state = { dryRuns: 0, submitted: [], chainLookups: 0, now: 1_000_000, address: ADDR, n: 0, txs: [], functions: { ...FUNCTIONS }, functionReads: [] };
   const server = createServer({
@@ -43,7 +45,13 @@ async function connect({ label = "testnet", chain = TESTNET } = {}) {
       if (!state.functions[name]) throw new Error("Function not found");
       return state.functions[name];
     },
-    signAndSubmit: async (bytes, sender) => { state.submitted.push({ bytes: Array.from(bytes), sender }); if (state.submitError) throw new Error(state.submitError); return { digest: "D" }; },
+    sign: async (bytes, sender) => { if (state.signError) throw new Error(state.signError); state.signedFor = sender; return "SIG"; },
+    submit: async (bytes, signature) => {
+      assert.equal(signature, "SIG");
+      state.submitted.push({ bytes: Array.from(bytes), sender: state.signedFor });
+      if (state.submitError) throw new Error(state.submitError);
+      return "submitResult" in state ? state.submitResult : SUCCEEDED;
+    },
     now: () => state.now,
     randomHex: () => (++state.n).toString(16).padStart(8, "0"),
   });
@@ -168,9 +176,61 @@ test("a transaction whose submission failed is not sent again", async () => {
   ctx.state.submitError = "timeout";
   const failed = await execute(ctx, tx);
   assert.ok(failed.isError);
+  assert.match(failed.text, /may still have reached the network/);
   ctx.state.submitError = null;
   assert.match((await execute(ctx, tx)).text, /pending_id/);
   assert.equal(ctx.state.submitted.length, 1);
+});
+
+test("execute says EXECUTED only for a transaction the chain reports as succeeded", async () => {
+  const failed = { success: false, error: { message: "MoveAbort" } };
+  for (const [result, status, isError] of [
+    [SUCCEEDED, "EXECUTED", false],
+    [{ $kind: "Transaction", Transaction: { digest: "D", effects: { status: { success: true, error: null } } } }, "EXECUTED", false],
+    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: failed } }, "FAILED_ON_CHAIN", true],
+    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D" } }, "FAILED_ON_CHAIN", true],
+    // The two fields disagree: the worse one counts.
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: { success: false, error: null } } }, "FAILED_ON_CHAIN", true],
+    [{ $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: { success: true, error: null } } }, "FAILED_ON_CHAIN", true],
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: { success: true }, effects: { status: failed } } }, "FAILED_ON_CHAIN", true],
+    // Nothing says how it went.
+    [{ digest: "D" }, "SUBMITTED", false], [null, "SUBMITTED", false], ["ok", "SUBMITTED", false],
+    [{ $kind: "Transaction", Transaction: { digest: "D" } }, "SUBMITTED", false],
+    [{ $kind: "Transaction", Transaction: { digest: "D", status: { success: "true" } } }, "SUBMITTED", false],
+  ]) {
+    const ctx = await connect();
+    const tx = await prepared(ctx);
+    ctx.state.submitResult = result;
+    const r = await execute(ctx, tx);
+    const label = `${JSON.stringify(result)} -> ${r.text.slice(0, 160)}`;
+    assert.equal(r.body?.status, status, label);
+    assert.equal(r.isError, isError, label);
+    if (status === "FAILED_ON_CHAIN") assert.match(r.text, /gas was charged/, label);
+    if (status === "SUBMITTED") assert.match(r.text, /digest/, label);
+    if (result && typeof result === "object") assert.ok(r.text.includes('"D"'), label);
+    assert.equal(ctx.state.submitted.length, 1, label);
+    assert.match((await execute(ctx, tx)).text, /pending_id/, label);
+    assert.equal(ctx.state.submitted.length, 1, label);
+  }
+  const ctx = await connect();
+  const tx = await prepared(ctx);
+  ctx.state.submitResult = { $kind: "FailedTransaction", FailedTransaction: { digest: "D", status: failed } };
+  assert.match((await execute(ctx, tx)).text, /MoveAbort/);
+});
+test("a failure before anything was sent says so", async () => {
+  const ctx = await connect();
+  const tx = await prepared(ctx);
+  ctx.state.signError = "Cannot load keypair";
+  const r = await execute(ctx, tx);
+  assert.ok(r.isError);
+  assert.match(r.text, /nothing was sent/i);
+  assert.match(r.text, /Cannot load keypair/);
+  assert.doesNotMatch(r.text, /may still have reached/);
+  assert.equal(ctx.state.submitted.length, 0);
+  ctx.state.signError = null;
+  // Whoever approved it approved one attempt.
+  assert.match((await execute(ctx, tx)).text, /pending_id/);
+  assert.equal(ctx.state.submitted.length, 0);
 });
 
 // ---- the summary: what the person approving sees, and what execute has to repeat
