@@ -65961,6 +65961,11 @@ async function readChainIdentifier() {
   const { response } = await getSuiClient().ledgerService.getServiceInfo({});
   return response.chainId ?? "";
 }
+async function readMoveFunction(packageId, moduleName, name) {
+  const { function: fn } = await getSuiClient().core.getMoveFunction({ packageId, moduleName, name });
+  if (!fn.name) throw new Error("the node returned no function");
+  return fn.parameters;
+}
 async function buildAndDryRun(tx, sender) {
   const client = getSuiClient();
   tx.setSenderIfNotSet(sender);
@@ -65986,6 +65991,7 @@ function realDeps() {
     label: getNetwork(),
     chainIdentifier: readChainIdentifier,
     activeAddress: getActiveAddress,
+    moveFunction: readMoveFunction,
     dryRun: buildAndDryRun,
     signAndSubmit,
     now: Date.now,
@@ -66025,7 +66031,7 @@ function transactionSummary(facts, signer, network) {
       break;
     case "call":
       fixed = `call ${facts.package}::${facts.module}::${facts.function} gas_budget=${facts.gas_budget} ${where}`;
-      variable = ` type_args=${J(facts.type_args)} args=${J(facts.args)}`;
+      variable = ` type_args=${J(facts.type_args)} args=[${facts.args.join(", ")}]`;
       break;
     case "publish":
       fixed = `publish modules=${facts.modules.length} deps=${facts.dependencies.length} sha256=${publishDigest(facts.modules, facts.dependencies)} gas_budget=${facts.gas_budget} ${where}`;
@@ -66041,6 +66047,100 @@ function transactionSummary(facts, signer, network) {
 function toAddress(value) {
   const address = normalizeSuiAddress(value);
   return /^(0x)?$/i.test(value) || !isValidSuiAddress(address) ? null : address;
+}
+var isMoveIdentifier = (name) => /^([A-Za-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)$/.test(name);
+function canonicalTypeTag(text) {
+  const withAddresses = (tag) => {
+    if ("vector" in tag) return { vector: withAddresses(tag.vector) };
+    if (!("struct" in tag)) return tag;
+    const { module, name, typeParams } = tag.struct;
+    const address = toAddress(tag.struct.address);
+    if (!address || !isMoveIdentifier(module) || !isMoveIdentifier(name)) throw new Error("not a type tag");
+    return { struct: { address, module, name, typeParams: typeParams.map(withAddresses) } };
+  };
+  return TypeTagSerializer.tagToString(withAddresses(TypeTagSerializer.parseFromStr(text)));
+}
+var TX_CONTEXT = `${SUI_FRAMEWORK_ADDRESS}::tx_context::TxContext`;
+var OBJECT_ID = `${SUI_FRAMEWORK_ADDRESS}::object::ID`;
+var STRING = `${MOVE_STDLIB_ADDRESS}::string::String`;
+var ASCII_STRING = `${MOVE_STDLIB_ADDRESS}::ascii::String`;
+var OPTION = `${MOVE_STDLIB_ADDRESS}::option::Option`;
+function structName(typeName) {
+  const [address, ...rest] = typeName.split("::");
+  return [normalizeSuiAddress(address), ...rest].join("::");
+}
+function typeText(body) {
+  switch (body.$kind) {
+    case "vector":
+      return `vector<${typeText(body.vector)}>`;
+    case "datatype": {
+      const { typeName, typeParameters } = body.datatype;
+      return structName(typeName) + (typeParameters.length ? `<${typeParameters.map(typeText).join(", ")}>` : "");
+    }
+    case "typeParameter":
+      return `type parameter T${body.index}`;
+    default:
+      return body.$kind;
+  }
+}
+var isTxContext2 = ({ reference, body }) => reference !== null && body.$kind === "datatype" && structName(body.datatype.typeName) === TX_CONTEXT;
+function encodeArgument(tx, { reference, body }, text) {
+  const id = () => {
+    const address = /^0x/i.test(text) ? toAddress(text) : null;
+    if (!address) throw new Error("expected 0x followed by up to 64 hex digits");
+    return address;
+  };
+  const uint = (bits) => {
+    const value = /^[0-9]{1,78}$/.test(text) ? BigInt(text) : -1n;
+    if (value < 0n || value >= 1n << BigInt(bits)) throw new Error("expected decimal digits within the range of the type");
+    return value;
+  };
+  const object4 = () => {
+    const objectId = id();
+    return { value: tx.object(objectId), shown: `object ${objectId}` };
+  };
+  if (reference !== null) return object4();
+  switch (body.$kind) {
+    case "u8":
+    case "u16":
+    case "u32": {
+      const value = Number(uint(Number(body.$kind.slice(1))));
+      return { value: tx.pure[body.$kind](value), shown: `${body.$kind} ${value}` };
+    }
+    case "u64":
+    case "u128":
+    case "u256": {
+      const value = uint(Number(body.$kind.slice(1)));
+      return { value: tx.pure[body.$kind](value), shown: `${body.$kind} ${value}` };
+    }
+    case "bool": {
+      if (text !== "true" && text !== "false") throw new Error("expected true or false");
+      const value = text === "true";
+      return { value: tx.pure.bool(value), shown: `bool ${value}` };
+    }
+    case "address": {
+      const address = id();
+      return { value: tx.pure.address(address), shown: `address ${address}` };
+    }
+    case "datatype":
+      switch (structName(body.datatype.typeName)) {
+        case OBJECT_ID: {
+          const objectId = id();
+          return { value: tx.pure.id(objectId), shown: `id ${objectId}` };
+        }
+        case STRING:
+          if (new RegExp("\\p{Surrogate}", "u").test(text)) throw new Error("expected well-formed Unicode text");
+          return { value: tx.pure.string(text), shown: `string ${printable(JSON.stringify(text))}` };
+        case ASCII_STRING:
+          if (!/^[\x20-\x7e]*$/.test(text)) throw new Error("expected printable ASCII text");
+          return { value: tx.pure.string(text), shown: `ascii ${JSON.stringify(text)}` };
+        case OPTION:
+          break;
+        default:
+          return object4();
+      }
+  }
+  throw new Error("this tool does not encode values of this type");
 }
 function errorResult(text) {
   return { content: [{ type: "text", text }], isError: true };
@@ -66161,11 +66261,17 @@ function registerWalletTools(server, overrides = {}) {
       package_id: external_exports.string().describe("Package ID"),
       module: external_exports.string().describe("Module name"),
       function_name: external_exports.string().describe("Function name"),
-      type_args: external_exports.array(external_exports.string()).optional().default([]).describe("Type arguments"),
-      args: external_exports.array(external_exports.string()).optional().default([]).describe("Function arguments"),
+      type_args: external_exports.array(external_exports.string()).optional().default([]).describe(
+        "Type arguments as type tags, e.g. 0x2::sui::SUI. Addresses in hex; Move Registry names (@org/app) are refused"
+      ),
+      args: external_exports.array(external_exports.string()).optional().default([]).describe(
+        "One string per parameter of the function, in order, without the TxContext. Each is encoded by the parameter's type: object ids and addresses as 0x..., numbers as decimal digits, true or false, and text for strings. Vectors, options and by-value generic parameters are not supported"
+      ),
       gas_budget: external_exports.number().optional().default(5e7).describe("Gas budget in MIST")
     },
     async ({ package_id, module, function_name, type_args, args, gas_budget }) => {
+      if (!isMoveIdentifier(module)) return errorResult("Error: module is not a Move identifier");
+      if (!isMoveIdentifier(function_name)) return errorResult("Error: function_name is not a Move identifier");
       const address = deps.activeAddress();
       if (!address) {
         return errorResult("Error: No active wallet");
@@ -66175,21 +66281,49 @@ function registerWalletTools(server, overrides = {}) {
       const packageAddress = toAddress(package_id);
       if (!packageAddress) return errorResult("Error: package_id is not a package address");
       const target = `${packageAddress}::${module}::${function_name}`;
+      const typeArguments = [];
+      for (const [i, text] of type_args.entries()) {
+        try {
+          typeArguments.push(canonicalTypeTag(text));
+        } catch {
+          return errorResult(`Error: type_args[${i}] is not a type tag with hex addresses, such as 0x2::sui::SUI`);
+        }
+      }
+      let parameters;
+      try {
+        parameters = await deps.moveFunction(packageAddress, module, function_name);
+      } catch (e) {
+        return errorResult(`Error: could not read ${target} from the node (${e.message})`);
+      }
+      const last = parameters.at(-1);
+      if (last && isTxContext2(last)) parameters = parameters.slice(0, -1);
+      if (args.length !== parameters.length) {
+        return errorResult(`Error: ${target} takes ${parameters.length} argument(s), not ${args.length}`);
+      }
       const tx = new Transaction2();
       tx.setGasBudget(gas_budget);
+      const encoded = [];
+      for (const [i, parameter] of parameters.entries()) {
+        try {
+          encoded.push(encodeArgument(tx, parameter, args[i]));
+        } catch (e) {
+          return errorResult(`Error: args[${i}] cannot be passed as ${printable(typeText(parameter.body))}: ${e.message}`);
+        }
+      }
+      const shownArgs = encoded.map(({ shown }) => shown);
       tx.moveCall({
         package: packageAddress,
         module,
         function: function_name,
-        typeArguments: type_args,
-        arguments: args.map((a) => a.startsWith("0x") ? tx.object(a) : tx.pure.string(a))
+        typeArguments,
+        arguments: encoded.map(({ value }) => value)
       });
       return prepare(
-        { kind: "call", package: packageAddress, module, function: function_name, type_args, args, gas_budget },
+        { kind: "call", package: packageAddress, module, function: function_name, type_args: typeArguments, args: shownArgs, gas_budget },
         tx,
         address,
         chain2,
-        { target, type_args, args, gas_budget }
+        { target, type_args: typeArguments, args: shownArgs, gas_budget }
       );
     }
   );
