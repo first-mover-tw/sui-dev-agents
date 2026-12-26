@@ -307,8 +307,8 @@ cp ~/.claude/plugins/sui-dev-agents/examples/CLAUDE.md ./.claude/
 # View skill documentation
 cat ~/.claude/plugins/sui-dev-agents/skills/sui-full-stack/SKILL.md
 
-# Check command reference
-ls ~/.claude/plugins/sui-dev-agents/commands/
+# Check command and skill reference
+ls ~/.claude/plugins/sui-dev-agents/skills/
 
 # Check agent hierarchy
 cat ~/.claude/plugins/sui-dev-agents/docs/agents/README.md

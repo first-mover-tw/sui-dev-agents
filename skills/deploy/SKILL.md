@@ -1,6 +1,7 @@
 ---
 name: deploy
 description: Interactive deployment with pre-deploy checks and network selection
+disable-model-invocation: true
 ---
 
 # Deploy Move Package

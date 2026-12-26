@@ -59,7 +59,7 @@ The sui-dev-agents plugin is a multi-layered toolkit for SUI blockchain developm
 - Quick execution (< 30 seconds typically)
 - Direct CLI integration
 
-**Location:** `commands/*.md`
+**Location:** `skills/<command-name>/SKILL.md` (they were `commands/*.md` through v2.21.3; the names you type did not change). `deploy` and `upgrade` set `disable-model-invocation: true`: they run only when you type them, Claude cannot start them on its own.
 
 **Invocation:** `/sui-dev-agents:command-name`
 
@@ -341,18 +341,8 @@ sui-dev-agents/
 │   ├── plugin.json                    # Plugin metadata, MCP server
 │   └── plugin-marketplace-metadata.json
 │
-├── commands/                          # 9 commands
-│   ├── init.md
-│   ├── build.md
-│   ├── test.md
-│   ├── deploy.md
-│   ├── audit.md
-│   ├── upgrade.md
-│   ├── gas.md
-│   ├── mcp-status.md
-│   └── wallet-status.md
-│
-├── skills/                            # 23 skills
+├── skills/                            # 27 skills, and the 9 commands
+│   ├── init/ build/ test/ deploy/ audit/ upgrade/ gas/ mcp-status/ wallet-status/   # the commands, one SKILL.md each
 │   ├── sui-full-stack/
 │   ├── sui-architect/
 │   ├── sui-developer/
@@ -709,9 +699,9 @@ Gradual Learning
 
 ### Adding Custom Commands
 
-1. Create `commands/my-command.md`
-2. Follow existing format
-3. Add to `.claude-plugin/plugin.json`
+1. Create `skills/my-command/SKILL.md` with `name` (the directory name) and `description` in its frontmatter
+2. Follow an existing command such as `skills/build/SKILL.md`
+3. Add `disable-model-invocation: true` if only a typed command should start it (as `deploy` and `upgrade` do)
 
 ### Adding Custom Skills
 

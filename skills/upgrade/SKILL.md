@@ -1,6 +1,7 @@
 ---
 name: upgrade
 description: Package upgrade flow with compatibility checks
+disable-model-invocation: true
 ---
 
 # Package Upgrade
