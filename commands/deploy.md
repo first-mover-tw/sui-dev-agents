@@ -29,7 +29,7 @@ When invoked, follow these steps:
 
 4. **Execute deployment**:
    ```bash
-   sui client publish --gas-budget <amount>
+   sui client --client.env <alias> publish --gas-budget <amount>
    ```
    The plugin's `tx-approval-guard` hook asks the user to confirm this command. In a non-interactive run nobody can approve, so the publish is refused on both the CLI path and the MCP path (`sui_wallet_execute` needs a person too); deploy from a terminal or an interactive session.
 

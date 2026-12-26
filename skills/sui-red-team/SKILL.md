@@ -132,7 +132,7 @@ With `--keep-tests`, files persist in `tests/red-team/` directory for later revi
 - Confirm an exploit path is reachable from a specific privileged address.
 - Reproduce a victim's exact pre-state when validating a finding.
 
-See `sui-tester` for the full `sui-fork start` → `sui client call --sender … --skip-signing` flow. The red-team angle is using it on adversarial scenarios, not happy-path regressions.
+See `sui-tester` for the full `sui-fork start` → `sui client call --sender … --skip-signing` flow. The red-team angle is using it on adversarial scenarios, not happy-path regressions. A red-team subagent reports the `sui client call … --skip-signing` command back instead of running it: the plugin's `tx-approval-guard` hook refuses it in a subagent and asks the user in the main conversation.
 
 ## Protocol-specific vector: Seal on-chain decryption trusts the public keys you hand it
 
