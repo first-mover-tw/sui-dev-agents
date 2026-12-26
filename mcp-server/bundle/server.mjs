@@ -66004,19 +66004,37 @@ var sha256Start = (...parts) => {
   for (const part of parts) hash2.update(part);
   return hash2.digest("hex").slice(0, 16);
 };
-function describeFacts(facts) {
+function publishDigest(modules, dependencies) {
+  const u322 = (n) => {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32BE(n);
+    return bytes;
+  };
+  const code2 = modules.map((m) => fromBase64(m));
+  return sha256Start(u322(code2.length), ...code2.flatMap((bytes) => [u322(bytes.length), bytes]), ...dependencies);
+}
+var printable = (text) => text.replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+function transactionSummary(facts, signer, network) {
   const J = JSON.stringify;
+  const where = `from ${signer} on ${network}`;
+  let fixed;
+  let variable = "";
   switch (facts.kind) {
     case "transfer":
-      return `transfer ${facts.amountMist} MIST to ${facts.recipient}`;
+      fixed = `transfer ${facts.amountMist} MIST to ${facts.recipient} ${where}`;
+      break;
     case "call":
-      return `call ${facts.package}::${facts.module}::${facts.function} type_args=${J(facts.type_args)} args=${J(facts.args)} gas_budget=${facts.gas_budget}`;
+      fixed = `call ${facts.package}::${facts.module}::${facts.function} gas_budget=${facts.gas_budget} ${where}`;
+      variable = ` type_args=${J(facts.type_args)} args=${J(facts.args)}`;
+      break;
     case "publish":
-      return `publish ${J(facts.package_path)} modules=${facts.modules.length} sha256=${sha256Start(...facts.modules.map((m) => fromBase64(m)))} gas_budget=${facts.gas_budget}`;
+      fixed = `publish modules=${facts.modules.length} deps=${facts.dependencies.length} sha256=${publishDigest(facts.modules, facts.dependencies)} gas_budget=${facts.gas_budget} ${where}`;
+      variable = ` path=${J(facts.package_path)}`;
+      break;
   }
-}
-function transactionSummary(facts, signer, network) {
-  const line = `${describeFacts(facts)} from ${signer} on ${network}`.replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+  fixed = printable(fixed);
+  if (fixed.length > SUMMARY_KEPT) throw new Error("the module or function name is too long to show in full for approval");
+  const line = fixed + printable(variable);
   if (line.length <= SUMMARY_MAX) return line;
   return `${line.slice(0, SUMMARY_KEPT)} ...(cut ${line.length - SUMMARY_KEPT} more) sha256=${sha256Start(line)}`;
 }
@@ -66199,17 +66217,22 @@ function registerWalletTools(server, overrides = {}) {
       } catch (e) {
         return { content: [{ type: "text", text: `Build failed: ${e.stderr || e.message}` }], isError: true };
       }
+      const { modules } = buildOutput;
+      const dependencies = [];
+      for (const id of buildOutput.dependencies) {
+        const dependency = toAddress(id);
+        if (!dependency) return errorResult("Error: the build output holds a dependency that is not a package address");
+        dependencies.push(dependency);
+      }
       const tx = new Transaction2();
       tx.setGasBudget(gas_budget);
-      const [upgradeCap] = tx.publish({
-        modules: buildOutput.modules,
-        dependencies: buildOutput.dependencies
-      });
+      const [upgradeCap] = tx.publish({ modules, dependencies });
       tx.transferObjects([upgradeCap], address);
-      return prepare({ kind: "publish", package_path, modules: buildOutput.modules, gas_budget }, tx, address, chain2, {
+      return prepare({ kind: "publish", package_path, modules, dependencies, gas_budget }, tx, address, chain2, {
         package_path,
         gas_budget,
-        modules_count: buildOutput.modules.length
+        modules_count: modules.length,
+        dependencies
       });
     }
   );

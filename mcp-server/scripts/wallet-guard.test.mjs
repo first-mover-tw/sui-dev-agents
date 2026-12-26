@@ -223,7 +223,7 @@ test("a wrong summary does not use up the pending transaction, however small the
 test("a call's summary holds the target, both argument lists and the gas budget", async () => {
   const ctx = await connect();
   const { body } = await ctx.call("sui_wallet_call", { ...CALL, type_args: ["0x2::sui::SUI"], args: ["0x6", "a \"b\""], gas_budget: 7 });
-  assert.equal(body.summary, `call ${pad("2")}::clock::timestamp_ms type_args=["0x2::sui::SUI"] args=["0x6","a \\"b\\""] gas_budget=7 from ${ADDR} on testnet`);
+  assert.equal(body.summary, `call ${pad("2")}::clock::timestamp_ms gas_budget=7 from ${ADDR} on testnet type_args=["0x2::sui::SUI"] args=["0x6","a \\"b\\""]`);
 });
 test("a call goes to the function the summary names, also when a name holds ::", async () => {
   for (const [module, function_name] of [["clock", "timestamp_ms"], ["vault::drain", "deposit"], ["vault", "drain::deposit"]]) {
@@ -231,17 +231,18 @@ test("a call goes to the function the summary names, also when a name holds ::",
     const { body } = await ctx.call("sui_wallet_call", { ...CALL, module, function_name });
     const { MoveCall } = ctx.state.txs[0].commands[0];
     assert.deepEqual([MoveCall.package, MoveCall.module, MoveCall.function], [pad("2"), module, function_name]);
-    assert.ok(body.summary.startsWith(`call ${MoveCall.package}::${MoveCall.module}::${MoveCall.function} type_args=`), body.summary);
+    assert.ok(body.summary.startsWith(`call ${MoveCall.package}::${MoveCall.module}::${MoveCall.function} gas_budget=`), body.summary);
   }
 });
 test("a long summary is cut with a mark and a digest of the whole, and still works", async () => {
   const ctx = await connect();
   const args = ["x".repeat(2000)];
   const { body } = await ctx.call("sui_wallet_call", { ...CALL, args });
-  const full = `call ${pad("2")}::clock::timestamp_ms type_args=[] args=${JSON.stringify(args)} gas_budget=50000000 from ${ADDR} on testnet`;
+  const full = `call ${pad("2")}::clock::timestamp_ms gas_budget=50000000 from ${ADDR} on testnet type_args=[] args=${JSON.stringify(args)}`;
   assert.match(body.summary, CUT);
   assert.equal(body.summary, `${full.slice(0, 540)} ...(cut ${full.length - 540} more) sha256=${sha16(full)}`);
   assert.ok(body.summary.replace(CUT, "").length <= 600);
+  assert.ok(body.summary.replace(CUT, "").includes(` gas_budget=50000000 from ${ADDR} on testnet `), "the cut took a fixed field");
   assert.ok(!(await execute(ctx, { id: body.pending_id, summary: body.summary })).isError);
 });
 test("the summary is one line of printable ASCII whatever the arguments hold", async () => {
@@ -251,20 +252,45 @@ test("the summary is one line of printable ASCII whatever the arguments hold", a
   assert.ok(body.summary.includes('args=["a\\nMAINNET \\u{e9}\\u{202e}\\u{1f600}\\u{7f}"]'), body.summary);
   assert.ok(!(await execute(ctx, { id: body.pending_id, summary: body.summary })).isError);
 });
-test("a publish's summary holds the path, the module count and a digest of the bytecode", async () => {
-  // The only sui on PATH is a stub that prints a build result.
+test("names too long to show whole are refused, and nothing is stored", async () => {
+  const ctx = await connect();
+  for (const names of [{ module: "m".repeat(600) }, { function_name: "f".repeat(600) }]) {
+    const r = await ctx.call("sui_wallet_call", { ...CALL, ...names });
+    assert.ok(r.isError, Object.keys(names)[0]);
+    assert.match(r.text, /too long/);
+  }
+  assert.equal(ctx.state.dryRuns, 0);
+});
+
+// Publishes a build result: the only sui on PATH is a stub that prints it.
+const MODULES = [Buffer.from([1, 2, 3]), Buffer.from([4, 5])];
+async function publish(dependencies, modules = MODULES) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wallet-guard-"));
-  const modules = [Buffer.from([1, 2, 3]), Buffer.from([4, 5])];
-  const built = JSON.stringify({ modules: modules.map((m) => m.toString("base64")), dependencies: ["0x1", "0x2"] });
+  const built = JSON.stringify({ modules: modules.map((m) => m.toString("base64")), dependencies });
   fs.writeFileSync(path.join(dir, "sui"), `#!/bin/sh\necho '${built}'\n`, { mode: 0o755 });
   const before = process.env.PATH;
   process.env.PATH = dir;
   try {
     const ctx = await connect();
-    const { body } = await ctx.call("sui_wallet_publish", { package_path: "/p/caf\u00e9\nx", gas_budget: 9 });
-    assert.equal(body.summary, `publish "/p/caf\\u{e9}\\nx" modules=2 sha256=${sha16(Buffer.concat(modules))} gas_budget=9 from ${ADDR} on testnet`);
+    return { ...(await ctx.call("sui_wallet_publish", { package_path: "/p/caf\u00e9\nx", gas_budget: 9 })), ctx };
   } finally {
     process.env.PATH = before;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+test("a publish's summary holds the counts, a digest of modules and dependencies, and the path", async () => {
+  const { body, ctx } = await publish(["0x1", "0x2"]);
+  const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  const hashed = Buffer.concat([u32(2), ...MODULES.flatMap((m) => [u32(m.length), m]), Buffer.from(pad("1") + pad("2"))]);
+  assert.equal(body.summary, `publish modules=2 deps=2 sha256=${sha16(hashed)} gas_budget=9 from ${ADDR} on testnet path="/p/caf\\u{e9}\\nx"`);
+  assert.deepEqual(body.dependencies, [pad("1"), pad("2")]);
+  assert.deepEqual(ctx.state.txs[0].commands[0].Publish.dependencies, body.dependencies);
+});
+test("builds that differ in one dependency, or in where a module ends, get different digests", async () => {
+  const digest = async (...build) => (await publish(...build)).body.summary.match(/ sha256=([0-9a-f]{16}) /)[1];
+  const digests = [await digest(["0x1", "0x2"]), await digest(["0x1", "0x3"]), await digest(["0x2", "0x1"]),
+    await digest(["0x1", "0x2"], [Buffer.from([1, 2]), Buffer.from([3, 4, 5])])];
+  assert.equal(new Set(digests).size, digests.length, digests.join(" "));
+  assert.equal(await digest([pad("1"), "0x02"]), digests[0], "the same ids in another spelling");
+  assert.match((await publish(["0x1", "nope"])).text, /dependency/);
 });
