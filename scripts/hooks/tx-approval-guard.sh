@@ -200,8 +200,9 @@ check_signing() {
 
 # A piece that may be a switch call, after plain_sui_bare ("@" marks a variable or a
 # string): `client` or `sui` with `switch` later, or a marked first word with `switch`
-# later. Broader than the detection regex: `$S client switch`, `sui $C switch`.
-SWITCH_PIECE='((^|[[:blank:]@])client|(^|[[:blank:]@/])sui)[[:blank:]@](.*[[:blank:]@])?switch([^[:alnum:]_-]|$)|^[[:blank:]]*@(.*[[:blank:]@])?switch([^[:alnum:]_-]|$)'
+# later (behind shell keywords, `env` and the like, or VAR=value words too). Broader than the
+# detection regex: `$S client switch`, `sui $C switch`, `do $S $C switch`.
+SWITCH_PIECE='((^|[[:blank:]@])client|(^|[[:blank:]@/])sui)[[:blank:]@](.*[[:blank:]@])?switch([^[:alnum:]_-]|$)|^[[:blank:]]*((do|then|else|elif|if|while|until|time|env|command|exec|[A-Za-z_][A-Za-z0-9_]*=[^[:blank:]]*)[[:blank:]]+)*@(.*[[:blank:]@])?switch([^[:alnum:]_-]|$)'
 
 # switch_absent <cmd>
 # True only when the whole command is readable and no piece of it may be a switch call: the
@@ -224,7 +225,7 @@ switch_absent() {
 # `--address <word>`, --json, -q, --quiet, --help and -h, and at most one --env. A variable
 # or a string is never a word here: the shell may split it into further arguments.
 switch_targets() {
-  local lines rest bare pieces piece rc found=0
+  local lines rest others bare pieces piece rc=0 found=0
   local name="[A-Za-z0-9_][A-Za-z0-9._-]*"
   # ("@" is the mark of a variable or a string: kept out of the whole value.)
   local literal=${SAFE_CHARS//@/}
@@ -238,6 +239,17 @@ switch_targets() {
   # (A switch spelled across the other lines.)
   rest=$(sui_client_lines "$1" switch --rest) || return 1
   ! sui_client_runs "$rest" switch || return 1
+  # (One of the other lines that may be a switch call whose words are hidden.)
+  others=$(grep -i switch <<<"$rest") || rc=$?
+  [[ $rc -le 1 ]] || return 1
+  if [[ -n "$others" ]]; then
+    bare=$(plain_sui_bare "$others" switch @) || return 1
+    pieces=$(tr ';&|' '\n\n\n' <<<"$bare") || return 1
+    [[ -n "$pieces" ]] || return 1
+    rc=0
+    grep -qiE "$SWITCH_PIECE" <<<"$pieces" || rc=$?
+    [[ $rc -eq 1 ]] || return 1
+  fi
   # (A second call whose subcommand is not a literal word.)
   sui_subcommands_literal "$1" switch || return 1
   bare=$(plain_sui_bare "$lines" switch @) || return 1
