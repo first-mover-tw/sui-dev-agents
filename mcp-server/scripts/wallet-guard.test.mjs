@@ -593,14 +593,14 @@ test("names too long to show whole are refused, and nothing is stored", async ()
 
 // Publishes a build result: the only sui on PATH is a stub that prints it.
 const MODULES = [Buffer.from([1, 2, 3]), Buffer.from([4, 5])];
-async function publish(dependencies, modules = MODULES) {
+async function publish(dependencies, modules = MODULES, where = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wallet-guard-"));
   const built = JSON.stringify({ modules: modules.map((m) => m.toString("base64")), dependencies });
   fs.writeFileSync(path.join(dir, "sui"), `#!/bin/sh\necho '${built}'\n`, { mode: 0o755 });
   const before = process.env.PATH;
   process.env.PATH = dir;
   try {
-    const ctx = await connect();
+    const ctx = await connect(where);
     return { ...(await ctx.call("sui_wallet_publish", { package_path: "/p/caf\u00e9\nx", gas_budget: 9 })), ctx };
   } finally {
     process.env.PATH = before;
@@ -622,4 +622,59 @@ test("builds that differ in one dependency, or in where a module ends, get diffe
   assert.equal(new Set(digests).size, digests.length, digests.join(" "));
   assert.equal(await digest([pad("1"), "0x02"]), digests[0], "the same ids in another spelling");
   assert.match((await publish(["0x1", "nope"])).text, /dependency/);
+});
+
+// ---- mainnet in the line itself: Claude Code shows a tool's arguments; what a hook adds, not always
+
+const LEAD = "MAINNET (real funds): ";
+const ON_MAINNET = { label: "mainnet", chain: MAINNET };
+test("on mainnet every summary starts by saying so, and on no other network", async () => {
+  const m = await connect(ON_MAINNET);
+  const transfer = await m.call("sui_wallet_transfer", TRANSFER);
+  assert.equal(transfer.body.summary, `${LEAD}transfer 100000000 MIST to ${TRANSFER.recipient} from ${ADDR} on mainnet`);
+  const call = await m.call("sui_wallet_call", CALL);
+  assert.equal(call.body.summary,
+    `${LEAD}call ${pad("2")}::clock::timestamp_ms gas_budget=50000000 from ${ADDR} on mainnet type_args=[] args=[object ${pad("6")}]`);
+  const published = await publish(["0x1"], MODULES, ON_MAINNET);
+  assert.ok(published.body.summary.startsWith(`${LEAD}publish modules=2 deps=1 sha256=`), published.text);
+  assert.ok(published.body.summary.includes(` from ${ADDR} on mainnet path=`), published.text);
+
+  for (const [label, chain] of [["testnet", TESTNET], ["devnet", "aDevnetChain"], ["localnet", "aLocalChain"]]) {
+    const ctx = await connect({ label, chain });
+    const t = await ctx.call("sui_wallet_transfer", TRANSFER);
+    assert.equal(t.body.summary, `transfer 100000000 MIST to ${TRANSFER.recipient} from ${ADDR} on ${label}`);
+    const c = await ctx.call("sui_wallet_call", CALL);
+    assert.ok(c.body.summary.startsWith(`call ${pad("2")}::clock::timestamp_ms `) && !c.body.summary.includes("MAINNET"), c.text);
+    const p = await publish(["0x1"], MODULES, { label, chain });
+    assert.ok(p.body.summary.startsWith("publish modules=2 ") && !p.body.summary.includes("MAINNET"), p.text);
+  }
+});
+test("on mainnet the line without its first words is not signed", async () => {
+  const ctx = await connect(ON_MAINNET);
+  const tx = await prepared(ctx);
+  const bare = tx.summary.slice(LEAD.length);
+  assert.ok(tx.summary.startsWith(LEAD) && bare.startsWith("transfer "), tx.summary);
+  assert.ok((await execute(ctx, { id: tx.id, summary: bare }, "mainnet")).isError);
+  assert.equal(ctx.state.submitted.length, 0);
+  assert.ok(!(await execute(ctx, tx, "mainnet")).isError);
+  assert.equal(ctx.state.submitted.length, 1);
+});
+test("a long line on mainnet is cut at its end, and a name that would push the start out is refused", async () => {
+  const ctx = await connect(ON_MAINNET);
+  const args = ["x".repeat(2000)];
+  const { body } = await ctx.call("sui_wallet_call", { ...CALL, function_name: "text", args });
+  const full = `${LEAD}call ${pad("2")}::clock::text gas_budget=50000000 from ${ADDR} on mainnet type_args=[] args=[string ${JSON.stringify(args[0])}]`;
+  assert.equal(body.summary, `${full.slice(0, 540)} ...(cut ${full.length - 540} more) sha256=${sha16(full)}`);
+  assert.ok(body.summary.includes(` gas_budget=50000000 from ${ADDR} on mainnet `), "the cut took a fixed field");
+  assert.ok(!(await execute(ctx, { id: body.pending_id, summary: body.summary }, "mainnet")).isError);
+
+  // 530 characters of fixed text on testnet, 552 with the lead: over the 540 that are always kept.
+  const module = "m".repeat(340);
+  const elsewhere = await connect();
+  assert.ok((await elsewhere.call("sui_wallet_call", { ...CALL, module })).body, "fits on testnet");
+  const here = await connect(ON_MAINNET);
+  const refused = await here.call("sui_wallet_call", { ...CALL, module });
+  assert.ok(refused.isError);
+  assert.match(refused.text, /too long/);
+  assert.equal(here.state.dryRuns, 0);
 });
