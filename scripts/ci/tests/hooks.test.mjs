@@ -1970,6 +1970,55 @@ test("a script that signs and changes the environment is reported as one that si
     assert.match(r.reason, /signs and submits/);
   }
 });
+test("a script that signs is the one reported, whichever side of a script that changes the environment it runs on", () => {
+  // The prompt for a change of environment says nothing about signing: stopping at the first
+  // script would hide the one that spends.
+  const cwd = scriptDir({
+    "sw.sh": "#!/bin/bash\nsui client switch --env mainnet\n",
+    "ship.sh": SIGNS,
+    "build.sh": "#!/bin/bash\nsui move build\n",
+    "big-deploy.sh": "#!/bin/bash\n" + "# pad\n".repeat(60000) + "sui client publish\n",
+  });
+  for (const c of ["./sw.sh && ./ship.sh", "./ship.sh && ./sw.sh", "./sw.sh; ./build.sh; bash ship.sh"]) {
+    for (const sub of [false, true]) {
+      const r = guard(c, { cwd, sub });
+      (sub ? assertDeny : assertAsk)(r, `${c} sub=${sub}`);
+      assert.match(r.reason, /Script: .*ship\.sh/, c);
+      assert.match(r.reason, /signs and submits/, c);
+      assert.doesNotMatch(r.reason, /Script: .*sw\.sh/, c);
+    }
+  }
+  // one that cannot be read and is named like a deploy counts the same way
+  const unread = guard("./sw.sh && ./big-deploy.sh", { cwd });
+  assertAsk(unread, "unread after a switch");
+  assert.match(unread.reason, /Script: .*big-deploy\.sh/);
+  assert.match(unread.reason, /could not be read/);
+  // and with nothing after it that signs, the change of environment is still what is asked about
+  for (const c of ["./sw.sh && ./build.sh", "./build.sh; ./sw.sh"]) {
+    const r = guard(c, { cwd });
+    assertAsk(r, c);
+    assert.match(r.reason, /Script: .*sw\.sh/, c);
+    assert.match(r.reason, /changes the CLI's environment or active address/, c);
+    assert.doesNotMatch(r.reason, /signs and submits/, c);
+  }
+});
+test("a script whose first reading used up the time is not read a second time", () => {
+  // The second reading looks for a change of environment. A hook past its timeout lets the
+  // command run, so when the first reading was that slow the answer is a question, not silence.
+  const cwd = scriptDir({ "build.sh": "#!/bin/bash\nsui move build\n" });
+  // (wc is left out of the linked tools: writing the stub over a link would write to the real one)
+  const dir = toolbox([...TOOLS, "sleep"], { sui: fakeSui({}), wc: `#!/bin/sh\nsleep 9\nexec ${which("wc")} "$@"\n` });
+  const at = (sub) => {
+    const payload = { ...bash("./build.sh"), cwd };
+    return run("tx-approval-guard.sh", sub ? asSubagent(payload) : payload, { pathDir: dir, cwd, env: { FAKE_SUI_LOG: "/dev/null" } });
+  };
+  const main = at(false);
+  assertAsk(main, "main");
+  assert.match(main.reason, /more script files than can be read in time/);
+  assert.match(main.reason, /Script: .*build\.sh/);
+  assertDeny(at(true), "subagent");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 test("an unreadable script is judged by its name", () => {
   const cwd = scriptDir({ "big-deploy.sh": "#!/bin/bash\n" + "# pad\n".repeat(60000) + "sui client publish\n" });
   for (const c of ["./deploy-mainnet.sh", "bash scripts/publish.sh", "./big-deploy.sh"]) {
