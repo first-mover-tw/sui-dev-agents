@@ -2132,6 +2132,56 @@ test("a # or a shell word in a quoted title does not make the text of a heredoc 
     "bash -s \"a b\" <<'EOF'\n./deploy-mainnet.sh\nEOF",
   ], cwd);
 });
+test("a quote inside $( ) or an escaped quote does not make heredoc text a script", () => {
+  const cwd = scriptDir({});
+  const body = "Merged `origin/mainnet` in.\nEOF";
+  assertQuiet([
+    `git commit -m "$(printf "fix: x\\n\\n"; cat <<'EOF'\n${body}\n)"`,
+    `gh pr create --body "$(cat "head.md" - <<'EOF'\n${body}\n)"`,
+    `git commit -m "$(sed "s/a/b/" <<'EOF'\n${body}\n)"`,
+    `git commit -m "$(echo "title"; cat <<'EOF'\n${body}\n)"`,
+    `git commit -m "use $(date)" -m "#1" -F - <<'EOF'\n${body}`,
+    `git commit -m "close \\"#12\\" now" -F - <<'EOF'\n${body}`,
+    `gh pr create --title "close \\"#12\\" now" --body-file - <<'EOF'\n${body}`,
+    `git commit -m "say \\"see #12\\" now" -F - <<'EOF'\n${body}`,
+    // glued to a string, a # starts no comment
+    `git commit -m "close "#12 -F - <<'EOF'\n${body}`,
+  ], cwd);
+});
+test("quoting around the shell a heredoc is given to does not hide the shell", () => {
+  const body = "\n./deploy-mainnet.sh\nEOF";
+  assertDecided([
+    `out="$(ssh "$(cat host)" <<'EOF'${body}\n)"`,
+    `x="$(bash -s "$(pwd)" <<'EOF'${body}\n)"`,
+    `cd "$(pwd)" && bash -s "x" <<'EOF'${body}`,
+    `A="$(pwd)" bash -s "x" <<'EOF'${body}`,
+    'x="`bash -s "$(pwd)" <<\'EOF\'' + body + '\n`"',
+    // the string around the shell ends on the opener line
+    `x="$(bash -s "x" <<'EOF')"${body}`,
+    // a quoted shell after a pipe
+    `cat <<'EOF' | "bash"${body}`,
+    // quoting that does not pair
+    `echo "$(bash -s "x" <<'EOF'${body}`,
+    `echo $(bash -s "x" <<'EOF'${body}`,
+    `) ; bash -s "x" <<'EOF'${body}`,
+    `echo "a ; bash -s <<'EOF'${body}`,
+    `echo ' ; bash -s <<EOF${body}`,
+  ], scriptDir({}));
+});
+test("a long or deeply nested heredoc line is read well inside the hook's timeout", () => {
+  const cwd = scriptDir({ "ship.sh": SIGNS });
+  const tail = " <<EOF\nx\nEOF\nbash ship.sh";
+  for (const [label, line] of [
+    ["escaped quotes in an open string", `cat "${'\\"'.repeat(60000)}`],
+    ["nested substitutions, then a long string", `cat ${'"$('.repeat(4000)}'${"a".repeat(100000)}'`],
+  ]) {
+    assert.ok(line.length + tail.length < 131072, label);
+    // (Killed after 15 s, half the timeout in hooks.json: then there is no decision.)
+    const r = guard(line + tail, { cwd, sub: true, timeout: 15000 });
+    assertDeny(r, label);
+    assert.match(r.reason, /Script: /, label);
+  }
+});
 test("every change of directory counts, repeated words included", () => {
   const up = scriptDir({ "ship.sh": SIGNS, "x/y/keep": "" });
   assertDecided(["cd .. && cd .. && ./ship.sh"], path.join(up, "x", "y"));

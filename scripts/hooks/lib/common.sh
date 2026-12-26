@@ -576,11 +576,40 @@ script_words() {
     cmdpos = 1; interp = 0; inline = 0; optval = 0; wrapper = ""; wrapval = 0; redir = 0; cdarg = 0; duration = 0
   }
   function odd(text, mark) { return gsub(mark, "", text) % 2 }
-  # A line without its complete quoted strings.
-  function bare(l) {
-    gsub(/"[^"]*"/, "", l)
-    gsub(sq "[^" sq "]*" sq, "", l)
-    return l
+  # A line with <fill> for each of its complete quoted strings, a substitution inside a double-
+  # quoted one and the quotes in that included. A string that does not end stays as it is.
+  # <unclosed> says whether anything was still open at the end.
+  function bare(l, fill,   n, i, m, c, ctx, depth, from, out, part, text) {
+    n = length(l); m = 0; depth = 0; ctx[0] = "("
+    for (i = 1; i <= n; i++) {
+      c = substr(l, i, 1)
+      out[++m] = c
+      if (ctx[depth] == sq) { if (c == sq) { m = from[depth--]; out[m] = fill } }
+      else if (c == "\\") { if (i < n) out[++m] = substr(l, ++i, 1) }
+      else if (c == "`") { if (ctx[depth] == c) depth--; else ctx[++depth] = c }
+      else if (ctx[depth] == "\"") {
+        if (c == "\"") { m = from[depth--]; out[m] = fill }
+        else if (c == "$" && substr(l, i + 1, 1) == "(") { out[++m] = "("; i++; ctx[++depth] = "(" }
+      }
+      else if (c == "\"" || c == sq) { ctx[++depth] = c; from[depth] = m }
+      else if (c == "(") ctx[++depth] = c
+      else if (c == ")" && depth && ctx[depth] == "(") depth--
+    }
+    unclosed = depth
+    # (In pieces: appending to one long text takes quadratic time.)
+    text = ""; part = ""
+    for (i = 1; i <= m; i++) {
+      part = part out[i]
+      if (i % 512 == 0) { text = text part; part = "" }
+    }
+    return text part
+  }
+  # The line that opens a heredoc, for fed_to_shell. When the "<<" stands inside a string
+  # (`x="$(bash <<EOF)"`), what follows it is left as it is, so that the string does not end.
+  function opener_view(l,   before) {
+    match(l, /<<-?[ \t]*[\\\047"]?[A-Za-z_][A-Za-z0-9_-]*/)
+    before = bare(substr(l, 1, RSTART - 1), "")
+    return unclosed ? before substr(l, RSTART) : bare(l, "")
   }
   # The word that ends the heredoc a line opens; "" when the "<<" may be something else.
   function opener(l,   before, rest, s, q) {
@@ -588,7 +617,7 @@ script_words() {
     before = substr(l, 1, RSTART - 1)
     s = substr(l, RSTART, RLENGTH)
     rest = substr(l, RSTART + RLENGTH)
-    before = bare(before)
+    before = bare(before, "_")
     if (before ~ /<$/ || before ~ /\(\(/ || before ~ /(^|[ \t;&|()])#/) return ""
     if (before !~ /\$\(/ && (odd(before, "\"") || odd(before, sq))) return ""
     dashed = (s ~ /^<<-/)
@@ -623,7 +652,7 @@ script_words() {
         if (dashed) sub(/^\t+/, "", k)
         if (k == s) break
       }
-      until = j; body = !fed_to_shell(bare(lines[i]))
+      until = j; body = !fed_to_shell(opener_view(lines[i]))
       quote0 = quote; w0 = w; have0 = have
     }
   }
