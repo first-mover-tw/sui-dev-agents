@@ -50,7 +50,14 @@ export function getNetwork(): SuiNetwork {
 
 /** JSON.stringify replacer that converts BigInt to string (gRPC returns BigInt for numeric fields) */
 export function safeStringify(obj: unknown, indent = 2): string {
-  return JSON.stringify(obj, (_key, value) => (typeof value === "bigint" ? value.toString() : value), indent);
+  // Bytes become one base64 string: as they are, a Uint8Array is written as an object with a
+  // key per byte. They are read from the holder, because a Buffer reaches the replacer only
+  // after its own toJSON has turned it into an array of numbers.
+  return JSON.stringify(obj, function (this: any, key: string, value: unknown) {
+    const held = this[key];
+    if (held instanceof Uint8Array) return Buffer.from(held.buffer, held.byteOffset, held.byteLength).toString("base64");
+    return typeof value === "bigint" ? value.toString() : value;
+  }, indent);
 }
 
 const SUI_CONFIG_DIR = join(homedir(), ".sui", "sui_config");

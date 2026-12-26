@@ -63695,7 +63695,11 @@ function getNetwork() {
   return NETWORK;
 }
 function safeStringify(obj, indent = 2) {
-  return JSON.stringify(obj, (_key, value) => typeof value === "bigint" ? value.toString() : value, indent);
+  return JSON.stringify(obj, function(key, value) {
+    const held = this[key];
+    if (held instanceof Uint8Array) return Buffer.from(held.buffer, held.byteOffset, held.byteLength).toString("base64");
+    return typeof value === "bigint" ? value.toString() : value;
+  }, indent);
 }
 var SUI_CONFIG_DIR = join(homedir(), ".sui", "sui_config");
 function getActiveAddress() {
@@ -66060,7 +66064,7 @@ function toAddress(value) {
   const address = normalizeSuiAddress(value);
   return /^(0x)?$/i.test(value) || !isValidSuiAddress(address) ? null : address;
 }
-function toRecipient(value) {
+function toFullAddress(value) {
   return /^0x[0-9a-fA-F]{64}$/.test(value) ? value.toLowerCase() : null;
 }
 function suiToMist(amount) {
@@ -66070,9 +66074,11 @@ function suiToMist(amount) {
   const digits = whole + fraction;
   if (digits.replace(/^0+|0+$/g, "").length > 15) return null;
   const shift = Number(exponent) - fraction.length + 9;
-  if (shift < 0 || shift > 20) return null;
+  if (shift < 0) return null;
+  if (shift > 20) return "too large";
   const mist = BigInt(digits) * 10n ** BigInt(shift);
-  return mist >= 1n && mist < 1n << 64n ? mist : null;
+  if (mist >= 1n << 64n) return "too large";
+  return mist >= 1n ? mist : null;
 }
 var isMoveIdentifier = (name) => /^([A-Za-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)$/.test(name);
 function canonicalTypeTag(text) {
@@ -66113,7 +66119,7 @@ function typeText(body) {
   }
 }
 var parameterText = ({ reference, body }) => (reference === null ? "" : reference === "mutable" ? "&mut " : "&") + typeText(body);
-var gasBudgetError = (gas_budget) => Number.isSafeInteger(gas_budget) && gas_budget > 0 ? null : "Error: gas_budget must be a whole number of MIST, 1 or more";
+var gasBudgetError = (gas_budget) => Number.isSafeInteger(gas_budget) && gas_budget > 0 ? null : Number.isInteger(gas_budget) && gas_budget > Number.MAX_SAFE_INTEGER ? `Error: gas_budget is too large: at most ${Number.MAX_SAFE_INTEGER} MIST` : "Error: gas_budget must be a whole number of MIST, 1 or more";
 var isTxContext2 = ({ reference, body }) => reference !== null && body.$kind === "datatype" && structName(body.datatype.typeName) === TX_CONTEXT;
 function encodeArgument(tx, { reference, body }, text) {
   const id = () => {
@@ -66150,7 +66156,8 @@ function encodeArgument(tx, { reference, body }, text) {
       return { value: tx.pure.bool(value), shown: `bool ${value}` };
     }
     case "address": {
-      const address = id();
+      const address = toFullAddress(text);
+      if (!address) throw new Error("expected 0x followed by all 64 hex digits (a shorter form is not padded here)");
       return { value: tx.pure.address(address), shown: `address ${address}` };
     }
     case "datatype":
@@ -66178,8 +66185,12 @@ function errorResult(text) {
 }
 function registerWalletTools(server, overrides = {}) {
   const real = realDeps();
+  const proto = typeof overrides === "object" && overrides !== null ? Object.getPrototypeOf(overrides) : void 0;
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error("wallet deps: has to be a plain object whose own properties are the deps");
+  }
   const given = Object.keys(overrides);
-  if (given.length && !(given.every((name) => name in real) && "sign" in overrides && "submit" in overrides)) {
+  if (given.length && !(given.every((name) => Object.hasOwn(real, name)) && given.includes("sign") && given.includes("submit"))) {
     throw new Error("wallet deps: every name has to be one of WalletDeps, and sign and submit have to be replaced together");
   }
   const deps = { ...real, ...overrides };
@@ -66277,13 +66288,16 @@ function registerWalletTools(server, overrides = {}) {
       }
       const chain2 = await verifyNetwork();
       if (!chain2.ok) return errorResult(chain2.error);
-      const to = toRecipient(recipient);
+      const to = toFullAddress(recipient);
       if (!to) {
         return errorResult(
           "Error: recipient must be 0x followed by 64 hex digits. A shorter form is refused: a missing digit would be padded into another address."
         );
       }
       const amountMist = suiToMist(amount);
+      if (amountMist === "too large") {
+        return errorResult("Error: amount is too large: at most 18446744073.709551615 SUI (2^64 - 1 MIST).");
+      }
       if (amountMist === null) {
         return errorResult(
           "Error: amount must be a positive number of SUI with at most 9 decimals and 15 significant digits (1 MIST is 0.000000001 SUI)."
@@ -66310,7 +66324,7 @@ function registerWalletTools(server, overrides = {}) {
         "Type arguments as type tags, e.g. 0x2::sui::SUI. Addresses in hex; Move Registry names (@org/app) are refused"
       ),
       args: external_exports.array(external_exports.string()).optional().default([]).describe(
-        "One string per parameter of the function, in order, without the TxContext. Each is encoded by the parameter's type: object ids and addresses as 0x..., numbers as decimal digits, true or false, and text for strings. Vectors, options and by-value generic parameters are not supported"
+        "One string per parameter of the function, in order, without the TxContext. Each is encoded by the parameter's type: object ids as 0x..., addresses as 0x followed by all 64 hex digits, numbers as decimal digits, true or false, and text for strings. Vectors, options and by-value generic parameters are not supported"
       ),
       gas_budget: external_exports.number().optional().default(5e7).describe("Gas budget in MIST")
     },
@@ -66503,8 +66517,8 @@ Nothing was sent. This pending_id is used up: run the dry run again.`
         };
       } catch (e) {
         return errorResult(
-          `Execution failed: ${e.message}
-The transaction may still have reached the network: look digest ${digest} up before preparing it again.`
+          `Result unknown: sending failed or the node's answer could not be read (${e.message}).
+The transaction may still have reached the network: look digest ${digest} up before preparing it again. This pending_id is used up.`
         );
       }
     }
