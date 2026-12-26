@@ -177,7 +177,7 @@ sui_client_runs() {
 sui_client_lines() {
   local joined plain numbers n
   local -a script=()
-  joined=$(printf '%s\n' "$1" | join_continuations)
+  joined=$(printf '%s\n' "$1" | join_continuations) || return 1
   plain=$(shell_unquote <<<"$joined")
   numbers=$(grep -nE "$(sui_tx_regex "$2")" <<<"$plain" | cut -d: -f1) || true
   if [[ -z "$numbers" ]]; then

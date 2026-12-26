@@ -1693,6 +1693,77 @@ test("switch: a switch that passes does not cover a hidden one next to it", () =
     assert.match(sub.reason, /main conversation/, c);
   }
 });
+function assertSwitchDecided(commands) {
+  for (const c of commands) {
+    const main = guard(c);
+    assertAsk(main, c);
+    assert.match(main.reason, /Switches the CLI environment/, c);
+    const sub = guard(c, { sub: true });
+    assertDeny(sub, c);
+    assert.match(sub.reason, /main conversation/, c);
+  }
+}
+test("switch: a switch that passes does not cover a hidden one on another line", () => {
+  const T = "sui client switch --env testnet";
+  assertSwitchDecided([
+    `S=sui; ${T}\n$S client switch --env mainnet`,
+    `${T}\nC=client\nsui $C switch --env mainnet`,
+    `${T}\n$BIN client switch --env mainnet`,
+    `${T}\n./t client switch --env mainnet`,
+    `${T}\necho client switch --env mainnet | xargs sui`,
+    `S=sui\n$S client switch --env mainnet\n${T}`,
+    `${T}\n$BIN client Switch --env mainnet`,
+    `${T}\nfor x in 1; do $S $C switch --env mainnet; done`,
+    // a line with the word that cannot be read
+    `${T}\n$(echo sui) $C switch --env mainnet`,
+  ]);
+  for (const c of [`${T}\ngit switch dev`, `git switch dev\n${T}`, `${T}\ngit switch "$B"`, `${T}\ngit commit -m "$(date)"`]) {
+    assertSilent(guard(c), c);
+    assertSilent(guard(c, { sub: true }), c);
+  }
+});
+test("switch: a call with both words hidden is seen behind a keyword or prefix", () => {
+  const V = "S=sui; C=client; sui client envs;";
+  assertSwitchDecided([
+    `${V} for x in 1; do $S $C switch --env mainnet; done`,
+    `${V} if true; then $S $C switch --env mainnet; fi`,
+    `${V} A=1 $S $C switch --env mainnet`,
+    `${V} env $S $C switch --env mainnet`,
+    `${V} env A=1 B="x y" $S $C switch --env mainnet`,
+    "sui client envs; time $SC switch --env mainnet",
+    ...["else", "elif", "if", "while", "until", "command", "exec"].map((w) => `${V} ${w} $S $C switch --env mainnet`),
+  ]);
+  for (const c of [
+    "sui client envs; git switch dev",
+    'sui client envs; git switch "$B"',
+    'sui client envs; if git switch "$B"; then env A=$B git switch dev; fi',
+    "cd client && sui client envs && git switch dev",
+    "sui client switch --env testnet && git switch dev",
+  ]) {
+    assertSilent(guard(c), c);
+    assertSilent(guard(c, { sub: true }), c);
+  }
+});
+test("switch: a text tool that fails on any one call does not let a hidden switch on another line pass", () => {
+  const command = "sui client switch --env testnet\n$BIN client switch --env mainnet";
+  for (const tool of ["awk", "sed", "tr", "grep", "cut"]) {
+    // fails on the FAIL_AT-th call only, and counts the calls
+    const stub = `#!/bin/sh\necho x >> "$COUNT"\nn=$('${which("grep")}' -c x "$COUNT")\n[ "$n" = "$FAIL_AT" ] && exit 2\nexec '${which(tool)}' "$@"\n`;
+    const dir = toolbox([...TOOLS.filter((t) => t !== tool), "sleep", "wc"], { sui: fakeSui({}), [tool]: stub });
+    const count = path.join(dir, "count");
+    for (const sub of [false, true]) {
+      const at = (failAt) => {
+        fs.rmSync(count, { force: true });
+        return run("tx-approval-guard.sh", sub ? asSubagent(bash(command)) : bash(command),
+          { pathDir: dir, env: { FAKE_SUI_LOG: "/dev/null", COUNT: count, FAIL_AT: String(failAt) } });
+      };
+      (sub ? assertDeny : assertAsk)(at(0), `${tool}: healthy`);
+      const calls = fs.readFileSync(count, "utf8").trim().split("\n").length;
+      for (let n = 1; n <= calls; n++) (sub ? assertDeny : assertAsk)(at(n), `${tool} call ${n}/${calls} sub=${sub}`);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 test("tx-approval-guard: a tool that fails after the network lookup still ends in a question", () => {
   for (const tool of ["awk", "sed", "tr"]) {
     // every call of the tool fails once sui has been asked for the chain
