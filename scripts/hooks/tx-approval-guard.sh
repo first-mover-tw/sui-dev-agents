@@ -59,12 +59,17 @@ set -euo pipefail
 # .bash or .zsh suffix; a script started by a launcher other than sudo, env, time,
 # nohup, exec, command, timeout, gtimeout, nice and xargs (`caffeinate`, `stdbuf`,
 # `setsid`, `builtin`, `find -exec`), or by xargs with `-S <n>` or a long option that
-# takes a separate value (`--max-args 1`); and one with a redirection before it
-# (`2>/dev/null ./x.sh`).
+# takes a separate value (`--max-args 1`); one with a redirection before it
+# (`2>/dev/null ./x.sh`); `bash - x.sh`; and a path with blanks after `bash -norc`. A missing
+# file in a heredoc is not judged by its name when the shell that gets the text is spelled in
+# quotes (`"bash" <<EOF`, `su -c "bash -s" <<EOF`).
 #
 # This is a reminder, not a sandbox: it reads the command text, so a transaction hidden
 # behind a shell variable, an alias or an obfuscated program name is not seen.
-# A word produced by an expansion (`sui client ${X:-publish}`) is not seen either.
+# A word produced by an expansion (`sui client ${X:-publish}`) is not seen either. Nor is a
+# switch with `sui` in a variable whose `switch` is broken up (`$S client sw""itch`) or in a
+# variable too, or with `sui` and `client` both in variables behind sudo, nohup, nice, timeout
+# or a prefix that has options (`env -i $S $C switch`).
 # When a text tool fails, so that the command cannot be read, it is treated as unknown.
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
