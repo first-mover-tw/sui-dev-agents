@@ -66087,7 +66087,10 @@ function canonicalTypeTag(text) {
     if (!address || !isMoveIdentifier(module) || !isMoveIdentifier(name)) throw new Error("not a type tag");
     return { struct: { address, module, name, typeParams: typeParams.map(withAddresses) } };
   };
-  return TypeTagSerializer.tagToString(withAddresses(TypeTagSerializer.parseFromStr(text)));
+  const parsed = TypeTagSerializer.parseFromStr(text);
+  const spaceless = (tag) => tag.replace(/\s/g, "");
+  if (spaceless(TypeTagSerializer.tagToString(parsed)) !== spaceless(text)) throw new Error("not a type tag");
+  return TypeTagSerializer.tagToString(withAddresses(parsed));
 }
 var TX_CONTEXT = `${SUI_FRAMEWORK_ADDRESS}::tx_context::TxContext`;
 var OBJECT_ID = `${SUI_FRAMEWORK_ADDRESS}::object::ID`;
@@ -66112,6 +66115,8 @@ function typeText(body) {
       return body.$kind;
   }
 }
+var parameterText = ({ reference, body }) => (reference === null ? "" : reference === "mutable" ? "&mut " : "&") + typeText(body);
+var gasBudgetError = (gas_budget) => Number.isSafeInteger(gas_budget) && gas_budget > 0 ? null : "Error: gas_budget must be a whole number of MIST, 1 or more";
 var isTxContext2 = ({ reference, body }) => reference !== null && body.$kind === "datatype" && structName(body.datatype.typeName) === TX_CONTEXT;
 function encodeArgument(tx, { reference, body }, text) {
   const id = () => {
@@ -66308,6 +66313,8 @@ function registerWalletTools(server, overrides = {}) {
       gas_budget: external_exports.number().optional().default(5e7).describe("Gas budget in MIST")
     },
     async ({ package_id, module, function_name, type_args, args, gas_budget }) => {
+      const budgetError = gasBudgetError(gas_budget);
+      if (budgetError) return errorResult(budgetError);
       if (!isMoveIdentifier(module)) return errorResult("Error: module is not a Move identifier");
       if (!isMoveIdentifier(function_name)) return errorResult("Error: function_name is not a Move identifier");
       const address = deps.activeAddress();
@@ -66324,7 +66331,7 @@ function registerWalletTools(server, overrides = {}) {
         try {
           typeArguments.push(canonicalTypeTag(text));
         } catch {
-          return errorResult(`Error: type_args[${i}] is not a type tag with hex addresses, such as 0x2::sui::SUI`);
+          return errorResult(`Error: type_args[${i}] is not a type tag with hex addresses and every bracket closed, such as 0x2::coin::Coin<0x2::sui::SUI>`);
         }
       }
       let parameters;
@@ -66345,7 +66352,7 @@ function registerWalletTools(server, overrides = {}) {
         try {
           encoded.push(encodeArgument(tx, parameter, args[i]));
         } catch (e) {
-          return errorResult(`Error: args[${i}] cannot be passed as ${printable(typeText(parameter.body))}: ${e.message}`);
+          return errorResult(`Error: args[${i}] cannot be passed as ${printable(parameterText(parameter))}: ${e.message}`);
         }
       }
       const shownArgs = encoded.map(({ shown }) => shown);
@@ -66375,6 +66382,8 @@ function registerWalletTools(server, overrides = {}) {
       )
     },
     async ({ package_path, gas_budget }) => {
+      const budgetError = gasBudgetError(gas_budget);
+      if (budgetError) return errorResult(budgetError);
       const address = deps.activeAddress();
       if (!address) {
         return errorResult("Error: No active wallet");
