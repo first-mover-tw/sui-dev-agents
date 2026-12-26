@@ -53,7 +53,7 @@ A `pending_id` works once and expires after 10 minutes, and the server keeps at 
 - **ALWAYS** confirm network (testnet vs mainnet) before executing
 - **ALWAYS** prefer MCP wallet tools over direct `sui client` CLI
 - `sui_wallet_execute` is refused in a subagent: report `pending_id`, `network` and `summary` back and let the main conversation send it. The approval shows the server's own description of the transaction, so a report that describes it wrongly is either refused or visible there
-- The `wallet-execute-guard` hook asks before `sui_wallet_execute`, showing the declared network, the `pending_id` and the summary the call repeats
+- The `wallet-execute-guard` hook has Claude Code ask before `sui_wallet_execute` and refuses it in a subagent. What the user reads in that dialog is the call's three arguments (`pending_id`, `confirm_network`, `confirm_summary`), not the hook's wording
 - The `tx-approval-guard` hook asks the user to confirm direct CLI signing commands (simulations such as `--dry-run` pass)
 
 ## When to Use This vs dApp Kit
