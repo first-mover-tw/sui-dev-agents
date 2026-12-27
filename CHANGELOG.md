@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-27
+
 ### Changed
 - **The nine commands are skills now:** `commands/<name>.md` moved to `skills/<name>/SKILL.md` (Claude Code's plugin reference says to prefer `skills/` for new plugins). The names you type are the same, `/sui-dev-agents:deploy` and the rest (compared on Claude Code 2.1.358, before and after). `deploy` and `upgrade` set `disable-model-invocation: true`: only a command you type starts them, and Claude's own attempt to start one is refused (tried on 2.1.358).
 - `skills/sui-developer/SKILL.md` went from 499 lines to 353 (46 KB to 16 KB). It now holds a "Current rules" list of what to write today; the record of what changed at each protocol version, with its source cites, moved unchanged to `references/protocol-changes.md`.
