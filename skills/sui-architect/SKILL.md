@@ -264,6 +264,8 @@ Don't proceed until user confirms.
 
 - [reference.md](references/reference.md) - Template library, security considerations, advanced configuration
 - [examples.md](references/examples.md) - Complete Q&A walkthrough, full specification example
+- [../sui-security-guard/references/capability-lifecycle.md](../sui-security-guard/references/capability-lifecycle.md) — Read when the design has an admin or other privileged role: capability or address list, and how it is revoked and rotated (decide before publishing)
+- [../sui-developer/references/randomness.md](../sui-developer/references/randomness.md) — Read when an outcome is random (lottery, loot, rarity): the draw and the payout are usually two transactions
 - [templates/](templates/) - All project templates (NFT, DeFi, GameFi, DAO)
 - [../sui-developer/references/object-model.md](../sui-developer/references/object-model.md) — Read when choosing object ownership for parallel execution (owned/derived parallelize; shared by `&` parallelizes, by `&mut`/value serializes) or derived vs dynamic-field storage
 

@@ -1,6 +1,6 @@
 ---
 name: sui-developer
-description: Use when writing or modifying SUI Move smart contracts, generating Move code, or following Move development patterns. Triggers on "write a Move module", "implement contract", "add function", "Move code", or any hands-on Move development task. Also use when the user pastes Move code and asks for help. For code review/audit, use move-code-quality instead. For contract architecture design, use sui-architect.
+description: Use when writing or modifying SUI Move smart contracts, generating Move code, or following Move development patterns. Triggers on "write a Move module", "implement contract", "add function", "Move code", on-chain randomness ("random number", "lottery", "random rarity", `sui::random`, "compiler warns about Random"), or any hands-on Move development task. Also use when the user pastes Move code and asks for help. For code review/audit, use move-code-quality instead. For contract architecture design, use sui-architect.
 ---
 
 # SUI Developer
@@ -107,6 +107,7 @@ What to write today, in short form. The per-version record — what changed at e
 - **Vectors (P140):** `keep_range`, `truncate`, `remove_range`, `copy_range`, `replace_range` instead of pop-loops.
 - **Dynamic fields and integer math:** the helpers in the next section (`borrow_or_add`, `remove_opt`, `mul_div`, `div_ceil`, …).
 - **Address balances and delegated spending:** address-held balances are an additional path next to `Coin<T>` — functions that take `Coin<T>` still need coin objects. `sui::allowance` (live on mainnet since P138) gives bounded, revocable spending from the funder's address balance: created by `entry fun new` (so not from another module), it needs a lifetime cap or a rate limit, and an expiration or a rate limit; the spender calls `balance_spend`.
+- **Randomness:** `sui::random` with `r: &Random` (`0x8`) in a private `entry` function, generator created inside. A `public` function taking `Random` or `RandomGenerator` still **compiles**: the `public_random` lint only warns, but the hole is real. Outcomes that lead to different work (rarity tiers, payouts) need two transactions → [references/randomness.md](references/randomness.md).
 - **Per-transaction scratch data (P130):** `sui::scratch` — no storage fee, access gated by `scratch::Permit<K>`, 16,384 entries per transaction → [references/scratch.md](references/scratch.md).
 - **Upgrades (P135):** `sui::package::original_package_id(cap: &UpgradeCap): ID` instead of a hand-kept original package id.
 - **Range proofs (devnet and testnet only — switched off on mainnet):** `verify_bulletproofs_with_dst_ristretto255(proof, bits, commitments, dst, version)`; `verify_bulletproofs_ristretto255` always aborts.
@@ -345,6 +346,7 @@ Automatically runs Fast mode checks on file changes.
 - [examples.md](references/examples.md) - Complete generated code examples, TypeScript integration
 - [scripts/](scripts/) - Quality check implementation scripts
 - [protocol-changes.md](references/protocol-changes.md) — Read before relying on a protocol limit, gas figure or error code: what changed at each protocol version (P127–P147) with source cites, plus platform, runtime, tooling and language notes
+- [randomness.md](references/randomness.md) — Read when anything in the contract is random: rules, attacks, the two-step draw, gas balance
 - [object-model.md](references/object-model.md) — Read when deciding derived objects vs dynamic fields, implementing transfer-to-object (`Receiving<T>`), or reasoning about why a PTB went hot
 - [move-idioms.md](references/move-idioms.md) — Read when writing Move 2024 code: method (dot) syntax, naming conventions (Cap/event/getter/hot-potato/field-key), and PTB-composable function design (no `public entry`, return-don't-transfer, param order). Audit counterpart: the `move-code-quality` skill.
 

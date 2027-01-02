@@ -1,6 +1,6 @@
 ---
 name: sui-security-guard
-description: Use when setting up security scanning, detecting leaked secrets/API keys, implementing pre-commit hooks, or auditing a Sui Move contract for security/architecture/quality issues. Triggers on "security scan", "detect secrets", "pre-commit hook", "security audit setup", "API key leaked", and on contract-level review requests like "audit this contract", "review access control", "is this Move safe", "check for vulnerabilities", "Move security review" — these load the SEC/DES/PAT/TST/QA/CFG finding registry in references/move-security-findings.md. For offensive/adversarial testing (attack vector discovery, writing exploits/PoCs), use sui-red-team instead. For Move style/idiom quality (non-security), use move-code-quality.
+description: Use when setting up security scanning, detecting leaked secrets/API keys, implementing pre-commit hooks, or auditing a Sui Move contract for security/architecture/quality issues. Triggers on "security scan", "detect secrets", "pre-commit hook", "security audit setup", "API key leaked", and on contract-level review requests like "audit this contract", "review access control", "is this Move safe", "check for vulnerabilities", "Move security review", "AdminCap leaked", "revoke a capability", "capability or allowlist" — these load the SEC/DES/PAT/TST/QA/CFG finding registry in references/move-security-findings.md. For offensive/adversarial testing (attack vector discovery, writing exploits/PoCs), use sui-red-team instead. For Move style/idiom quality (non-security), use move-code-quality.
 ---
 
 # SUI Security Guard
@@ -101,6 +101,11 @@ finding registry (SEC / DES / PAT / TST / QA / CFG) with S1–S4 severities and 
 distilled from MystenLabs' Move-code-review skill. Load it when the task is "audit this contract",
 "review access control", "is this Move safe", or any contract-level security analysis. Supports
 scoped reviews — report only the requested ID prefixes.
+
+The registry checks that capabilities are used (`SEC-AC-3`, `PAT-CP-1`) but not how they are revoked, and it has nothing on randomness. Check both with their own pages:
+
+- **Capabilities** (capability or address list, revocation, rotation, custody): [`references/capability-lifecycle.md`](references/capability-lifecycle.md). Report a privileged capability with no way to revoke it as a finding; it has to be designed before the first publish.
+- **Randomness**: [`../sui-developer/references/randomness.md`](../sui-developer/references/randomness.md). A `public` function that takes `Random` or `RandomGenerator` compiles with only a lint warning, so a green build proves nothing here.
 
 ## Integration
 

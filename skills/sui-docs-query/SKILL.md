@@ -1,6 +1,6 @@
 ---
 name: sui-docs-query
-description: Use when searching SUI-specific documentation, querying Move framework API references, or checking SUI CLI/tool versions. Triggers on "check SUI docs", "what's the API for", "sui client command", "Move stdlib function", "sui move build flags", or any SUI/Move-specific documentation lookup. Prefer this over generic web search for SUI-specific questions. It picks the source that matches the installed version first (package-bundled docs, the CLI's own help), then the official Sui docs MCP server and docs.sui.io markdown pages.
+description: Use when searching SUI-specific documentation, querying Move framework API references, or checking SUI CLI/tool versions. Triggers on "check SUI docs", "what's the API for", "sui client command", "Move stdlib function", "sui move build flags", "Sui Bridge", "bridge from Ethereum to Sui", or any SUI/Move-specific documentation lookup. Prefer this over generic web search for SUI-specific questions. It picks the source that matches the installed version first (package-bundled docs, the CLI's own help), then the official Sui docs MCP server and docs.sui.io markdown pages.
 ---
 
 # SUI Documentation Query Engine
@@ -73,7 +73,11 @@ If `mcp__plugin_context7_context7__*` tools are available, they can fill gaps: `
 - **Be specific:** "Transfer policy royalty enforcement in Kiosk" not "royalties"
 - **Include version context:** name the installed version (`sui --version`, the `@mysten/sui` version in `package.json`)
 - **One topic per query:** Split compound questions into separate queries
-- **Official skills for topics this plugin does not cover:** `MystenLabs/skills@e0b80b8d` `sui-bridge/` (Sui Bridge), `sui-for-ethereum/` (EVM-to-Sui concept map), `generate-sui-agent-config/` (agent config generation), `sui-networks-gas/` (networks and gas)
+- **Official skills for topics this plugin does not cover:** `MystenLabs/skills@e0b80b8d` `sui-for-ethereum/` (EVM-to-Sui concept map), `generate-sui-agent-config/` (agent config generation), `sui-networks-gas/` (networks and gas)
+
+## Sui Bridge
+
+For the native Sui ↔ Ethereum bridge (assets, IDs, daily limits, finality, governance), read **[references/sui-bridge.md](references/sui-bridge.md)**. It was checked against both chains on the date it gives.
 
 ## When to Use
 
