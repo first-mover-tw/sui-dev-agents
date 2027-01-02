@@ -8,7 +8,7 @@
 DeepBook Margin adds leverage on top of any CLOB pool via separate objects. The SDK exposes a full surface but the high-level moving parts are:
 
 - **`MarginPool`** — per-asset lending pool. LPs deposit base/quote, borrowers pay interest.
-- **`MarginManager`** — a leveraged position; analogous to BalanceManager but with debt.
+- **`MarginManager`** — a leveraged position: a shared object that wraps a `BalanceManager` and tracks its debt. Bound to one pool.
 - **`MarginRegistry`** — global registry of supported margin pools.
 - **`PoolProxy`** — wraps a regular DeepBook `Pool` so margin orders route through it without bypassing CLOB matching.
 - **Pyth oracles** — health checks use Pyth price feeds; the SDK exposes `SuiPythClient` + `mainnetPythConfigs` (typed `PythConfig { pythStateId; wormholeStateId; hermesEndpoint?; accessToken? }` since 2.0). **2.0+ needs a Pyth access token** — see "Margin 2.0 breaking changes" below.
@@ -16,55 +16,140 @@ DeepBook Margin adds leverage on top of any CLOB pool via separate objects. The 
 
 ## Skeleton: open a leveraged long
 
-Two-transaction flow: **(A)** create + initialize + share the margin manager once, **(B)** in later txs reference it by `managerKey` to deposit / borrow / trade.
+Three transactions: **(A)** create, fund and share the margin manager, once; **(B)** refresh prices, borrow and place the order; **(C)** add the stop-loss after the fill. Before borrowing, read the pool's limits and its free liquidity instead of finding out through an abort.
 
 ```typescript
-// @check:skip — fragment, continues from Quick Start §1
+import { SuiGrpcClient } from '@mysten/sui/grpc';
+import { Transaction } from '@mysten/sui/transactions';
+import { DeepBookClient } from '@mysten/deepbook-v3';
 
-// === Transaction A: one-time setup ===
+const poolKey = 'SUI_USDC';
+const dbClient = new DeepBookClient({
+  client: new SuiGrpcClient({ network: 'mainnet', baseUrl: 'https://fullnode.mainnet.sui.io:443' }),
+  address: '0xYOUR_ADDRESS',
+  network: 'mainnet',
+  pythAccessToken: 'YOUR_PYTH_ACCESS_TOKEN', // read from env at runtime
+  marginManagers: { MY_MM: { address: '0xYOUR_MARGIN_MANAGER_ID', poolKey } },
+});
+
+// === Transaction A: once per owner and pool ===
+// Look for an existing manager first: a new one per run scatters your collateral.
+// This lists the managers of every pool, so filter by pool. Skip transaction A if one matches.
+const existing = await dbClient.getMarginManagerIdsForOwner('0xYOUR_ADDRESS');
+
 const txA = new Transaction();
-const { manager, initializer } = dbClient.marginManager.newMarginManagerWithInitializer('SUI_USDC')(txA);
-txA.add(dbClient.marginManager.depositDuringInitialization({
-  manager,
-  poolKey: 'SUI_USDC',
-  coinType: 'USDC',
-  amount: 1000, // human units
-}));
-txA.add(dbClient.marginManager.shareMarginManager('SUI_USDC', manager, initializer));
-// → register the resulting shared object as 'MY_MM' in your config map
+await dbClient.getPriceInfoObjects(txA, ['SUI', 'USDC']); // the deposit reads the oracle too
+const { manager, initializer } = dbClient.marginManager.newMarginManagerWithInitializer(poolKey)(txA);
+txA.add(dbClient.marginManager.depositDuringInitialization({ manager, poolKey, coinType: 'USDC', amount: 1000 }));
+txA.add(dbClient.marginManager.shareMarginManager(poolKey, manager, initializer));
+// → store the shared object's ID and register it as `MY_MM` above
 
-// === Transaction B: borrow + place margin order ===
+// === Before borrowing: read the limits, do not hardcode them ===
+const collateral = 1000;
+const borrow = 2000; // 3000 USDC of assets on 1000 of equity = 3x
+const [minBorrowRatio, liquidationRatio, supply, borrowed, maxUtilization] = await Promise.all([
+  dbClient.getMinBorrowRiskRatio(poolKey),
+  dbClient.getLiquidationRiskRatio(poolKey),
+  dbClient.getMarginPoolTotalSupply('USDC'),
+  dbClient.getMarginPoolTotalBorrow('USDC'),
+  dbClient.getMarginPoolMaxUtilizationRate('USDC'),
+]);
+const ratioAfterBorrow = (collateral + borrow) / borrow; // 1.5
+if (ratioAfterBorrow < minBorrowRatio) throw new Error(`Ratio ${ratioAfterBorrow} is under ${minBorrowRatio}`);
+const borrowable = Number(supply) * maxUtilization - Number(borrowed);
+if (borrow > borrowable) throw new Error(`Only ${borrowable} USDC can be borrowed now`);
+
+// === Transaction B: refresh prices, borrow, place the order ===
 const tx = new Transaction();
-
-// 1. Borrow against the collateral (use borrowBase / borrowQuote, not generic borrow)
-tx.add(dbClient.marginManager.borrowQuote('MY_MM', 3000)); // 3x leverage on quote (USDC)
-
-// 2. Place a margin limit order through the pool proxy
+await dbClient.getPriceInfoObjects(tx, ['SUI', 'USDC']); // adds the Pyth update when the feed is stale
+tx.add(dbClient.poolProxy.updateCurrentPrice(poolKey)); // margin orders are checked against this stored price
+tx.add(dbClient.marginManager.borrowQuote('MY_MM', borrow));
 tx.add(
-  dbClient.poolProxy.placeMarginLimitOrder({
-    poolKey: 'SUI_USDC',
+  dbClient.poolProxy.placeLimitOrder({
+    poolKey,
     marginManagerKey: 'MY_MM',
-    clientOrderId: 'm-1',
+    clientOrderId: '1001', // a u64 as a string; a label such as 'm-1' throws in BigInt()
     price: 2.15,
-    quantity: 1500,
+    quantity: 1390, // under 3000 / 2.15, so there is room for the fee
     isBid: true,
-    payWithDeep: true,
+    payWithDeep: false, // true needs DEEP in the margin manager
   }),
 );
 
-// 5. Optional: attach a stop-loss
-tx.add(
+// === Transaction C: stop-loss, once the order has filled ===
+const txC = new Transaction();
+await dbClient.getPriceInfoObjects(txC, ['SUI', 'USDC']);
+txC.add(
   dbClient.marginTPSL.addConditionalOrder({
     marginManagerKey: 'MY_MM',
-    poolKey: 'SUI_USDC',
-    triggerPrice: 1.90,
-    isStopLoss: true,
-    // ... order params for the unwind leg
+    conditionalOrderId: '1',
+    triggerBelowPrice: true, // stop-loss on a long; false = take-profit
+    triggerPrice: 1.9, // has to be at or below the current oracle price when added
+    // No `price` = market order. Sell less than you hold: with payWithDeep false the fee is
+    // taken from the SUI being sold, and an order the manager cannot cover never executes.
+    pendingOrder: { clientOrderId: '1002', quantity: 1380, isBid: false, payWithDeep: false },
   }),
 );
+
+// === Monitor ===
+const { riskRatio } = await dbClient.getMarginManagerState('MY_MM');
+console.log(existing, riskRatio, 'liquidatable:', riskRatio < liquidationRatio);
 ```
 
-**Health & liquidation:** read margin state with `dbClient.getMarginManagerState('MY_MM')` → returns assets, debts, and a health factor. Below 1.0 → liquidatable via `marginLiquidations`.
+**The price band.** Every margin order, with or without debt, is checked against a current price stored in the registry. The order aborts when that price was never set (`EPriceNotInitialized`) or is too old (`EPriceUpdateRequired`; 5 minutes by default), or when a buy is priced too far above it or a sell too far below it (`EPriceDeviationTooHigh`; 5% by default). Call `poolProxy.updateCurrentPrice(poolKey)` in the same transaction, after the Pyth refresh.
+
+**To close**, use `poolProxy.placeReduceOnlyMarketOrderAndRepayLoan` (or the limit variant), which repays from the proceeds before it checks the risk ratio. The plain `placeReduceOnly*Order` checks that the ratio did not get worse *before* any repayment, and a taker fill pays the spread, so it aborts on nearly every one (`pool_proxy_upgraded.move:198-203`). Then `repayQuote('MY_MM')` with no amount repays what is left, **up to the balance in the manager**: after a loss, read the debt again and deposit more if some remains. Then withdraw.
+
+## Risk ratio, leverage, liquidation
+
+`risk ratio = total assets / total debt`, valued at the Pyth price. It falls when the price moves against you **and** as interest accrues, even in a flat market.
+
+Each DeepBook pool has its own thresholds in `MarginRegistry`. The margin admin can change them, so **read them on chain and never hardcode them**. On 2027-01-02 all six mainnet pools enabled for margin (SUI, DEEP, WAL, XBTC and SUIUSDE against USDC, and SUI against SUIUSDE) read the same:
+
+| Threshold | SDK getter | Value read | What it gates |
+|---|---|---|---|
+| Withdraw | `getMinWithdrawRiskRatio` | 2.0 | Withdrawing collateral while in debt |
+| Borrow | `getMinBorrowRiskRatio` | 1.2499 | Taking a loan; sets the maximum leverage |
+| Target | `getTargetLiquidationRiskRatio` | 1.25 | Where a partial liquidation brings the position back to |
+| Open | `getMinOpenRiskRatio` | 1.17495 | The ratio after a risk-increasing order |
+| Liquidation | `getLiquidationRiskRatio` | **1.1** | Below this, anyone can liquidate |
+
+- **Liquidation is permissionless and has no grace period.** It starts under the pool's threshold, 1.1 here, while the position still has equity. It does not wait for 1.0. The liquidator's reward (`getUserLiquidationReward`, read 2%) and the pool's (`getPoolLiquidationReward`, read 0) come out of your collateral.
+- **Maximum leverage ≈ `1 / (1 − 1 / borrow ratio)`**: 1.25 gives about 5x, 1.5 gives 3x, 2.0 gives 2x.
+- **Leverage multiplies the loss on equity**: a 10% adverse move costs about 20% of equity at 2x, 30% at 3x, 50% at 5x.
+- **The distance is short.** 100 USDC of equity at 5x is 500 of assets against 400 of debt, ratio 1.25. A 12% fall in the asset takes it to 440 / 400 = 1.1. A position just above the threshold can be liquidated by the next small move.
+
+Interest follows a kinked curve (`protocol_config.move:155-171`), set per margin pool:
+
+```
+below optimal utilization:  rate = base + utilization × base_slope
+above it:                   rate = base + optimal × base_slope + (utilization − optimal) × excess_slope
+```
+
+| Mainnet pool, read 2027-01-02 | Base | Base slope | Optimal | Excess slope | Rate at 50% / 80% / 90% |
+|---|---|---|---|---|---|
+| USDC | 0% | 15% | 80% | 500% | 7.5% / 12% / 62% |
+| SUI | 3% | 20% | 80% | 500% | 13% / 19% / 69% |
+| DEEP, WAL | 5% | 25% | 80% | 500% | 17.5% / 25% / 75% |
+
+Ten points of utilization past the kink add 50 points of yearly interest, on loans already open too. `getMarginPoolInterestRate(coinKey)` returns the current borrow rate.
+
+Lenders earn less than borrowers pay: **`supply rate = borrow rate × utilization × (1 − protocol spread)`** (`margin_pool.move:584-598`; the spread read 20%). For USDC at 80% that is 12% × 0.8 × 0.8 = 7.68%. No loan is possible past `getMarginPoolMaxUtilizationRate` (0.9 on every mainnet pool on 2027-01-02).
+
+To lower the risk: stay well under the maximum leverage, alert on `riskRatio` against the threshold you read, keep collateral ready to deposit, set a stop-loss well above the liquidation price, and plan for a stale oracle: depositing base or quote collateral, borrowing and placing orders then abort, while `repayBase` / `repayQuote` read no oracle and still work with funds already in the manager.
+
+## Spot and margin compared
+
+| | Spot | Margin |
+|---|---|---|
+| Account | `BalanceManager`, which you own | `MarginManager`, a shared object that **wraps a `BalanceManager`** and holds its deposit, withdraw and trade capabilities (`margin_manager.move:78-91`) |
+| Pools | One account for all pools | One manager is bound to one pool (isolated margin) |
+| Orders | `deepBook.placeLimitOrder` → `pool` | `poolProxy.placeLimitOrder` → `pool_proxy_upgraded`, with risk checks |
+| Borrowing | None | From one margin pool at a time: base or quote, not both |
+| Oracle | Not used | Fresh Pyth price for base/quote deposits, borrowing and conditional orders; for withdrawing or ordering while in debt; every order also needs the stored current price. Repaying needs none |
+| Withdrawing | Any time | Only above the withdraw threshold while in debt |
+| Cost | Trading fee | Trading fee plus interest |
+| Liquidation | Impossible | Permissionless below the threshold |
 
 ## Margin 2.0 breaking changes (@mysten/deepbook-v3 2.0.1, verified vs 2.0.1 d.mts / src; ids re-checked against 3.5.0 and on chain, Move-side lines against `v9.0.0`, on 2026-12-25)
 
