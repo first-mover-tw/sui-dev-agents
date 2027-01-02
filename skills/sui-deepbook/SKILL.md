@@ -49,7 +49,7 @@ V3 is a clean break from V2. If you've used V2 (`deepbook::clob_v2`, `AccountCap
 
 **Mental model:** `BalanceManager` is your wallet; `Pool` is the order book. Every order references a `BalanceManager` via a `TradeProof`. You can grant `TradeCap` to a market-making bot (up to ~1,000 authorized traders per BM) without exposing withdrawal rights.
 
-**Fee economics:** Paying with DEEP gives a fee discount (canonically ~20% — verify current rate); DEEP stakers earn maker rebates and vote on per-pool fee parameters.
+**Fee economics:** Paying with DEEP gives a fee discount (canonically ~20% — verify current rate); DEEP stakers earn maker rebates, and can propose per-pool fee parameters and vote on them.
 
 **Pool internals:** A `Pool` is split into `Book` (matching), `State` (governance/fee params), and `Vault` (settlement). `PoolRegistry` enforces a single pool per `(Base, Quote)` pair — no fragmented liquidity.
 
@@ -119,7 +119,7 @@ tx.add(
   dbClient.deepBook.placeLimitOrder({
     poolKey: 'SUI_USDC',
     balanceManagerKey: 'MY_BM',
-    clientOrderId: '1001',         // your tracking ID
+    clientOrderId: '1001',         // your tracking ID: a u64 as a string, not a label
     price: 2.15,                    // quote per base, human units
     quantity: 10,                   // base units, human
     isBid: true,                    // true = buy SUI
@@ -132,8 +132,8 @@ tx.add(
 
 `PlaceLimitOrderParams` (from `@mysten/deepbook-v3`):
 - `poolKey`, `balanceManagerKey` — string keys into your configured maps
-- `clientOrderId` — string; surfaces in events for your reconciliation
-- `price`, `quantity` — `number | bigint`, human units (SDK rescales)
+- `clientOrderId` — a **numeric** string: the SDK calls `BigInt(clientOrderId)`, so a label such as `'order-1'` throws. Surfaces in events for your reconciliation
+- `price`, `quantity` — `number | bigint`, human units (SDK rescales). `price` must be a multiple of the pool's tick size and `quantity` a multiple of its lot size and at least its minimum size, or the order aborts; read them with `dbClient.poolBookParams(poolKey)`
 - `isBid` — `true` buy base / `false` sell base
 - `expiration?` — epoch ms; defaults to `MAX_TIMESTAMP`
 - `orderType?` — `NO_RESTRICTION | IMMEDIATE_OR_CANCEL | FILL_OR_KILL | POST_ONLY` (`POST_ONLY` **aborts the transaction** with `EPOSTOrderCrossesOrderbook` when the order would cross — nothing is placed, nothing is cancelled; `packages/deepbook/sources/book/order_info.move:435` @ `v9.0.0`)
@@ -233,6 +233,8 @@ public fun place_bid<Base, Quote>(
 }
 ```
 
+For the full signature, the order-type constants, swaps without a `BalanceManager`, **flash loans**, `TradeCap` delegation and the common integration mistakes, see **[references/move.md](references/move.md)**. The type arguments must match the pool's own base/quote order.
+
 ## SDK subpaths — `/account`, `/sessions`, `/predict` (subpaths exist from deepbook-v3 2.1.3; this skill's Predict content targets 3.5.0 — 3.1.2 and earlier address retired Predict packages)
 
 The 2.1.x line consolidated the separate DeepBook SDKs into subpaths of `@mysten/deepbook-v3`. (The changesets are labelled 2.1.0–2.1.2, but npm went straight from 2.0.1 to **2.1.3** — `npm i @mysten/deepbook-v3@2.1.0` fails with `ETARGET` / "No matching version found". Pin 2.1.3 or later.) **The package root is unchanged** between 2.0.1 and 2.6.4. Verified 2026-09-30 by packing 2.0.1 and 2.6.4 and diffing `dist/`: `dist/utils/constants.mjs` (every hardcoded package id, coin/pool map) is byte-identical, and so are the root barrel `dist/index.d.mts` (same export list) and `dist/client.d.mts` (`DeepBookClient`, incl. `getAccountOrderDetails`) — but a barrel proves nothing alone, so the files it re-exports were diffed too: every root-reachable `.d.mts` is identical except alias renumbering (`_mysten_sui_bcs47` → `_mysten_sui_bcs477`, …), plus `contracts/utils/index.d.mts`, which is purely additive (`MoveTuple`, `ConfigValue`, `RawTransactionArgument`). The only runtime (`.mjs`) diff is a dropped side-effect-free `import "./types/bcs.mjs"` in `dist/index.mjs` and the three `dist/queries/*Queries.mjs` (its target is `export {}`; 2.0.1's `exports` map has only `.`, so consumers cannot import it). No non-additive type change on the root surface was found between 2.0.1 and 2.6.4. New in 2.6.4: `@mysten/sui` peer range `^2.33.1` (2.0.1: `^2.26.2`). Subpaths are separate module graphs, so importing one loads no spot or margin code (the package is also `sideEffects: false` now). **That 2.x-era diff does not carry over to 3.x**: 3.1.2's `dist/utils/constants.mjs` differs from 2.6.4's — core, margin and liquidation package ids rotated on both networks (e.g. mainnet `DEEPBOOK_PACKAGE_ID` `0x0e735f8c…` → `0xbca0cefe…`, `MARGIN_PACKAGE_ID` `0x55ee8099…` → `0x40fa183b…`; diffed 2026-12-05) — and the root barrel was not re-diffed between 2.6.4 and 3.1.2. From 3.1.2 to 3.5.0 the root surface is unchanged (diffed 2026-12-25: `dist/utils/constants.mjs` byte-identical, other root-reachable files differ only in import-alias numbering).
@@ -300,8 +302,8 @@ This design is a **restructure** of the older `predict-testnet-4-16` design, not
 
 DeepBook Margin adds leverage on top of any CLOB pool via separate objects
 (`MarginManager`, `MarginPool`, `PoolProxy`, Pyth oracles, `MarginTPSL`). For the
-full setup → borrow → place-margin-order → TPSL flow, health/liquidation reads,
-and margin pitfalls, see **[references/margin.md](references/margin.md)**.
+full setup → borrow → place-margin-order → TPSL flow, risk thresholds and liquidation,
+leverage and interest math, spot vs margin, and pitfalls, see **[references/margin.md](references/margin.md)**.
 
 ## DeepBook Indexer
 
@@ -363,7 +365,7 @@ Official counterparts (`MystenLabs/skills@e0b80b8d`): `deepbook-overview/` (cont
 - **Fix:** SDK methods take **human units** and apply `coin.scalar` internally. Move modules take **scaled units**. Know which layer you're at.
 
 ❌ **Treating BalanceManager like a per-pool AccountCap**
-- **Problem:** Creating a new BalanceManager per pool replicates V2 thinking; wastes objects and fragments DEEP.
+- **Problem:** Creating a new BalanceManager per pool (or on every run of a script) replicates V2 thinking; wastes objects and fragments DEEP.
 - **Fix:** One BalanceManager per user (or per strategy) holds funds across all pools. That's the whole point of V3.
 
 ## Discovery
