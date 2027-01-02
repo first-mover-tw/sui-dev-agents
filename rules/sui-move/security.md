@@ -39,6 +39,32 @@ entry fun privileged_action(_admin: &AdminCap, ctx: &mut TxContext) {
 }
 ```
 
+### Design Revocation Before Publishing
+- A leaked capability stays valid unless the package can invalidate it, and an upgrade leaves the old version callable
+- Check capability IDs against a registry in a shared object, or compare a version field: both work without the holder
+- A destroy function needs the holder's cooperation, so it does not stop a thief
+- Keep the capability that revokes in different custody from the one being revoked
+- Emit an event on every issue, revoke and privileged action
+
+## Randomness
+
+- Take `&Random` in a private `entry` function and create the `RandomGenerator` inside it
+- A `public` function taking `Random` or `RandomGenerator` compiles: the `public_random` lint only warns. Fix it, do not suppress it
+- The losing path must not cost more gas than the winning one; split the draw and the payout into two transactions when they differ
+
+```move
+// BAD: another module can call this and abort unless it won
+public fun roll(r: &Random, ctx: &mut TxContext): u8 {
+    r.new_generator(ctx).generate_u8_in_range(1, 6)
+}
+
+// GOOD: only a transaction can call it
+entry fun roll(r: &Random, ctx: &mut TxContext) {
+    let value = r.new_generator(ctx).generate_u8_in_range(1, 6);
+    transfer::transfer(Roll { id: object::new(ctx), value }, ctx.sender());
+}
+```
+
 ## Input Validation
 
 ### Validate All User Inputs at Entry Points
