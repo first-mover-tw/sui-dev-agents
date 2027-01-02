@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.23.0] - 2027-01-02
+
+### Added
+- `skills/sui-developer/references/randomness.md`: on-chain randomness, with the attacks and a two-transaction draw that compiles on `sui` 1.86.1. It says plainly that the `public_random` lint warns and does not fail the build.
+- `skills/sui-security-guard/references/capability-lifecycle.md`: capability or address list, three ways to revoke and which ones work against a thief, rotation, custody.
+- `skills/sui-docs-query/references/sui-bridge.md`: Sui Bridge assets, IDs, limits, finality and governance, read from both chains on 2027-01-02.
+- `skills/sui-deepbook/references/move.md`: calling DeepBook from Move, including order-type constants, swaps, flash loans and delegated trading.
+- `skills/sui-deepbook/references/margin.md`: risk thresholds and interest parameters as read on mainnet, leverage math, spot and margin compared.
+
+### Fixed
+- **The margin example could not run.** It called `poolProxy.placeMarginLimitOrder`, which does not exist (the method is `placeLimitOrder`); `clientOrderId: 'm-1'` throws in the SDK's `BigInt()`; the stop-loss used fields that `addConditionalOrder` does not have. The example is rewritten and type-checked in CI. It now also refreshes the stored price that margin orders are checked against, and the closing steps use the order that repays the loan.
+- `margin.md` said a position can be liquidated below a health factor of 1.0. Liquidation starts under the pool's own threshold, 1.1 on every mainnet pool today.
+
 ## [2.22.0] - 2026-12-27
 
 ### Changed
